@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "AI Fitness OS",
+    "slug": "ai-fitness-os",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "aifitnessos",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.aifitnessos.app",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Used for voice food and workout logging.",
+        "NSSpeechRecognitionUsageDescription": "Used to transcribe your meal and workout logs.",
+        "NSHealthShareUsageDescription": "Reads sleep, HRV, steps, and workouts for recovery-aware coaching.",
+        "NSHealthUpdateUsageDescription": "Writes body weight when you log it in the app."
+      }
+    },
+    "plugins": [
+      "expo-router"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+dist/
+.expo/
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Database
+pgdata/

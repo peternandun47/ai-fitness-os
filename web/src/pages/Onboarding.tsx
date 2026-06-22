@@ -1,0 +1,443 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  api, ensureAuth, isOnboardingComplete,
+  type WearableProvider, type WearableProviderId, type ProfileDraft,
+} from '../lib/api';
+
+const STEPS = 5;
+
+type SetupPath = 'manual' | 'wearable' | null;
+
+function applyDraft(draft: ProfileDraft) {
+  return {
+    name: draft.name ?? '',
+    sex: draft.sex,
+    birthDate: draft.birthDate,
+    height: draft.heightCm != null ? String(draft.heightCm) : '',
+    weight: draft.weightKg != null ? String(draft.weightKg) : '',
+    phase: draft.phaseType,
+    targetWeight: draft.targetWeightKg != null ? String(draft.targetWeightKg) : '',
+    baseCalories: draft.baseCalories != null ? String(draft.baseCalories) : '',
+    baseProtein: draft.baseProtein != null ? String(draft.baseProtein) : '',
+    sports: draft.sports,
+    draft,
+  };
+}
+
+export default function OnboardingPage() {
+  const navigate = useNavigate();
+  const [step, setStep] = useState(0);
+  const [setupPath, setSetupPath] = useState<SetupPath>(null);
+  const [providers, setProviders] = useState<WearableProvider[]>([]);
+  const [connecting, setConnecting] = useState<WearableProviderId | null>(null);
+  const [wearableConnected, setWearableConnected] = useState(false);
+  const [profileDraft, setProfileDraft] = useState<ProfileDraft | null>(null);
+
+  const [name, setName] = useState('');
+  const [sex, setSex] = useState<'male' | 'female' | 'other'>('male');
+  const [birthDate, setBirthDate] = useState('');
+  const [weight, setWeight] = useState('');
+  const [height, setHeight] = useState('');
+  const [phase, setPhase] = useState('recomp');
+  const [targetWeight, setTargetWeight] = useState('');
+  const [baseCalories, setBaseCalories] = useState('');
+  const [baseProtein, setBaseProtein] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [alreadyComplete, setAlreadyComplete] = useState(false);
+
+  useEffect(() => {
+    ensureAuth().then(async () => {
+      const [providersRes, complete, existing] = await Promise.all([
+        api.getWearableProviders(),
+        isOnboardingComplete(),
+        api.getProfile().catch(() => null),
+      ]);
+      setProviders(providersRes.providers);
+      setAlreadyComplete(complete);
+      if (existing?.user?.name) setName(existing.user.name);
+      if (existing?.user?.sex === 'male' || existing?.user?.sex === 'female' || existing?.user?.sex === 'other') {
+        setSex(existing.user.sex);
+      }
+      if (existing?.user?.birth_date) setBirthDate(existing.user.birth_date.split('T')[0]);
+      if (existing?.user?.height_cm) setHeight(String(existing.user.height_cm));
+      if (existing?.goal?.phase_type) setPhase(existing.goal.phase_type);
+      if (existing?.goal?.target_weight_kg) setTargetWeight(String(existing.goal.target_weight_kg));
+      if (existing?.profile?.base_calories_kcal) setBaseCalories(String(existing.profile.base_calories_kcal));
+      if (existing?.profile?.base_protein_g) setBaseProtein(String(existing.profile.base_protein_g));
+    }).catch((e) => setError(String(e)));
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('whoop') === 'connected') {
+      void handleWhoopReturn();
+      window.history.replaceState({}, '', '/onboarding');
+    } else if (params.get('whoop') === 'error') {
+      setError(decodeURIComponent(params.get('message') ?? 'WHOOP connection failed'));
+      setSetupPath('wearable');
+      setStep(2);
+      window.history.replaceState({}, '', '/onboarding');
+    } else if (params.get('strava') === 'connected') {
+      void handleStravaReturn();
+      window.history.replaceState({}, '', '/onboarding');
+    } else if (params.get('strava') === 'error') {
+      setError(decodeURIComponent(params.get('message') ?? 'Strava connection failed'));
+      setSetupPath('wearable');
+      setStep(2);
+      window.history.replaceState({}, '', '/onboarding');
+    }
+  }, []);
+
+  const applyProfileFromDraft = (draft: ProfileDraft) => {
+    const applied = applyDraft(draft);
+    setProfileDraft(draft);
+    if (applied.name) setName(applied.name);
+    setSex(applied.sex);
+    setBirthDate(applied.birthDate);
+    setHeight(applied.height);
+    setWeight(applied.weight);
+    setPhase(applied.phase);
+    setTargetWeight(applied.targetWeight);
+    setBaseCalories(applied.baseCalories);
+    setBaseProtein(applied.baseProtein);
+    setWearableConnected(true);
+    setSetupPath('wearable');
+    setStep(2);
+  };
+
+  const handleWhoopReturn = async () => {
+    setConnecting('whoop');
+    setError('');
+    try {
+      await ensureAuth();
+      const result = await api.syncWhoop();
+      applyProfileFromDraft(result.profileDraft);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setConnecting(null);
+    }
+  };
+
+  const handleStravaReturn = async () => {
+    setConnecting('strava');
+    setError('');
+    try {
+      await ensureAuth();
+      const result = await api.syncStrava();
+      applyProfileFromDraft(result.profileDraft);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setConnecting(null);
+    }
+  };
+
+  const connectWearable = async (source: WearableProviderId) => {
+    setConnecting(source);
+    setError('');
+    try {
+      await ensureAuth();
+      if (source === 'whoop') {
+        const { url } = await api.getWhoopConnectUrl('/onboarding');
+        window.location.href = url;
+        return;
+      }
+      if (source === 'strava') {
+        const { url } = await api.getStravaConnectUrl('/onboarding');
+        window.location.href = url;
+        return;
+      }
+      const result = await api.importWearable(source);
+      applyProfileFromDraft(result.profileDraft);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setConnecting(null);
+    }
+  };
+
+  const finish = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      await ensureAuth();
+      await api.onboarding({
+        name: name.trim(),
+        sex,
+        birthDate,
+        heightCm: parseFloat(height),
+        weightKg: parseFloat(weight),
+        phaseType: phase,
+        targetWeightKg: parseFloat(targetWeight),
+        sports: profileDraft?.sports ?? [],
+        injuries: [],
+        ...(baseCalories ? { baseCalories: parseInt(baseCalories, 10) } : {}),
+        ...(baseProtein ? { baseProtein: parseInt(baseProtein, 10) } : {}),
+        wearableSource: profileDraft?.wearableSummary.source ?? null,
+      });
+      navigate('/', { replace: true });
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const canContinue = () => {
+    if (step === 0) return true;
+    if (step === 1) return setupPath != null;
+    if (step === 2 && setupPath === 'wearable') return wearableConnected && name.trim().length > 0;
+    if (step === 2 && setupPath === 'manual') {
+      return name.trim().length > 0 && weight && height && birthDate;
+    }
+    if (step === 3) return Boolean(phase && targetWeight);
+    return true;
+  };
+
+  const next = () => {
+    if (step === 1 && setupPath === 'manual') {
+      setStep(2);
+      return;
+    }
+    if (step === 1 && setupPath === 'wearable') {
+      setStep(2);
+      return;
+    }
+    setStep((s) => Math.min(STEPS - 1, s + 1));
+  };
+
+  const back = () => {
+    if (step === 2 && setupPath === 'wearable' && wearableConnected) {
+      setWearableConnected(false);
+      setProfileDraft(null);
+      return;
+    }
+    setStep((s) => Math.max(0, s - 1));
+  };
+
+  return (
+    <div className="onboarding-page onboarding-wide">
+      {alreadyComplete && (
+        <button type="button" className="btn btn-outline btn-block" style={{ marginBottom: '1rem' }} onClick={() => navigate('/')}>
+          Back to app
+        </button>
+      )}
+      <div className="onboarding-steps">
+        {Array.from({ length: STEPS }, (_, i) => (
+          <div key={i} className={`step-dot${i <= step ? ' done' : ''}`} />
+        ))}
+      </div>
+
+      {step === 0 && (
+        <>
+          <p className="eyebrow">Setup</p>
+          <h1 className="page-title">Fitness operating system</h1>
+          <p className="page-subtitle">
+            Connect a wearable or enter basics manually. The ledger uses your profile for macros, recovery, and training caps.
+          </p>
+        </>
+      )}
+
+      {step === 1 && (
+        <>
+          <p className="eyebrow">Setup method</p>
+          <h1 className="page-title">How should we build your profile?</h1>
+          <div className="setup-path-grid">
+            <button
+              type="button"
+              className={`setup-path-card${setupPath === 'wearable' ? ' selected' : ''}`}
+              onClick={() => setSetupPath('wearable')}
+            >
+              <span className="setup-path-title">Connect wearable</span>
+              <span className="setup-path-desc">
+                Import weight, sleep, HRV, and activity from WHOOP, Strava, Apple Health, Garmin, or similar.
+              </span>
+              <span className="setup-path-tag">Recommended</span>
+            </button>
+            <button
+              type="button"
+              className={`setup-path-card${setupPath === 'manual' ? ' selected' : ''}`}
+              onClick={() => setSetupPath('manual')}
+            >
+              <span className="setup-path-title">Enter manually</span>
+              <span className="setup-path-desc">
+                Name, body stats, and goals. No device required.
+              </span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {step === 2 && setupPath === 'wearable' && !wearableConnected && (
+        <>
+          <p className="eyebrow">Wearable</p>
+          <h1 className="page-title">Choose your device</h1>
+          <p className="page-subtitle">We pull recent metrics and pre-fill your profile. You can edit before finishing.</p>
+          <div className="wearable-grid">
+            {providers.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="wearable-card"
+                disabled={!p.available || connecting != null}
+                onClick={() => connectWearable(p.id)}
+              >
+                <span className="wearable-name">{p.name}</span>
+                <span className="wearable-desc">{p.description}</span>
+                {connecting === p.id ? (
+                  <span className="wearable-status">Connecting…</span>
+                ) : p.id === 'whoop' || p.id === 'strava' ? (
+                  <span className="wearable-status">Sign in with {p.name}</span>
+                ) : (
+                  <span className="wearable-status">Connect</span>
+                )}
+              </button>
+            ))}
+          </div>
+          {error && <div className="alert alert-error">{error}</div>}
+        </>
+      )}
+
+      {step === 2 && setupPath === 'wearable' && wearableConnected && profileDraft && (
+        <>
+          <p className="eyebrow">Review</p>
+          <h1 className="page-title">Profile from {profileDraft.wearableSummary.source}</h1>
+          <div className="wearable-summary card">
+            <div className="metric-grid metric-grid-compact">
+              {profileDraft.wearableSummary.avgSleepHours != null && (
+                <div className="metric-mini">
+                  <span className="metric-mini-label">Sleep</span>
+                  <span className="metric-mini-value">{profileDraft.wearableSummary.avgSleepHours}h</span>
+                </div>
+              )}
+              {profileDraft.wearableSummary.avgHrvMs != null && (
+                <div className="metric-mini">
+                  <span className="metric-mini-label">HRV</span>
+                  <span className="metric-mini-value">{profileDraft.wearableSummary.avgHrvMs} ms</span>
+                </div>
+              )}
+              {profileDraft.wearableSummary.avgRestingHr != null && (
+                <div className="metric-mini">
+                  <span className="metric-mini-label">Resting HR</span>
+                  <span className="metric-mini-value">{profileDraft.wearableSummary.avgRestingHr} bpm</span>
+                </div>
+              )}
+              {profileDraft.wearableSummary.avgSteps != null && (
+                <div className="metric-mini">
+                  <span className="metric-mini-label">Steps</span>
+                  <span className="metric-mini-value">{profileDraft.wearableSummary.avgSteps.toLocaleString()}</span>
+                </div>
+              )}
+            </div>
+            <p className="wearable-inferred">
+              {profileDraft.inferred.activityLevel}
+              {profileDraft.inferred.baseCalories && baseCalories ? ` · ~${baseCalories} kcal target` : ''}
+            </p>
+          </div>
+          <ProfileFields
+            name={name} setName={setName}
+            sex={sex} setSex={setSex}
+            birthDate={birthDate} setBirthDate={setBirthDate}
+            weight={weight} setWeight={setWeight}
+            height={height} setHeight={setHeight}
+            inferredWeight={profileDraft.inferred.weightKg}
+          />
+        </>
+      )}
+
+      {step === 2 && setupPath === 'manual' && (
+        <>
+          <p className="eyebrow">Profile</p>
+          <h1 className="page-title">About you</h1>
+          <ProfileFields
+            name={name} setName={setName}
+            sex={sex} setSex={setSex}
+            birthDate={birthDate} setBirthDate={setBirthDate}
+            weight={weight} setWeight={setWeight}
+            height={height} setHeight={setHeight}
+          />
+        </>
+      )}
+
+      {step === 3 && (
+        <>
+          <p className="eyebrow">Goals</p>
+          <h1 className="page-title">Current phase</h1>
+          {['recomp', 'cut', 'lean_bulk', 'maintain'].map((p) => (
+            <button key={p} type="button" className={`option-btn${phase === p ? ' selected' : ''}`} onClick={() => setPhase(p)}>
+              {p.replace('_', ' ')}
+            </button>
+          ))}
+          <label className="field-label" style={{ marginTop: '1rem' }}>Target weight (kg)</label>
+          <input className="input" value={targetWeight} onChange={(e) => setTargetWeight(e.target.value)} />
+        </>
+      )}
+
+      {step === 4 && (
+        <>
+          <p className="eyebrow">Legal</p>
+          <h1 className="page-title">Disclaimer</h1>
+          <p className="page-subtitle">
+            Fitness and nutrition guidance only, not medical advice. See a doctor for pain, injury, or post-surgical rehab.
+          </p>
+          <p className="page-subtitle" style={{ marginTop: '0.75rem' }}>
+            <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+          </p>
+        </>
+      )}
+
+      {error && step !== 2 && <div className="alert alert-error">{error}</div>}
+
+      <div className="row-actions">
+        {step > 0 && (
+          <button type="button" className="btn btn-outline" onClick={back}>Back</button>
+        )}
+        {step < STEPS - 1 ? (
+          <button type="button" className="btn btn-primary" onClick={next} disabled={!canContinue()}>
+            Continue
+          </button>
+        ) : (
+          <button type="button" className="btn btn-primary" onClick={finish} disabled={loading}>
+            {loading ? 'Setting up…' : 'Enter'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ProfileFields({
+  name, setName, sex, setSex, birthDate, setBirthDate,
+  weight, setWeight, height, setHeight, inferredWeight,
+}: {
+  name: string; setName: (v: string) => void;
+  sex: 'male' | 'female' | 'other'; setSex: (v: 'male' | 'female' | 'other') => void;
+  birthDate: string; setBirthDate: (v: string) => void;
+  weight: string; setWeight: (v: string) => void;
+  height: string; setHeight: (v: string) => void;
+  inferredWeight?: boolean;
+}) {
+  return (
+    <div className="profile-fields">
+      <label className="field-label">Name</label>
+      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+      <label className="field-label">Sex</label>
+      <div className="segmented">
+        {(['male', 'female', 'other'] as const).map((s) => (
+          <button key={s} type="button" className={`segment${sex === s ? ' active' : ''}`} onClick={() => setSex(s)}>
+            {s}
+          </button>
+        ))}
+      </div>
+      <label className="field-label">Birth date</label>
+      <input className="input" type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
+      <label className="field-label">
+        Weight (kg){inferredWeight && <span className="field-hint"> · from wearable</span>}
+      </label>
+      <input className="input" type="number" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} />
+      <label className="field-label">Height (cm)</label>
+      <input className="input" type="number" value={height} onChange={(e) => setHeight(e.target.value)} />
+    </div>
+  );
+}
