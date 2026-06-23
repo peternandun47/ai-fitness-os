@@ -1,0 +1,99 @@
+/* Onboarding hero tier */
+
+.onboarding-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1.25rem;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+.onboarding-page::before {
+  content: '';
+  position: fixed;
+  top: -8rem;
+  right: -6rem;
+  width: min(52vw, 520px);
+  height: min(52vw, 520px);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: -1;
+  filter: blur(80px);
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.12) 0%, transparent 68%);
+}
+
+.onboarding-card {
+  width: 100%;
+  max-width: 520px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-hero);
+  padding: 2rem;
+  box-shadow: var(--shadow-glow);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .onboarding-card { background: var(--surface-1); }
+}
+
+.onboarding-progress {
+  height: 3px;
+  background: var(--surface-3);
+  border-radius: 999px;
+  margin-bottom: 1.5rem;
+  overflow: hidden;
+}
+
+.onboarding-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--success));
+  border-radius: 999px;
+  transition: width var(--duration-normal) var(--ease-out);
+  box-shadow: var(--glow-accent);
+}
+
+.onboarding-path-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+@media (max-width: 480px) {
+  .onboarding-path-grid { grid-template-columns: 1fr; }
+}
+
+.onboarding-path-card {
+  padding: 1.25rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--duration-fast), box-shadow var(--duration-fast), transform var(--duration-fast);
+}
+
+.onboarding-path-card:hover {
+  border-color: var(--accent);
+  box-shadow: var(--glow-accent);
+  transform: translateY(-1px);
+}
+
+.onboarding-path-card h3 {
+  margin: 0 0 0.35rem;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+}
+
+.onboarding-path-card p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}

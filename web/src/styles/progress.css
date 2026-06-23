@@ -1,0 +1,67 @@
+/* Progress utility tier */
+
+.progress-page {
+  max-width: var(--content-max);
+}
+
+.progress-hero-panel {
+  border-top: 1px solid var(--border-highlight);
+}
+
+.progress-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.progress-metric {
+  padding: 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-0);
+}
+
+.progress-metric-label {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+  margin-bottom: 0.25rem;
+}
+
+.progress-metric-value {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  font-feature-settings: 'tnum';
+  color: var(--text-primary);
+}
+
+.progress-narrative {
+  margin: 0 0 1rem;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.progress-wins-leaks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 600px) {
+  .progress-wins-leaks { grid-template-columns: 1fr; }
+}
+
+.progress-weight-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.progress-weight-row .input { flex: 1; max-width: 8rem; }

@@ -1,4 +1,5 @@
 import { query, queryOne } from '../db/client';
+import { toIsoDateString } from '../utils/dates';
 
 export interface ProfileTimelineEvent {
   id: string;
@@ -15,33 +16,107 @@ export interface ProfileTimelineWeightPoint {
   kg: number;
 }
 
+export interface ProfileTimelineTarget {
+  weightKg: number | null;
+  setAt: string | null;
+  lastUpdatedAt: string | null;
+  targetDate: string | null;
+  projectedAt: string | null;
+  weeklyRateKg: number | null;
+  paceSource: 'goal_date' | 'trend' | 'default' | null;
+  history: Array<{ date: string; weightKg: number; phaseType: string }>;
+}
+
+const TIMELINE_MONTHS_PAST = 6;
+const TIMELINE_MONTHS_FUTURE = 6;
+const TIMELINE_WEEK_LIMIT = 28;
+
+export interface ProfileTimelinePhaseBand {
+  id: string;
+  phaseType: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  targetWeightKg: number | null;
+  isActive: boolean;
+}
+
+export interface ProfileTimelineRange {
+  start: string;
+  end: string;
+  today: string;
+  months: number;
+  pastMonths: number;
+  futureMonths: number;
+}
+
 export interface ProfileTimelineResponse {
   events: ProfileTimelineEvent[];
   weightSeries: ProfileTimelineWeightPoint[];
+  weightProjection: ProfileTimelineWeightPoint[];
   targetWeightKg: number | null;
   currentWeightKg: number | null;
   phaseType: string | null;
+  target: ProfileTimelineTarget;
+  range: ProfileTimelineRange;
+  phaseBands: ProfileTimelinePhaseBand[];
+  summary: {
+    weightTrendKg: number | null;
+    toTargetKg: number | null;
+    progressPct: number | null;
+    weeksTracked: number;
+    weightDays: number;
+  };
+  latestWeeklyReview: ProfileTimelineEvent | null;
 }
 
-export async function buildProfileTimeline(userId: string, weekLimit = 16): Promise<ProfileTimelineResponse> {
+export async function buildProfileTimeline(
+  userId: string,
+  weekLimit = TIMELINE_WEEK_LIMIT
+): Promise<ProfileTimelineResponse> {
+  const today = toIsoDateString(new Date());
+  const rangeEnd = addMonthsIso(today, TIMELINE_MONTHS_FUTURE);
+  const rangeStart = addMonthsIso(today, -TIMELINE_MONTHS_PAST);
+  const rangeMonths = TIMELINE_MONTHS_PAST + TIMELINE_MONTHS_FUTURE;
+
   const [user, activeGoal, phases, weights, reviews, targetChanges] = await Promise.all([
     queryOne<{ onboarding_completed_at: string | null }>(
       'SELECT onboarding_completed_at FROM users WHERE id = $1',
       [userId]
     ),
-    queryOne<{ phase_type: string; target_weight_kg: string | null }>(
-      'SELECT phase_type, target_weight_kg FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
+    queryOne<{
+      phase_type: string;
+      target_weight_kg: string | null;
+      start_date: string;
+      updated_at: string;
+      end_date: string | null;
+    }>(
+      `SELECT phase_type, target_weight_kg, start_date, updated_at, end_date
+       FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1`,
       [userId]
     ),
-    query<{ id: string; phase_type: string; start_date: string; target_weight_kg: string | null; primary_goal_notes: string | null }>(
-      `SELECT id, phase_type, start_date, target_weight_kg, primary_goal_notes
-       FROM goals_phases WHERE user_id = $1 ORDER BY start_date DESC LIMIT 8`,
-      [userId]
+    query<{
+      id: string;
+      phase_type: string;
+      start_date: string;
+      end_date: string | null;
+      target_weight_kg: string | null;
+      primary_goal_notes: string | null;
+      is_active: boolean;
+    }>(
+      `SELECT id, phase_type, start_date, end_date, target_weight_kg, primary_goal_notes, is_active
+       FROM goals_phases
+       WHERE user_id = $1
+         AND start_date <= CURRENT_DATE
+         AND (end_date IS NULL OR end_date >= $2::date)
+       ORDER BY start_date ASC`,
+      [userId, rangeStart]
     ),
     query<{ weight_kg: string; logged_at: string; source: string }>(
       `SELECT weight_kg, logged_at, source FROM bodyweight_logs
-       WHERE user_id = $1 ORDER BY logged_at DESC LIMIT 40`,
-      [userId]
+       WHERE user_id = $1 AND logged_at::date >= $2::date
+       ORDER BY logged_at DESC`,
+      [userId, rangeStart]
     ),
     query<{
       id: string;
@@ -68,7 +143,7 @@ export async function buildProfileTimeline(userId: string, weekLimit = 16): Prom
   if (user?.onboarding_completed_at) {
     events.push({
       id: 'onboarding',
-      date: user.onboarding_completed_at.split('T')[0],
+      date: toIsoDateString(user.onboarding_completed_at),
       type: 'onboarding',
       title: 'Profile started',
       summary: 'Onboarding completed — targets and coaching activated.',
@@ -81,7 +156,7 @@ export async function buildProfileTimeline(userId: string, weekLimit = 16): Prom
     const notes = phase.primary_goal_notes?.trim();
     events.push({
       id: `phase-${phase.id}`,
-      date: String(phase.start_date).slice(0, 10),
+      date: toIsoDateString(phase.start_date),
       type: 'phase',
       title: `${formatPhase(phase.phase_type)} phase`,
       summary: notes
@@ -98,30 +173,45 @@ export async function buildProfileTimeline(userId: string, weekLimit = 16): Prom
     });
   }
 
-  const weightsAsc = [...weights].reverse();
+  const weightsAsc = collapseWeightToDaily(weights).filter((w) => w.date >= rangeStart);
+  const weightByWeek = new Map<string, { kgs: number[]; lastDate: string; latestKg: number }>();
   const weightSeries: ProfileTimelineWeightPoint[] = weightsAsc.map((w) => ({
-    date: w.logged_at.split('T')[0],
-    kg: Math.round(Number(w.weight_kg) * 10) / 10,
+    date: w.date,
+    kg: w.kg,
   }));
 
-  for (let i = 0; i < weightsAsc.length; i++) {
-    const w = weightsAsc[i];
-    const kg = Math.round(Number(w.weight_kg) * 10) / 10;
-    const prev = i > 0 ? Number(weightsAsc[i - 1].weight_kg) : null;
-    const delta = prev != null ? Math.round((kg - prev) * 10) / 10 : null;
+  for (const w of weightsAsc) {
+    const week = weekStartIso(w.date);
+    const bucket = weightByWeek.get(week) ?? { kgs: [], lastDate: w.date, latestKg: w.kg };
+    bucket.kgs.push(w.kg);
+    if (w.date >= bucket.lastDate) {
+      bucket.lastDate = w.date;
+      bucket.latestKg = w.kg;
+    }
+    weightByWeek.set(week, bucket);
+  }
+
+  const weekKeys = [...weightByWeek.keys()].sort((a, b) => b.localeCompare(a));
+  let prevWeekLatest: number | null = null;
+  for (const week of weekKeys.slice(0, 12)) {
+    const bucket = weightByWeek.get(week)!;
+    const dayCount = bucket.kgs.length;
+    const latest = bucket.latestKg;
+    const delta = prevWeekLatest != null ? Math.round((latest - prevWeekLatest) * 10) / 10 : null;
 
     events.push({
-      id: `weight-${w.logged_at}`,
-      date: w.logged_at.split('T')[0],
+      id: `weight-week-${week}`,
+      date: bucket.lastDate,
       type: 'weight',
-      title: `Weight ${kg} kg`,
+      title: dayCount > 1 ? `${latest} kg · ${dayCount} days` : `${latest} kg`,
       summary:
         delta != null
-          ? `${delta > 0 ? '+' : ''}${delta} kg from prior log (${w.source})`
-          : `Logged via ${w.source}`,
-      metrics: delta != null ? [{ label: 'Δ', value: `${delta > 0 ? '+' : ''}${delta} kg` }] : [],
-      tone: delta != null && Math.abs(delta) > 0.4 ? 'warning' : 'neutral',
+          ? `${delta > 0 ? '+' : ''}${delta} kg vs prior week`
+          : 'Weekly weigh-in',
+      metrics: [{ label: 'Latest', value: `${latest} kg` }],
+      tone: delta != null && Math.abs(delta) > 0.35 ? 'warning' : delta != null && delta < 0 ? 'positive' : 'neutral',
     });
+    prevWeekLatest = latest;
   }
 
   for (const r of reviews) {
@@ -153,7 +243,7 @@ export async function buildProfileTimeline(userId: string, weekLimit = 16): Prom
 
     events.push({
       id: `review-${r.id}`,
-      date: String(r.week_start_date).slice(0, 10),
+      date: toIsoDateString(r.week_start_date),
       type: 'weekly_review',
       title: `Week of ${formatWeekLabel(r.week_start_date)}`,
       summary,
@@ -164,7 +254,7 @@ export async function buildProfileTimeline(userId: string, weekLimit = 16): Prom
     if (proposed !== 0) {
       events.push({
         id: `target-${r.week_start_date}`,
-        date: String(r.week_start_date).slice(0, 10),
+        date: toIsoDateString(r.week_start_date),
         type: 'target_change',
         title: `Calorie plan ${proposed > 0 ? '+' : ''}${proposed} kcal`,
         summary: r.approved_at
@@ -182,7 +272,7 @@ export async function buildProfileTimeline(userId: string, weekLimit = 16): Prom
     if (events.some((e) => e.id === `applied-${t.effective_date}`)) continue;
     events.push({
       id: `applied-${t.effective_date}`,
-      date: String(t.effective_date).slice(0, 10),
+      date: toIsoDateString(t.effective_date),
       type: 'target_change',
       title: `Calories set to ${t.calories_kcal} kcal`,
       summary: t.reason ?? 'Weekly review adjustment applied.',
@@ -202,12 +292,102 @@ export async function buildProfileTimeline(userId: string, weekLimit = 16): Prom
     deduped.push(e);
   }
 
+  const dedupedInRange = deduped.filter((e) => e.date.slice(0, 10) >= rangeStart);
+
+  const currentWeightKg = weightsAsc.length > 0 ? weightsAsc[weightsAsc.length - 1].kg : null;
+  const targetWeightKg = activeGoal?.target_weight_kg != null ? Number(activeGoal.target_weight_kg) : null;
+  const phaseStart = activeGoal?.start_date ? toIsoDateString(activeGoal.start_date) : null;
+  const startWeight = resolvePhaseStartWeight(weightsAsc, phaseStart);
+  const weightTrendKg =
+    currentWeightKg != null && startWeight != null
+      ? Math.round((currentWeightKg - startWeight) * 10) / 10
+      : null;
+  const toTargetKg =
+    currentWeightKg != null && targetWeightKg != null
+      ? Math.round((currentWeightKg - targetWeightKg) * 10) / 10
+      : null;
+  const progressPct = goalProgressPct(currentWeightKg, targetWeightKg, startWeight);
+
+  const latestWeeklyReview = dedupedInRange.find((e) => e.type === 'weekly_review') ?? null;
+  const weeksTracked = dedupedInRange.filter((e) => e.type === 'weekly_review').length;
+
+  const phaseBands = buildPhaseBands(phases, rangeStart, rangeEnd);
+  if (phaseBands.length === 0 && activeGoal) {
+    const start = phaseStart && phaseStart > rangeStart ? phaseStart : rangeStart;
+    phaseBands.push({
+      id: 'active',
+      phaseType: activeGoal.phase_type,
+      label: formatPhase(activeGoal.phase_type),
+      startDate: start,
+      endDate: rangeEnd,
+      targetWeightKg: targetWeightKg,
+      isActive: true,
+    });
+  }
+
+  const targetHistory = phases
+    .filter((p) => p.target_weight_kg != null)
+    .map((p) => ({
+      date: toIsoDateString(p.start_date),
+      weightKg: Math.round(Number(p.target_weight_kg) * 10) / 10,
+      phaseType: p.phase_type,
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const targetDate =
+    activeGoal?.end_date != null ? toIsoDateString(activeGoal.end_date) : null;
+  const phaseType = activeGoal?.phase_type ?? null;
+
+  const projection = estimateTargetProjection({
+    daily: weightsAsc,
+    currentKg: currentWeightKg,
+    targetKg: targetWeightKg,
+    todayIso: today,
+    phaseType,
+    targetDate,
+  });
+  const weightProjection = buildWeightProjection(
+    today,
+    rangeEnd,
+    currentWeightKg,
+    targetWeightKg,
+    projection
+  );
+
   return {
-    events: deduped.slice(0, 24),
+    events: dedupedInRange,
     weightSeries,
-    targetWeightKg: activeGoal?.target_weight_kg != null ? Number(activeGoal.target_weight_kg) : null,
-    currentWeightKg: weights[0] ? Number(weights[0].weight_kg) : null,
-    phaseType: activeGoal?.phase_type ?? null,
+    weightProjection,
+    targetWeightKg,
+    currentWeightKg,
+    phaseType,
+    range: {
+      start: rangeStart,
+      end: rangeEnd,
+      today,
+      months: rangeMonths,
+      pastMonths: TIMELINE_MONTHS_PAST,
+      futureMonths: TIMELINE_MONTHS_FUTURE,
+    },
+    phaseBands,
+    target: {
+      weightKg: targetWeightKg,
+      setAt: phaseStart,
+      lastUpdatedAt: activeGoal?.updated_at ? toIsoDateString(activeGoal.updated_at) : null,
+      targetDate,
+      projectedAt: projection.projectedAt,
+      weeklyRateKg: projection.weeklyRateKg,
+      paceSource: projection.paceSource,
+      history: targetHistory,
+    },
+    summary: {
+      weightTrendKg,
+      toTargetKg,
+      progressPct,
+      weeksTracked,
+      weightDays: weightsAsc.length,
+    },
+    latestWeeklyReview,
   };
 }
 
@@ -215,8 +395,8 @@ function formatPhase(phase: string): string {
   return phase.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function formatWeekLabel(dateStr: string): string {
-  const d = new Date(`${String(dateStr).slice(0, 10)}T12:00:00`);
+function formatWeekLabel(dateStr: unknown): string {
+  const d = new Date(`${toIsoDateString(dateStr)}T12:00:00`);
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
@@ -229,4 +409,284 @@ function typeOrder(type: ProfileTimelineEvent['type']): number {
     onboarding: 1,
   };
   return order[type] ?? 0;
+}
+
+function weekStartIso(iso: string): string {
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  return toIsoDateString(d);
+}
+
+function buildPhaseBands(
+  phases: Array<{
+    id: string;
+    phase_type: string;
+    start_date: string;
+    end_date: string | null;
+    target_weight_kg: string | null;
+    is_active: boolean;
+  }>,
+  rangeStart: string,
+  rangeEnd: string
+): ProfileTimelinePhaseBand[] {
+  const sorted = [...phases].sort((a, b) =>
+    toIsoDateString(a.start_date).localeCompare(toIsoDateString(b.start_date))
+  );
+
+  return sorted
+    .map((p, i) => {
+      const start = toIsoDateString(p.start_date);
+      const next = sorted[i + 1];
+      const naturalEnd = p.end_date
+        ? toIsoDateString(p.end_date)
+        : next
+          ? addDaysIso(toIsoDateString(next.start_date), -1)
+          : rangeEnd;
+      const bandStart = start < rangeStart ? rangeStart : start;
+      const bandEnd = naturalEnd > rangeEnd ? rangeEnd : naturalEnd;
+      if (bandEnd < rangeStart || bandStart > rangeEnd) return null;
+
+      return {
+        id: p.id,
+        phaseType: p.phase_type,
+        label: formatPhase(p.phase_type),
+        startDate: bandStart,
+        endDate: bandEnd,
+        targetWeightKg: p.target_weight_kg != null ? Number(p.target_weight_kg) : null,
+        isActive: p.is_active && !p.end_date,
+      };
+    })
+    .filter((b): b is ProfileTimelinePhaseBand => b != null);
+}
+
+function addMonthsIso(iso: string, months: number): string {
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
+  d.setMonth(d.getMonth() + months);
+  return toIsoDateString(d);
+}
+
+function addDaysIso(iso: string, days: number): string {
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
+  d.setDate(d.getDate() + days);
+  return toIsoDateString(d);
+}
+
+function collapseWeightToDaily(
+  weights: Array<{ weight_kg: string; logged_at: string; source: string }>
+): Array<{ date: string; kg: number }> {
+  const byDay = new Map<string, { kg: number; loggedAt: string }>();
+  for (const w of weights) {
+    const loggedAt = toIsoDateString(w.logged_at);
+    const day = loggedAt.slice(0, 10);
+    const kg = Math.round(Number(w.weight_kg) * 10) / 10;
+    const existing = byDay.get(day);
+    if (!existing || loggedAt >= existing.loggedAt) {
+      byDay.set(day, { kg, loggedAt });
+    }
+  }
+  return [...byDay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, v]) => ({ date: day, kg: v.kg }));
+}
+
+function resolvePhaseStartWeight(
+  daily: Array<{ date: string; kg: number }>,
+  phaseStart: string | null
+): number | null {
+  if (daily.length === 0) return null;
+  if (phaseStart) {
+    const onOrAfter = daily.find((p) => p.date >= phaseStart.slice(0, 10));
+    if (onOrAfter) return onOrAfter.kg;
+  }
+  return daily[0].kg;
+}
+
+function goalProgressPct(
+  currentKg: number | null,
+  targetKg: number | null,
+  startKg: number | null
+): number | null {
+  if (currentKg == null || targetKg == null || startKg == null) return null;
+  const need = Math.abs(startKg - targetKg);
+  if (need < 0.2) return currentKg === targetKg ? 100 : null;
+
+  if (targetKg < startKg) {
+    const lost = startKg - currentKg;
+    return Math.min(100, Math.max(0, (lost / (startKg - targetKg)) * 100));
+  }
+  if (targetKg > startKg) {
+    const gained = currentKg - startKg;
+    return Math.min(100, Math.max(0, (gained / (targetKg - startKg)) * 100));
+  }
+  return currentKg === targetKg ? 100 : 0;
+}
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, n));
+}
+
+const MAX_WEEKLY_LOSS_KG = 1;
+const MAX_WEEKLY_GAIN_KG = 0.5;
+const DEFAULT_WEEKLY_LOSS_KG = 0.5;
+const DEFAULT_WEEKLY_GAIN_KG = 0.25;
+const MIN_TREND_DAYS = 14;
+
+function estimateTargetProjection(input: {
+  daily: Array<{ date: string; kg: number }>;
+  currentKg: number | null;
+  targetKg: number | null;
+  todayIso: string;
+  phaseType: string | null;
+  targetDate: string | null;
+}): {
+  projectedAt: string | null;
+  weeklyRateKg: number | null;
+  paceSource: 'goal_date' | 'trend' | 'default' | null;
+} {
+  const { daily, currentKg, targetKg, todayIso, targetDate } = input;
+  const empty = { projectedAt: null, weeklyRateKg: null, paceSource: null };
+
+  if (currentKg == null || targetKg == null) return empty;
+
+  const remaining = targetKg - currentKg;
+  if (Math.abs(remaining) < 0.15) return empty;
+
+  const direction = remaining < 0 ? 'lose' : 'gain';
+  const kgRemaining = Math.abs(remaining);
+
+  if (targetDate && targetDate > todayIso) {
+    const days = daysBetween(todayIso, targetDate);
+    const weeks = Math.max(days / 7, 1);
+    let requiredWeekly = kgRemaining / weeks;
+    if (direction === 'lose') {
+      requiredWeekly = -clamp(requiredWeekly, 0.1, MAX_WEEKLY_LOSS_KG);
+    } else {
+      requiredWeekly = clamp(requiredWeekly, 0.1, MAX_WEEKLY_GAIN_KG);
+    }
+    requiredWeekly = Math.round(requiredWeekly * 100) / 100;
+    return {
+      projectedAt: targetDate,
+      weeklyRateKg: requiredWeekly,
+      paceSource: 'goal_date',
+    };
+  }
+
+  const recentCutoff = addDaysIso(todayIso, -28);
+  const recent = daily.filter((p) => p.date >= recentCutoff);
+  let weeklyRateKg: number | null = null;
+
+  if (recent.length >= 2) {
+    const first = recent[0];
+    const last = recent[recent.length - 1];
+    const spanDays = daysBetween(first.date, last.date);
+    if (spanDays >= MIN_TREND_DAYS) {
+      const raw = Math.round(((last.kg - first.kg) / spanDays) * 7 * 100) / 100;
+      if (direction === 'lose') {
+        weeklyRateKg = clamp(raw, -MAX_WEEKLY_LOSS_KG, -0.05);
+      } else {
+        weeklyRateKg = clamp(raw, 0.05, MAX_WEEKLY_GAIN_KG);
+      }
+    }
+  }
+
+  const movingToward =
+    weeklyRateKg != null &&
+    ((remaining < 0 && weeklyRateKg < 0) || (remaining > 0 && weeklyRateKg > 0));
+
+  if (movingToward && weeklyRateKg != null) {
+    const weeksNeeded = kgRemaining / Math.abs(weeklyRateKg);
+    if (weeksNeeded <= 104) {
+      return {
+        projectedAt: addDaysIso(todayIso, Math.round(weeksNeeded * 7)),
+        weeklyRateKg,
+        paceSource: 'trend',
+      };
+    }
+  }
+
+  weeklyRateKg = direction === 'lose' ? -DEFAULT_WEEKLY_LOSS_KG : DEFAULT_WEEKLY_GAIN_KG;
+  const weeksNeeded = kgRemaining / Math.abs(weeklyRateKg);
+  return {
+    projectedAt: addDaysIso(todayIso, Math.round(weeksNeeded * 7)),
+    weeklyRateKg,
+    paceSource: 'default',
+  };
+}
+
+function buildWeightProjection(
+  todayIso: string,
+  rangeEndIso: string,
+  currentKg: number | null,
+  targetKg: number | null,
+  estimate: {
+    projectedAt: string | null;
+    weeklyRateKg: number | null;
+    paceSource: 'goal_date' | 'trend' | 'default' | null;
+  }
+): ProfileTimelineWeightPoint[] {
+  if (currentKg == null) return [];
+
+  const points: ProfileTimelineWeightPoint[] = [{ date: todayIso, kg: currentKg }];
+  if (targetKg == null) return points;
+
+  let endIso = rangeEndIso;
+  if (estimate.projectedAt && estimate.projectedAt < rangeEndIso) {
+    endIso = estimate.projectedAt;
+  }
+
+  const totalDays = daysBetween(todayIso, endIso);
+  if (totalDays <= 0 || Math.abs(targetKg - currentKg) < 0.15) return points;
+
+  if (estimate.paceSource === 'goal_date' && estimate.projectedAt) {
+    const stepDays = 7;
+    for (let day = stepDays; day <= totalDays; day += stepDays) {
+      const atEnd = day >= totalDays;
+      const iso = atEnd ? endIso : addDaysIso(todayIso, day);
+      const frac = atEnd ? 1 : day / totalDays;
+      const kg = Math.round((currentKg + (targetKg - currentKg) * frac) * 10) / 10;
+      points.push({ date: iso, kg: atEnd ? targetKg : kg });
+      if (atEnd) break;
+    }
+    if (points[points.length - 1]?.date !== endIso) {
+      points.push({ date: endIso, kg: targetKg });
+    }
+    return points;
+  }
+
+  if (estimate.weeklyRateKg != null && Math.abs(estimate.weeklyRateKg) >= 0.05) {
+    let kg = currentKg;
+    const d = new Date(`${todayIso.slice(0, 10)}T12:00:00`);
+    const endMs = dateMs(endIso);
+    while (true) {
+      d.setDate(d.getDate() + 7);
+      const iso = toIsoDateString(d);
+      if (dateMs(iso) > endMs) break;
+      kg = Math.round((kg + estimate.weeklyRateKg) * 10) / 10;
+      if (targetKg < currentKg && kg <= targetKg) {
+        points.push({ date: iso, kg: targetKg });
+        return points;
+      }
+      if (targetKg > currentKg && kg >= targetKg) {
+        points.push({ date: iso, kg: targetKg });
+        return points;
+      }
+      points.push({ date: iso, kg });
+    }
+    return points;
+  }
+
+  points.push({ date: endIso, kg: targetKg });
+  return points;
+}
+
+function dateMs(iso: string): number {
+  return new Date(`${iso.slice(0, 10)}T12:00:00`).getTime();
+}
+
+function daysBetween(startIso: string, endIso: string): number {
+  const start = new Date(`${startIso.slice(0, 10)}T12:00:00`);
+  const end = new Date(`${endIso.slice(0, 10)}T12:00:00`);
+  return Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000));
 }

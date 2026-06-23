@@ -84,6 +84,11 @@ export const COACH_OUTPUT_SCHEMA = {
     properties: {
       response_type: { type: 'string' },
       headline: { type: 'string' },
+      coach_message: {
+        type: 'string',
+        description:
+          'What the athlete reads in chat: 2-4 short paragraphs, natural coaching voice, no section headers or bullet lists.',
+      },
       recommendation: { type: 'object', additionalProperties: true },
       rationale_bullets: { type: 'array', items: { type: 'string' } },
       tradeoffs: { type: 'array', items: { type: 'string' } },
@@ -122,6 +127,7 @@ export const COACH_OUTPUT_SCHEMA = {
     required: [
       'response_type',
       'headline',
+      'coach_message',
       'recommendation',
       'rationale_bullets',
       'tradeoffs',
@@ -131,6 +137,102 @@ export const COACH_OUTPUT_SCHEMA = {
       'confidence',
       'memory_updates',
     ],
+    additionalProperties: false,
+  },
+};
+
+export const OPEN_CHAT_OUTPUT_SCHEMA = {
+  name: 'open_chat_response',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      coach_message: {
+        type: 'string',
+        description: 'Natural conversational reply — 2-4 paragraphs, no headers or bullet lists.',
+      },
+      memory_updates: {
+        type: 'array',
+        maxItems: 6,
+        items: {
+          type: 'object',
+          properties: {
+            store: {
+              type: 'string',
+              enum: [
+                'rolling_summary',
+                'goal_notes',
+                'preference',
+                'weekly_carry_forward',
+                'open_loop',
+                'daily_note',
+                'illness_flag',
+              ],
+            },
+            action: { type: 'string', enum: ['set', 'append', 'resolve'] },
+            key: { type: ['string', 'null'] },
+            value: { type: 'string' },
+          },
+          required: ['store', 'action', 'key', 'value'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['coach_message', 'memory_updates'],
+    additionalProperties: false,
+  },
+};
+
+export const CHAT_AGENT_SCHEMA = {
+  name: 'chat_agent_turn',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      coach_message: {
+        type: 'string',
+        description: 'Natural reply the athlete reads. No markdown tables for meal macros.',
+      },
+      log_food: {
+        type: ['string', 'null'],
+        description: 'Meal text to parse and save to diary, or null.',
+      },
+      log_workout: {
+        type: ['string', 'null'],
+        description: 'Workout text to parse and save, or null.',
+      },
+      log_soreness: {
+        type: ['string', 'null'],
+        description: 'Soreness text to parse and save, or null.',
+      },
+      memory_updates: {
+        type: 'array',
+        maxItems: 6,
+        items: {
+          type: 'object',
+          properties: {
+            store: {
+              type: 'string',
+              enum: [
+                'rolling_summary',
+                'goal_notes',
+                'preference',
+                'weekly_carry_forward',
+                'open_loop',
+                'daily_note',
+                'illness_flag',
+              ],
+            },
+            action: { type: 'string', enum: ['set', 'append', 'resolve'] },
+            key: { type: ['string', 'null'] },
+            value: { type: 'string' },
+          },
+          required: ['store', 'action', 'key', 'value'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['coach_message', 'log_food', 'log_workout', 'log_soreness', 'memory_updates'],
     additionalProperties: false,
   },
 };
@@ -163,13 +265,13 @@ export const TODAY_INSIGHTS_SCHEMA = {
       priority_action: { type: 'string' },
       sections: {
         type: 'array',
-        maxItems: 4,
+        maxItems: 5,
         items: {
           type: 'object',
           properties: {
             title: { type: 'string' },
             summary: { type: 'string' },
-            bullets: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+            bullets: { type: 'array', items: { type: 'string' }, maxItems: 4 },
           },
           required: ['title', 'summary', 'bullets'],
           additionalProperties: false,
@@ -178,6 +280,35 @@ export const TODAY_INSIGHTS_SCHEMA = {
       numbers_cited: { type: 'array', items: { type: 'string' } },
     },
     required: ['headline', 'priority_action', 'sections', 'numbers_cited'],
+    additionalProperties: false,
+  },
+};
+
+export const CHAT_INTENT_SCHEMA = {
+  name: 'chat_intent',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      intent: {
+        type: 'string',
+        enum: [
+          'food_log',
+          'workout_log',
+          'soreness_log',
+          'nutrition_status',
+          'activity_clearance',
+          'injury_update',
+          'weekly_review',
+          'weekly_review_approve',
+          'meal_rescue',
+          'daily_plan',
+          'open_chat',
+        ],
+      },
+      activity: { type: ['string', 'null'] },
+    },
+    required: ['intent'],
     additionalProperties: false,
   },
 };

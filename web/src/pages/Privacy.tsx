@@ -2,9 +2,9 @@ export default function PrivacyPage() {
   const updated = 'June 21, 2025';
 
   return (
-    <div className="legal-page">
-      <p className="eyebrow">Legal</p>
-      <h1 className="page-title">Privacy Policy</h1>
+    <div className="legal-page ui-page ui-page-utility">
+      <p className="ui-eyebrow">Legal</p>
+      <h1 className="ui-title">Privacy Policy</h1>
       <p className="legal-updated">Last updated: {updated}</p>
 
       <section className="legal-section">

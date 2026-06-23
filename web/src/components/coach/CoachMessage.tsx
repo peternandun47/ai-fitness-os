@@ -1,0 +1,50 @@
+import type { ReactNode } from 'react';
+import { CoachAssistantBubble } from './CoachAssistantBubble';
+
+export function CoachMessage({
+  role,
+  content,
+  animateAssistant,
+  onTypewriterComplete,
+  onTypewriterTick,
+  isNew,
+  children,
+}: {
+  role: 'user' | 'assistant';
+  content: string;
+  animateAssistant?: boolean;
+  onTypewriterComplete?: () => void;
+  onTypewriterTick?: () => void;
+  isNew?: boolean;
+  children?: ReactNode;
+}) {
+  const rowClass = [
+    'coach-msg',
+    `coach-msg-${role}`,
+    isNew ? 'coach-msg-enter' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <div className={rowClass}>
+      {role === 'assistant' && <div className="coach-avatar" aria-hidden>AF</div>}
+      <div className="coach-msg-body">
+        <div className="coach-msg-label sr-only">{role === 'user' ? 'You' : 'Coach'}</div>
+        {role === 'user' ? (
+          <div className="coach-bubble coach-bubble-user">{content}</div>
+        ) : (
+          <>
+            <CoachAssistantBubble
+              content={content}
+              animate={animateAssistant ?? false}
+              onComplete={onTypewriterComplete}
+              onTick={onTypewriterTick}
+            />
+            {children}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

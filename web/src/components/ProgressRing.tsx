@@ -1,8 +1,12 @@
-type RingSize = 'sm' | 'md' | 'lg';
+import { useEffect, useState } from 'react';
+
+type RingSize = 'xs' | 'sm' | 'hm' | 'md' | 'lg';
 type CenterMode = 'remaining' | 'current' | 'percent';
 
 const SIZE_MAP: Record<RingSize, { px: number; stroke: number; fontSize: string }> = {
+  xs: { px: 48, stroke: 4, fontSize: '0.7rem' },
   sm: { px: 72, stroke: 5, fontSize: '1rem' },
+  hm: { px: 84, stroke: 5.5, fontSize: '1.1rem' },
   md: { px: 96, stroke: 6, fontSize: '1.25rem' },
   lg: { px: 112, stroke: 7, fontSize: '1.5rem' },
 };
@@ -23,6 +27,7 @@ export function ProgressRing({
   detail,
   centerText,
   className = '',
+  hideLabel = false,
 }: {
   label: string;
   current: number | string;
@@ -34,7 +39,9 @@ export function ProgressRing({
   detail?: string;
   centerText?: string;
   className?: string;
+  hideLabel?: boolean;
 }) {
+  const [mounted, setMounted] = useState(false);
   const currentN = asNumber(current);
   const targetN = asNumber(target);
   const { px, stroke, fontSize } = SIZE_MAP[size];
@@ -42,6 +49,11 @@ export function ProgressRing({
   const circumference = 2 * Math.PI * radius;
   const pct = targetN > 0 ? Math.min(100, (currentN / targetN) * 100) : 0;
   const offset = circumference - (pct / 100) * circumference;
+
+  useEffect(() => {
+    const t = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(t);
+  }, []);
 
   let centerValue: string;
   if (centerText != null) {
@@ -56,6 +68,7 @@ export function ProgressRing({
   }
 
   const centerUnit = centerText != null ? '' : centerMode === 'percent' ? '%' : unit;
+  const displayOffset = mounted ? offset : circumference;
 
   return (
     <div className={`progress-ring progress-ring-${size} ${className}`.trim()}>
@@ -76,21 +89,21 @@ export function ProgressRing({
             strokeWidth={stroke}
             stroke={color}
             strokeDasharray={circumference}
-            strokeDashoffset={offset}
+            strokeDashoffset={displayOffset}
           />
         </svg>
         <div className="progress-ring-center">
           <span
-            className={`progress-ring-value${centerText != null ? ' progress-ring-value-muted' : ''}`}
-            style={{ fontSize: centerText != null ? '0.82rem' : fontSize }}
+            className={`progress-ring-value ui-metric${centerText != null && size === 'xs' ? ' progress-ring-value-compact' : ''}${centerText != null && size !== 'xs' ? ' progress-ring-value-muted' : ''}`}
+            style={{ fontSize: centerText != null && size === 'xs' ? fontSize : centerText != null ? '0.82rem' : fontSize }}
           >
             {centerValue}
           </span>
           {centerUnit && <span className="progress-ring-unit">{centerUnit}</span>}
         </div>
       </div>
-      <span className="progress-ring-label">{label}</span>
-      {detail && <span className="progress-ring-detail">{detail}</span>}
+      {!hideLabel && label && <span className="progress-ring-label">{label}</span>}
+      {detail && !hideLabel && <span className="progress-ring-detail">{detail}</span>}
     </div>
   );
 }

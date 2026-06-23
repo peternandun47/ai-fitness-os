@@ -9,6 +9,7 @@ import {
 import { generateWeeklyReviewNarrative } from './coach';
 import { syncWeeklyThreadFromReview } from './coach-memory';
 import { getWearableWeek, buildWearableTrainingStats } from './wearable-coaching';
+import { invalidateTodayBriefCache } from './today-insights-llm';
 
 export async function aggregateWeeklyMetrics(
   userId: string,
@@ -91,7 +92,7 @@ export async function aggregateWeeklyMetrics(
   const weekEndStr = new Date(weekEnd);
   weekEndStr.setDate(weekEndStr.getDate() - 1);
   const whoopWeek = await getWearableWeek(userId, weekEndStr.toISOString().split('T')[0], 7);
-  const whoopStats = buildWearableTrainingStats(whoopWeek);
+  const whoopStats = buildWearableTrainingStats(whoopWeek, weekEndStr.toISOString().split('T')[0]);
   const recoveries = whoopWeek.map((d) => d.recoveryScore).filter((s): s is number => s != null);
   const sleepHours = whoopWeek
     .map((d) => (d.sleepMin != null ? d.sleepMin / 60 : null))
@@ -211,6 +212,8 @@ export async function approveWeeklyAdjustments(
     'UPDATE weekly_reviews SET approved_at = NOW() WHERE user_id = $1 AND week_start_date = $2',
     [userId, weekStartDate]
   );
+
+  invalidateTodayBriefCache(userId);
 
   return { newCalories };
 }

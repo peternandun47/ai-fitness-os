@@ -429,7 +429,7 @@ export async function buildTrainingDay(userId: string, date: string): Promise<Tr
 
   return {
     date,
-    dayType: (state.dailyLog?.day_type ?? 'rest') as DayType,
+    dayType: (state.dailyLog?.day_type ?? 'upper') as DayType,
     load: {
       strain: numOrNull(wearable.strainScore),
       recovery: numOrNull(wearable.recoveryScore),

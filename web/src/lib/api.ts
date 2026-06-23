@@ -89,6 +89,8 @@ export const api = {
       body: JSON.stringify({ source, payload }),
     }),
   getWhoopStatus: () => request<WhoopConnectionStatus>('/wearables/whoop/status'),
+  getWhoopStrainDebug: (date?: string) =>
+    request<WhoopStrainDebugResponse>(`/wearables/whoop/strain-debug${date ? `?date=${date}` : ''}`),
   getWhoopConnectUrl: (redirect = '/onboarding') =>
     request<{ url: string }>(`/wearables/whoop/connect?redirect=${encodeURIComponent(redirect)}`),
   syncWhoop: () => request<WearableImportResponse & { syncDays: number }>('/wearables/whoop/sync', { method: 'POST' }),
@@ -297,6 +299,71 @@ export interface WhoopScales {
   sleepMax: number;
 }
 
+export interface AthleteFacts {
+  date: string;
+  dayType: string;
+  illnessFlag: boolean;
+  nutrition: {
+    caloriesEaten: number;
+    caloriesTarget: number;
+    caloriesRemaining: number;
+    proteinEaten: number;
+    proteinTarget: number;
+    proteinRemaining: number;
+    mealCount: number;
+  };
+  recovery: {
+    band: string;
+    whoopRecoveryPct: number | null;
+    whoopSleepScore: number | null;
+    hrvVsBaselinePct: number | null;
+    sleepHours: number | null;
+  };
+  load: {
+    strainToday: number | null;
+    weeklyHardDays: number;
+    weeklyCardioMinutes: number;
+    weeklyRunKm: number;
+  };
+  confidence: { overall: number };
+}
+
+export interface EnergyBalanceGoal {
+  direction: 'lose' | 'gain';
+  targetWeightKg: number;
+  currentWeightKg: number;
+  targetDate: string | null;
+  daysRemaining: number | null;
+  kgRemaining: number;
+  requiredWeeklyKg: number;
+  requiredEnergyDeltaKcal: number;
+  burnTargetKcal: number;
+  maxEatKcal: number | null;
+  actualEnergyDeltaKcal: number | null;
+  gapKcal: number | null;
+  onTrack: boolean;
+  paceLabel: string;
+  detail: string;
+}
+
+export interface EnergyBalance {
+  caloriesBurned: number | null;
+  caloriesEaten: number;
+  caloriesTarget: number;
+  netKcal: number | null;
+  band: 'deficit' | 'surplus' | 'neutral' | null;
+  scaleMax: number;
+  eatenPct: number;
+  burnedPct: number | null;
+  targetPct: number;
+  burnTargetPct: number | null;
+  whoopConnected: boolean;
+  headline: string;
+  detail: string;
+  tone: 'positive' | 'caution' | 'neutral' | 'warning';
+  goal: EnergyBalanceGoal | null;
+}
+
 export interface TodayResponse {
   date: string;
   greeting: string;
@@ -364,6 +431,7 @@ export interface TodayResponse {
       topMuscles: string[];
     }>;
     todayActivities: TodayActivity[];
+    yesterdayActivities: TodayActivity[];
     yesterdayType: string | null;
   };
   weight: {
@@ -385,7 +453,27 @@ export interface TodayResponse {
   activeInjuries: Array<{ body_area: string; status: string }>;
   chatSuggestions: string[];
   wearable: TodayWearableSummary & {
-    trend?: Array<{ date: string; recovery: number | null; strain: number | null }>;
+    trend?: Array<{
+      date: string;
+      recovery: number | null;
+      strain: number | null;
+      sleepStages?: {
+        remMin: number | null;
+        deepMin: number | null;
+        lightMin: number | null;
+        awakeMin: number | null;
+        inBedMin: number | null;
+      } | null;
+      workouts?: Array<{
+        type: string;
+        durationMin: number;
+        strain: number | null;
+        avgHr: number | null;
+        maxHr: number | null;
+        calories: number | null;
+        startTimeLocal: string | null;
+      }>;
+    }>;
   };
   cardio: TodayCardioSummary & { hoursSinceLastHard?: number | null; overlapMinutesWithWhoop?: number };
   whoopScales: WhoopScales;
@@ -414,6 +502,12 @@ export interface TodayResponse {
     }>;
     activeCalories: number | null;
   } | null;
+  energyBalance: EnergyBalance;
+  athleteFacts?: AthleteFacts;
+  athleteSnippets?: {
+    progression: string | null;
+    memoryLine: string | null;
+  };
 }
 
 export interface ChatBootstrapResponse {
@@ -585,6 +679,7 @@ export interface ProfileSnapshot {
   goals: {
     phaseType: string | null;
     targetWeightKg: number | null;
+    targetDate: string | null;
     primaryGoalNotes: string | null;
     strengthGoalNotes: string | null;
   };
@@ -599,6 +694,7 @@ export interface ProfileUpdatePayload {
   weightKg?: number;
   phaseType?: string;
   targetWeightKg?: number;
+  targetDate?: string | null;
   primaryGoalNotes?: string;
   strengthGoalNotes?: string;
   baseCalories?: number;
@@ -643,12 +739,54 @@ export interface ProfileTimelineEvent {
   tone: 'neutral' | 'positive' | 'warning';
 }
 
+export interface ProfileTimelineTarget {
+  weightKg: number | null;
+  setAt: string | null;
+  lastUpdatedAt: string | null;
+  targetDate: string | null;
+  projectedAt: string | null;
+  weeklyRateKg: number | null;
+  paceSource: 'goal_date' | 'trend' | 'default' | null;
+  history: Array<{ date: string; weightKg: number; phaseType: string }>;
+}
+
+export interface ProfileTimelinePhaseBand {
+  id: string;
+  phaseType: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  targetWeightKg: number | null;
+  isActive: boolean;
+}
+
+export interface ProfileTimelineRange {
+  start: string;
+  end: string;
+  today: string;
+  months: number;
+  pastMonths: number;
+  futureMonths: number;
+}
+
 export interface ProfileTimelineResponse {
   events: ProfileTimelineEvent[];
   weightSeries: Array<{ date: string; kg: number }>;
+  weightProjection: Array<{ date: string; kg: number }>;
   targetWeightKg: number | null;
   currentWeightKg: number | null;
   phaseType: string | null;
+  target: ProfileTimelineTarget;
+  range: ProfileTimelineRange;
+  phaseBands: ProfileTimelinePhaseBand[];
+  summary: {
+    weightTrendKg: number | null;
+    toTargetKg: number | null;
+    progressPct: number | null;
+    weeksTracked: number;
+    weightDays: number;
+  };
+  latestWeeklyReview: ProfileTimelineEvent | null;
 }
 
 export interface ProfileResponse {
@@ -719,6 +857,22 @@ export interface WhoopConnectionStatus {
   connectedAt: string | null;
   lastSyncAt: string | null;
   externalUserId: string | null;
+}
+
+export interface WhoopStrainDebugResponse {
+  connected: boolean;
+  configured: boolean;
+  userIdShort: string;
+  sessionFromApp: boolean;
+  lastSyncAt: string | null;
+  date: string;
+  dbStrain: number | null;
+  dbRecovery: number | null;
+  displayStrain: number | null;
+  workoutStrainSum?: number | null;
+  workoutCount: number;
+  workoutsWithStrain: number;
+  hint: string;
 }
 
 export interface StravaConnectionStatus {

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { ActivityFeed } from '../components/training/ActivityFeed';
-import { HeaderLink, MetaChip, PageHeader } from '../components/training/PageHeader';
 import { LoadHero, LoadStatGrid, StatTile } from '../components/training/LoadHero';
 import { LogComposer } from '../components/training/LogComposer';
 import { TrainingSkeleton } from '../components/TrainingSkeleton';
 import { addDays, formatDateLong, recoveryBand, todayIso } from '../components/training/utils';
+import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+import { Panel } from '../components/ui/Panel';
 
 export default function WorkoutPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -80,9 +81,13 @@ export default function WorkoutPage() {
   if (!data) return <TrainingSkeleton variant="daily" />;
 
   const heroTone = data.summary.activityCount === 0 ? 'rest' : data.dayType === 'leg' ? 'leg' : 'active';
+  const loadHeadline =
+    data.summary.activityCount > 0
+      ? `${data.summary.activityCount} session${data.summary.activityCount === 1 ? '' : 's'} · ${data.summary.totalVolumeKg.toLocaleString()} kg`
+      : undefined;
 
   return (
-    <div className="trn-page">
+    <div className="ui-page ui-page-utility trn-page">
       <PageHeader
         eyebrow="Training"
         title={formatDateLong(data.date)}
@@ -105,10 +110,15 @@ export default function WorkoutPage() {
         actions={
           <>
             <HeaderLink to="/workout/history">History</HeaderLink>
-            <HeaderLink to="/chat" primary>Coach</HeaderLink>
+            <HeaderLink to="/chat" primary>Log with Coach</HeaderLink>
           </>
         }
       />
+
+      <div className="ui-coach-cta">
+        <p>Describe your session in plain language — Coach logs sets, load, and fatigue.</p>
+        <HeaderLink to="/chat" primary>Open Coach</HeaderLink>
+      </div>
 
       <LoadHero
         tone={heroTone}
@@ -119,6 +129,7 @@ export default function WorkoutPage() {
         onToday={() => setDate(todayIso())}
         recovery={data.load.recovery}
         strain={data.load.strain}
+        headline={loadHeadline}
         stats={
           <LoadStatGrid>
             <StatTile label="Activities" value={String(data.summary.activityCount)} />
@@ -150,39 +161,34 @@ export default function WorkoutPage() {
       />
 
       <div className="trn-layout">
-        <section className="trn-panel">
-          <div className="trn-panel-head">
-            <h2 className="trn-panel-title">Activities</h2>
-            {data.activities.length > 0 && (
-              <Link to="/workout/history" className="trn-panel-action">View history</Link>
-            )}
-          </div>
-          <div className="trn-panel-body">
-            <ActivityFeed
-              activities={data.activities}
-              expanded={expanded}
-              onToggle={toggleExpanded}
-            />
-          </div>
-        </section>
+        <Panel
+          title="Activities"
+          action={data.activities.length > 0 ? '/workout/history' : undefined}
+          actionLabel={data.activities.length > 0 ? 'View history' : undefined}
+          accent="strain"
+        >
+          <ActivityFeed
+            activities={data.activities}
+            expanded={expanded}
+            onToggle={toggleExpanded}
+          />
+        </Panel>
 
         <aside className="trn-aside">
-          <div className="trn-panel trn-panel-protein">
-            <div className="trn-panel-head">
-              <h2 className="trn-panel-title">Log session</h2>
-            </div>
-            <div className="trn-panel-body">
-              <LogComposer
-                text={text}
-                onChange={setText}
-                onSubmit={log}
-                logging={logging}
-                logResult={logResult}
-                examples={examples}
-                onExample={setText}
-              />
-            </div>
-          </div>
+          <Panel title="Log session" accent="recovery">
+            <LogComposer
+              text={text}
+              onChange={setText}
+              onSubmit={log}
+              logging={logging}
+              logResult={logResult}
+              examples={examples}
+              onExample={setText}
+            />
+            <p className="trn-composer-alt">
+              Or <Link to="/chat">log via Coach</Link> for natural-language entry.
+            </p>
+          </Panel>
         </aside>
       </div>
     </div>

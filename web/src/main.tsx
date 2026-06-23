@@ -1,7 +1,14 @@
 import './styles/tokens.css';
+import './styles/ui.css';
 import './index.css';
+import './styles/hero.css';
+import './styles/coach.css';
 import './styles/training.css';
 import './styles/today.css';
+import './styles/nutrition.css';
+import './styles/progress.css';
+import './styles/onboarding.css';
+import './styles/profile-timeline.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';

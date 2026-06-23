@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, WeeklyReviewResponse } from '../lib/api';
+import { PageHeader } from '../components/ui/PageHeader';
+import { Panel } from '../components/ui/Panel';
 
 export default function ProgressPage() {
   const [review, setReview] = useState<WeeklyReviewResponse | null>(null);
@@ -26,63 +28,63 @@ export default function ProgressPage() {
   };
 
   return (
-    <>
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Progress</p>
-          <h1 className="page-title">Weekly review</h1>
-          <p className="page-subtitle">Trends and target adjustments from your ledger.</p>
-        </div>
-      </header>
+    <div className="ui-page ui-page-utility progress-page">
+      <PageHeader
+        eyebrow="Progress"
+        title="Weekly review"
+        subtitle="Trends and target adjustments from your ledger."
+      />
 
-      <div className="card">
-        <div className="card-title">Bodyweight</div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+      <Panel title="Bodyweight">
+        <div className="progress-weight-row">
           <input className="input" type="number" step="0.1" placeholder="kg" value={weight} onChange={(e) => setWeight(e.target.value)} />
-          <button type="button" className="btn btn-primary" onClick={logWeight}>Save</button>
+          <button type="button" className="ui-btn ui-btn-primary" onClick={logWeight}>Save</button>
         </div>
-      </div>
+      </Panel>
 
       {review && (
-        <div className="card">
-          <div className="card-title">This week</div>
-          {typeof review.metrics.whoopRecoveryAvg === 'number' && (
-            <div className="rec-item" style={{ marginBottom: '0.75rem' }}>
-              <span className="rec-label">WHOOP recovery avg</span>
-              <p>{review.metrics.whoopRecoveryAvg}%</p>
-            </div>
-          )}
-          {typeof review.metrics.whoopStrainAvg === 'number' && (
-            <div className="rec-item" style={{ marginBottom: '0.75rem' }}>
-              <span className="rec-label">WHOOP strain avg</span>
-              <p>{review.metrics.whoopStrainAvg}</p>
-            </div>
-          )}
-          {typeof review.metrics.whoopSleepHoursAvg === 'number' && (
-            <div className="rec-item" style={{ marginBottom: '0.75rem' }}>
-              <span className="rec-label">Sleep avg</span>
-              <p>{review.metrics.whoopSleepHoursAvg} h</p>
-            </div>
-          )}
-          {typeof review.metrics.whoopHardSessionDays === 'number' && review.metrics.whoopHardSessionDays > 0 && (
-            <div className="rec-item" style={{ marginBottom: '0.75rem' }}>
-              <span className="rec-label">High-strain days</span>
-              <p>{review.metrics.whoopHardSessionDays}</p>
-            </div>
-          )}
-          <p style={{ margin: '0 0 1rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>{review.narrative.summary}</p>
+        <Panel title="This week" className="progress-hero-panel" accent="recovery">
+          <div className="progress-metrics">
+            {typeof review.metrics.whoopRecoveryAvg === 'number' && (
+              <div className="progress-metric">
+                <span className="progress-metric-label">Recovery avg</span>
+                <span className="progress-metric-value ui-metric">{review.metrics.whoopRecoveryAvg}%</span>
+              </div>
+            )}
+            {typeof review.metrics.whoopStrainAvg === 'number' && (
+              <div className="progress-metric">
+                <span className="progress-metric-label">Strain avg</span>
+                <span className="progress-metric-value ui-metric">{review.metrics.whoopStrainAvg}</span>
+              </div>
+            )}
+            {typeof review.metrics.whoopSleepHoursAvg === 'number' && (
+              <div className="progress-metric">
+                <span className="progress-metric-label">Sleep avg</span>
+                <span className="progress-metric-value ui-metric">{review.metrics.whoopSleepHoursAvg} h</span>
+              </div>
+            )}
+            {typeof review.metrics.whoopHardSessionDays === 'number' && review.metrics.whoopHardSessionDays > 0 && (
+              <div className="progress-metric">
+                <span className="progress-metric-label">High-strain days</span>
+                <span className="progress-metric-value ui-metric">{review.metrics.whoopHardSessionDays}</span>
+              </div>
+            )}
+          </div>
 
-          {review.narrative.wins.length > 0 && (
-            <div className="rec-item" style={{ marginBottom: '0.5rem' }}>
-              <span className="rec-label">Wins</span>
-              <p>{review.narrative.wins.join(' · ')}</p>
-            </div>
-          )}
+          <p className="progress-narrative">{review.narrative.summary}</p>
 
-          {review.narrative.leaks.length > 0 && (
-            <div className="rec-item" style={{ marginBottom: '0.5rem' }}>
-              <span className="rec-label">Leaks</span>
-              <p>{review.narrative.leaks.join(' · ')}</p>
+          {(review.narrative.wins.length > 0 || review.narrative.leaks.length > 0) && (
+            <div className="progress-wins-leaks">
+              {review.narrative.wins.length > 0 && (
+                <Panel title="Wins">
+                  <p style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{review.narrative.wins.join(' · ')}</p>
+                </Panel>
+              )}
+              {review.narrative.leaks.length > 0 && (
+                <Panel title="Leaks">
+                  <p style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{review.narrative.leaks.join(' · ')}</p>
+                </Panel>
+              )}
             </div>
           )}
 
@@ -92,14 +94,14 @@ export default function ProgressPage() {
           </div>
 
           {review.narrative.proposedCalorieChange !== 0 && (
-            <button type="button" className="btn btn-primary btn-block" onClick={approve}>
+            <button type="button" className="ui-btn ui-btn-primary" style={{ width: '100%', marginTop: '1rem' }} onClick={approve}>
               Apply {review.narrative.proposedCalorieChange > 0 ? '+' : ''}{review.narrative.proposedCalorieChange} kcal
             </button>
           )}
-        </div>
+        </Panel>
       )}
 
       {msg && <div className="alert alert-success">{msg}</div>}
-    </>
+    </div>
   );
 }

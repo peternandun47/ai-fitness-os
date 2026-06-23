@@ -34,6 +34,8 @@ export interface WearableImportPayload {
   recoveryScore?: number;
   strainScore?: number;
   workouts?: Array<{
+    whoopId?: string;
+    scoreState?: string;
     type: string;
     durationMin: number;
     elapsedMin?: number;

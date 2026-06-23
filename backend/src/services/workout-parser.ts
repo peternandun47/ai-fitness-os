@@ -3,6 +3,8 @@ import { WORKOUT_PARSER_SCHEMA, EXERCISE_CANONICAL } from '@ai-fitness-os/shared
 import OpenAI from 'openai';
 import { computeFatigueScore, muscleVolumeMap, workoutVolume } from './calculations';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from '../prompts/workout-parser';
+import { isLlmConfigured, llmModel, logLlmError } from './llm-config';
+import { jsonSchemaResponseFormat } from './llm-response-format';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
 
@@ -18,43 +20,48 @@ export interface ParsedWorkoutSession {
 }
 
 export async function parseWorkoutText(text: string): Promise<WorkoutParseResult> {
-  if (!process.env.OPENAI_API_KEY) {
+  if (!isLlmConfigured()) {
     return parseWorkoutFallback(text);
   }
 
-  const response = await openai.chat.completions.create({
-    model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  try {
+    const response = await openai.chat.completions.create({
+      model: llmModel(),
     messages: [
       { role: 'system', content: WORKOUT_PARSER_SYSTEM_PROMPT },
       { role: 'user', content: text },
     ],
-    response_format: { type: 'json_schema', json_schema: WORKOUT_PARSER_SCHEMA },
-  });
+    response_format: jsonSchemaResponseFormat(WORKOUT_PARSER_SCHEMA, 'workout-parser'),
+    });
 
-  const content = response.choices[0]?.message?.content;
-  if (!content) return parseWorkoutFallback(text);
+    const content = response.choices[0]?.message?.content;
+    if (!content) return parseWorkoutFallback(text);
 
-  const parsed = JSON.parse(content);
-  return {
-    exercises: parsed.exercises.map((e: Record<string, unknown>) => ({
-      name: e.name as string,
-      canonicalId: e.canonical_id as string | undefined,
-      muscleGroups: e.muscle_groups as string[],
-      sets: (e.sets as Array<Record<string, unknown>>).map((s) => ({
-        reps: s.reps as number | undefined,
-        loadKg: s.load_kg as number | undefined,
-        rpe: s.rpe as number | undefined,
-        isWarmup: s.is_warmup as boolean,
-        isFailure: s.is_failure as boolean,
-        isDropSet: s.is_drop_set as boolean,
-        side: s.side as 'left' | 'right' | 'both' | undefined,
+    const parsed = JSON.parse(content);
+    return {
+      exercises: parsed.exercises.map((e: Record<string, unknown>) => ({
+        name: e.name as string,
+        canonicalId: e.canonical_id as string | undefined,
+        muscleGroups: e.muscle_groups as string[],
+        sets: (e.sets as Array<Record<string, unknown>>).map((s) => ({
+          reps: s.reps as number | undefined,
+          loadKg: s.load_kg as number | undefined,
+          rpe: s.rpe as number | undefined,
+          isWarmup: s.is_warmup as boolean,
+          isFailure: s.is_failure as boolean,
+          isDropSet: s.is_drop_set as boolean,
+          side: s.side as 'left' | 'right' | 'both' | undefined,
+        })),
+        notes: e.notes as string | undefined,
       })),
-      notes: e.notes as string | undefined,
-    })),
-    workoutType: parsed.workout_type ?? 'lift',
-    tags: parsed.tags ?? [],
-    needsClarification: parsed.needs_clarification ?? [],
-  };
+      workoutType: parsed.workout_type ?? 'lift',
+      tags: parsed.tags ?? [],
+      needsClarification: parsed.needs_clarification ?? [],
+    };
+  } catch (err) {
+    logLlmError('workout-parser', err);
+    return parseWorkoutFallback(text);
+  }
 }
 
 function parseWorkoutFallback(text: string): WorkoutParseResult {
@@ -167,4 +174,74 @@ export function compareProgression(
   const delta = Math.round(((current.totalVolumeKg - prevVol) / prevVol) * 100);
   const direction = delta > 5 ? 'progression' : delta < -5 ? 'regression' : 'maintain';
   return { direction, volumeDeltaPct: delta };
+}
+
+export function formatProgressionNote(
+  workoutType: string,
+  progression: { direction: string; volumeDeltaPct: number | null }
+): string | null {
+  if (progression.volumeDeltaPct == null) return null;
+  const sign = progression.volumeDeltaPct > 0 ? '+' : '';
+  if (progression.direction === 'progression') {
+    return `Strength progression: ${workoutType} volume ${sign}${progression.volumeDeltaPct}% vs last session.`;
+  }
+  if (progression.direction === 'regression') {
+    return `Volume down ${progression.volumeDeltaPct}% on ${workoutType} vs last session (check recovery or deload).`;
+  }
+  return `${workoutType} volume held steady (${sign}${progression.volumeDeltaPct}%) vs last session.`;
+}
+
+export interface ExerciseProgression {
+  name: string;
+  volumeKg: number;
+  previousVolumeKg: number | null;
+  volumeDeltaPct: number | null;
+}
+
+function exerciseVolumeKg(exercise: ParsedWorkoutSession['exercises'][number]): number {
+  return exercise.sets.reduce((sum, s) => sum + (s.reps ?? 0) * (s.loadKg ?? 0), 0);
+}
+
+export function compareExerciseProgression(
+  current: ParsedWorkoutSession,
+  previous: ParsedWorkoutSession | null
+): ExerciseProgression[] {
+  if (!previous?.exercises.length || !current.exercises.length) return [];
+
+  const prevByKey = new Map<string, ParsedWorkoutSession['exercises'][number]>();
+  for (const ex of previous.exercises) {
+    const key = ex.canonicalId || ex.name.toLowerCase();
+    prevByKey.set(key, ex);
+  }
+
+  const rows: ExerciseProgression[] = [];
+  for (const ex of current.exercises) {
+    const key = ex.canonicalId || ex.name.toLowerCase();
+    const prev = prevByKey.get(key);
+    const volumeKg = Math.round(exerciseVolumeKg(ex));
+    const previousVolumeKg = prev ? Math.round(exerciseVolumeKg(prev)) : null;
+    let volumeDeltaPct: number | null = null;
+    if (previousVolumeKg != null && previousVolumeKg > 0) {
+      volumeDeltaPct = Math.round(((volumeKg - previousVolumeKg) / previousVolumeKg) * 100);
+    }
+    if (volumeKg <= 0) continue;
+    rows.push({
+      name: ex.name,
+      volumeKg,
+      previousVolumeKg,
+      volumeDeltaPct,
+    });
+  }
+
+  return rows
+    .filter((r) => r.volumeDeltaPct != null && Math.abs(r.volumeDeltaPct) >= 5)
+    .sort((a, b) => Math.abs((b.volumeDeltaPct ?? 0)) - Math.abs((a.volumeDeltaPct ?? 0)))
+    .slice(0, 3);
+}
+
+export function formatExerciseProgressionNotes(rows: ExerciseProgression[]): string[] {
+  return rows.map((r) => {
+    const sign = (r.volumeDeltaPct ?? 0) > 0 ? '+' : '';
+    return `${r.name}: ${sign}${r.volumeDeltaPct}% volume vs last session`;
+  });
 }

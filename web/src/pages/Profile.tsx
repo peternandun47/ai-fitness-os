@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, type ProfileSnapshot, type ProfileUpdatePayload, type ProfileTimelineResponse } from '../lib/api';
 import { ProfileChatPanel } from '../components/ProfileChatPanel';
 import { ProfileTimeline } from '../components/ProfileTimeline';
+import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
 
 const PHASES = [
   { value: 'recomp', label: 'Body recomposition' },
@@ -20,6 +21,7 @@ function snapshotToForm(s: ProfileSnapshot) {
     weightKg: s.body.weightKg != null ? String(s.body.weightKg) : '',
     phaseType: s.goals.phaseType ?? 'recomp',
     targetWeightKg: s.goals.targetWeightKg != null ? String(s.goals.targetWeightKg) : '',
+    targetDate: s.goals.targetDate?.slice(0, 10) ?? '',
     primaryGoalNotes: s.goals.primaryGoalNotes ?? '',
     strengthGoalNotes: s.goals.strengthGoalNotes ?? '',
     baseCalories: s.targets.baseCalories != null ? String(s.targets.baseCalories) : '',
@@ -76,6 +78,7 @@ export default function ProfilePage() {
         weightKg: form.weightKg ? parseFloat(form.weightKg) : undefined,
         phaseType: form.phaseType,
         targetWeightKg: form.targetWeightKg ? parseFloat(form.targetWeightKg) : undefined,
+        targetDate: form.targetDate || null,
         primaryGoalNotes: form.primaryGoalNotes.trim() || undefined,
         strengthGoalNotes: form.strengthGoalNotes.trim() || undefined,
         baseCalories: form.baseCalories ? parseInt(form.baseCalories, 10) : undefined,
@@ -88,6 +91,8 @@ export default function ProfilePage() {
       };
       const res = await api.updateProfile(payload);
       setForm(snapshotToForm(res.snapshot));
+      const tl = await api.getProfileTimeline();
+      setTimeline(tl);
       setMsg('Profile saved.');
     } catch (e) {
       setMsg(String(e));
@@ -108,22 +113,20 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="profile-page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Profile</p>
-          <h1 className="page-title">Your plan & details</h1>
-          <p className="page-subtitle">
-            Height, weight, goals, and calorie targets drive coaching and Today.
-          </p>
-        </div>
-        <div className="profile-header-actions">
-          <Link to="/settings" className="btn btn-outline">Settings</Link>
-          <button type="button" className="btn btn-primary" onClick={save} disabled={saving}>
-            {saving ? 'Saving…' : 'Save profile'}
-          </button>
-        </div>
-      </header>
+    <div className="ui-page ui-page-utility profile-page">
+      <PageHeader
+        eyebrow="Profile"
+        title="Your plan & details"
+        subtitle="Height, weight, goals, and calorie targets drive coaching and Today."
+        actions={
+          <div className="profile-header-actions">
+            <HeaderLink to="/settings">Settings</HeaderLink>
+            <button type="button" className="ui-btn ui-btn-primary" onClick={save} disabled={saving}>
+              {saving ? 'Saving…' : 'Save profile'}
+            </button>
+          </div>
+        }
+      />
 
       {msg && (
         <div className={`alert ${msg === 'Profile saved.' ? 'alert-success' : 'alert-error'}`}>{msg}</div>
@@ -170,6 +173,15 @@ export default function ProfilePage() {
               </Field>
               <Field label="Target weight (kg)">
                 <input className="input" type="number" step="0.1" value={form.targetWeightKg} onChange={(e) => setField('targetWeightKg', e.target.value)} />
+              </Field>
+              <Field label="Target date" wide>
+                <input
+                  className="input"
+                  type="date"
+                  value={form.targetDate}
+                  onChange={(e) => setField('targetDate', e.target.value)}
+                />
+                <p className="field-hint">Used on Today to calculate daily deficit and burn target for your goal.</p>
               </Field>
               <Field label="Body composition goal" wide>
                 <textarea
@@ -261,7 +273,7 @@ function emptySnapshot(): ProfileSnapshot {
     user: { name: null, sex: null, birthDate: null, heightCm: null, onboardingCompletedAt: null },
     body: { weightKg: null, weightLoggedAt: null },
     targets: { baseCalories: null, baseProtein: null, legDayBump: null, sports: [] },
-    goals: { phaseType: 'recomp', targetWeightKg: null, primaryGoalNotes: null, strengthGoalNotes: null },
+    goals: { phaseType: 'recomp', targetWeightKg: null, targetDate: null, primaryGoalNotes: null, strengthGoalNotes: null },
     injuries: [],
   };
 }

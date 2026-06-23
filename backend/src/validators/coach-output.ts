@@ -27,6 +27,9 @@ export function validateCoachOutput(
 
   return {
     ...output,
+    coachMessage: output.coachMessage
+      ? stripUnknownNumbers(output.coachMessage, context)
+      : output.coachMessage,
     numbersCited: validatedCited.length ? validatedCited : [
       `calories_remaining:${context.today.calories.remaining}`,
       `protein_remaining:${context.today.protein.remaining}`,

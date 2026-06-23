@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, NutritionHistoryResponse } from '../lib/api';
 import { StatTile } from '../components/StatTile';
+import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
+import { Panel } from '../components/ui/Panel';
 
 type Preset = '7d' | '30d' | 'custom';
 
@@ -63,19 +65,15 @@ export default function NutritionHistoryPage() {
   }, [load]);
 
   return (
-    <div className="nutrition-page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Nutrition</p>
-          <h1 className="page-title">History</h1>
-          <p className="page-subtitle">Daily totals and protein hit rate across any interval.</p>
-        </div>
-        <Link to="/food" className="btn btn-outline btn-sm">
-          Today
-        </Link>
-      </header>
+    <div className="ui-page ui-page-utility nutrition-page">
+      <PageHeader
+        eyebrow="Nutrition"
+        title="History"
+        subtitle="Daily totals and protein hit rate across any interval."
+        actions={<HeaderLink to="/food">Today</HeaderLink>}
+      />
 
-      <section className="card">
+      <Panel title="Range">
         <div className="segmented nutrition-preset-tabs">
           {(['7d', '30d', 'custom'] as const).map((p) => (
             <button
@@ -104,7 +102,7 @@ export default function NutritionHistoryPage() {
             </button>
           </div>
         )}
-      </section>
+      </Panel>
 
       {error && <div className="alert alert-error">{error}</div>}
 

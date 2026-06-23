@@ -1,80 +1,237 @@
-import type { TodayResponse } from '../../lib/api';
+import { useState } from 'react';
+import type { AthleteFacts, TodayResponse } from '../../lib/api';
 
-function formatStrain(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+type InsightChip = { type: string; text: string };
+
+function buildFactsSignals(facts: AthleteFacts): InsightChip[] {
+  const signals: InsightChip[] = [];
+  const { recovery: r, load, nutrition: n } = facts;
+
+  if (r.whoopRecoveryPct != null) {
+    const tone = r.whoopRecoveryPct < 34 ? 'warn' : r.whoopRecoveryPct >= 67 ? 'suggest' : 'cap';
+    signals.push({ type: tone, text: `WHOOP recovery ${Math.round(r.whoopRecoveryPct)}%` });
+  }
+  if (r.whoopSleepScore != null) {
+    signals.push({ type: 'cap', text: `Sleep score ${Math.round(r.whoopSleepScore)}%` });
+  }
+  if (r.hrvVsBaselinePct != null) {
+    signals.push({
+      type: r.hrvVsBaselinePct < -10 ? 'warn' : 'suggest',
+      text: `HRV ${r.hrvVsBaselinePct > 0 ? '+' : ''}${Math.round(r.hrvVsBaselinePct)}% vs baseline`,
+    });
+  }
+  if (load.strainToday != null) {
+    signals.push({ type: load.strainToday >= 14 ? 'warn' : 'cap', text: `Strain today ${load.strainToday}` });
+  }
+  if (load.weeklyHardDays > 0) {
+    signals.push({ type: 'cap', text: `${load.weeklyHardDays} hard day${load.weeklyHardDays === 1 ? '' : 's'} (7d)` });
+  }
+  if (load.weeklyCardioMinutes > 0) {
+    signals.push({
+      type: 'suggest',
+      text: `${load.weeklyCardioMinutes} min cardio · ${load.weeklyRunKm} km run`,
+    });
+  }
+  if (n.proteinRemaining > 25) {
+    signals.push({
+      type: n.proteinRemaining > 60 ? 'warn' : 'suggest',
+      text: `${Math.round(n.proteinRemaining)}g protein remaining`,
+    });
+  }
+  if (n.caloriesRemaining > 0 && n.caloriesEaten > 0) {
+    signals.push({ type: 'cap', text: `${Math.round(n.caloriesRemaining)} kcal remaining` });
+  }
+
+  return signals;
 }
 
-function fmt(value: number | null | undefined): string {
-  if (value == null) return 'n/a';
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+function buildSupplementalSignals(data: TodayResponse): InsightChip[] {
+  const signals: InsightChip[] = [];
+
+  if (data.topSoreness.length > 0) {
+    const sore = data.topSoreness
+      .slice(0, 2)
+      .map(([m, s]) => `${m.replace(/_/g, ' ')} ${s}/10`)
+      .join(', ');
+    signals.push({ type: 'warn', text: `Soreness: ${sore}` });
+  }
+  if (data.activeInjuries.length > 0) {
+    signals.push({
+      type: 'block',
+      text: `${data.activeInjuries.map((i) => i.body_area.replace(/_/g, ' ')).join(', ')} flagged`,
+    });
+  }
+
+  const recent =
+    data.training.todayActivities.length > 0
+      ? data.training.todayActivities
+      : data.training.yesterdayActivities;
+  if (recent.length > 0) {
+    const label = data.training.todayActivities.length > 0 ? 'today' : 'yesterday';
+    signals.push({
+      type: 'suggest',
+      text: `${recent.length} session${recent.length === 1 ? '' : 's'} ${label}: ${recent
+        .slice(0, 2)
+        .map((a) => a.title)
+        .join(', ')}`,
+    });
+  }
+
+  return signals;
 }
 
-export function TodayBrief({
-  data,
-  strainMax,
-}: {
-  data: TodayResponse;
-  strainMax: number;
-}) {
+function buildDataSignals(data: TodayResponse): InsightChip[] {
+  const signals: InsightChip[] = [];
+  const { readiness: r, load, nutrition: n } = data;
+
+  if (r.whoopRecoveryPct != null) {
+    const tone = r.whoopRecoveryPct < 34 ? 'warn' : r.whoopRecoveryPct >= 67 ? 'suggest' : 'cap';
+    signals.push({ type: tone, text: `WHOOP recovery ${Math.round(r.whoopRecoveryPct)}%` });
+  }
+  if (r.whoopSleepScore != null) {
+    signals.push({ type: 'cap', text: `Sleep score ${Math.round(r.whoopSleepScore)}%` });
+  }
+  if (r.hrvVsBaselinePct != null) {
+    signals.push({
+      type: r.hrvVsBaselinePct < -10 ? 'warn' : 'suggest',
+      text: `HRV ${r.hrvVsBaselinePct > 0 ? '+' : ''}${Math.round(r.hrvVsBaselinePct)}% vs baseline`,
+    });
+  }
+  if (load.strainToday != null) {
+    signals.push({ type: load.strainToday >= 14 ? 'warn' : 'cap', text: `Strain today ${load.strainToday}` });
+  }
+  if (load.weeklyHardDays > 0) {
+    signals.push({ type: 'cap', text: `${load.weeklyHardDays} hard day${load.weeklyHardDays === 1 ? '' : 's'} (7d)` });
+  }
+  if (load.weeklyCardioMinutes > 0) {
+    signals.push({
+      type: 'suggest',
+      text: `${load.weeklyCardioMinutes} min cardio · ${load.weeklyRunKm} km run`,
+    });
+  }
+  if (n.proteinRemaining > 25) {
+    signals.push({
+      type: n.proteinRemaining > 60 ? 'warn' : 'suggest',
+      text: `${Math.round(n.proteinRemaining)}g protein remaining`,
+    });
+  }
+  if (n.caloriesRemaining > 0 && n.caloriesEaten > 0) {
+    signals.push({ type: 'cap', text: `${Math.round(n.caloriesRemaining)} kcal remaining` });
+  }
+  if (data.topSoreness.length > 0) {
+    const sore = data.topSoreness
+      .slice(0, 2)
+      .map(([m, s]) => `${m.replace(/_/g, ' ')} ${s}/10`)
+      .join(', ');
+    signals.push({ type: 'warn', text: `Soreness: ${sore}` });
+  }
+  if (data.activeInjuries.length > 0) {
+    signals.push({
+      type: 'block',
+      text: `${data.activeInjuries.map((i) => i.body_area.replace(/_/g, ' ')).join(', ')} flagged`,
+    });
+  }
+
+  const recent =
+    data.training.todayActivities.length > 0
+      ? data.training.todayActivities
+      : data.training.yesterdayActivities;
+  if (recent.length > 0) {
+    const label = data.training.todayActivities.length > 0 ? 'today' : 'yesterday';
+    signals.push({
+      type: 'suggest',
+      text: `${recent.length} session${recent.length === 1 ? '' : 's'} ${label}: ${recent
+        .slice(0, 2)
+        .map((a) => a.title)
+        .join(', ')}`,
+    });
+  }
+
+  return signals;
+}
+
+function mergeInsights(rules: InsightChip[], signals: InsightChip[]): InsightChip[] {
+  const seen = new Set<string>();
+  const merged: InsightChip[] = [];
+  for (const item of [...rules, ...signals]) {
+    const key = item.text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+  return merged;
+}
+
+export function TodayBrief({ data }: { data: TodayResponse }) {
+  const [expanded, setExpanded] = useState(false);
   const brief = data.coachBrief;
-  const strain = data.load.strainToday ?? data.wearable.strainScore;
-  const recovery = data.readiness.whoopRecoveryPct ?? data.wearable.recoveryScore;
-
-  const stats = [
-    { label: 'Recovery', value: recovery != null ? `${Math.round(recovery)}%` : 'n/a', tone: 'recovery' },
-    { label: 'Strain', value: strain != null ? formatStrain(strain) : 'n/a', tone: 'strain' },
-    {
-      label: 'Sleep',
-      value: fmt(data.readiness.sleepHours ?? data.wearable.sleepHours),
-      unit: data.readiness.sleepHours != null || data.wearable.sleepHours != null ? 'h' : undefined,
-      tone: 'neutral',
-    },
-    { label: 'HRV', value: fmt(data.wearable.hrvMs), unit: 'ms', tone: 'neutral' },
-    { label: 'Calories left', value: String(data.nutrition.caloriesRemaining), unit: 'kcal', tone: 'calories' },
-    { label: 'Protein left', value: String(data.nutrition.proteinRemaining), unit: 'g', tone: 'protein' },
-    { label: 'Hard days', value: String(data.load.weeklyHardDays), unit: '/ 7', tone: 'strain' },
-    { label: 'Cardio', value: String(data.load.weeklyCardioMinutes), unit: 'min/wk', tone: 'neutral' },
-  ];
-
   const hasSections = brief?.sections && brief.sections.length > 0;
-  const hasInsights = data.insights.length > 0;
-  const hasRecs = Boolean(data.recommendations.workout || data.recommendations.cardio || data.recommendations.recovery);
+  const factSignals = data.athleteFacts
+    ? [...buildFactsSignals(data.athleteFacts), ...buildSupplementalSignals(data)]
+    : buildDataSignals(data);
+  const insightChips = mergeInsights(data.insights, factSignals);
+  const confidencePct =
+    data.athleteFacts?.confidence?.overall != null
+      ? Math.round(data.athleteFacts.confidence.overall * 100)
+      : null;
+  const snippets = data.athleteSnippets;
 
-  if (!brief && !hasInsights && !hasRecs) return null;
+  if (!brief && insightChips.length === 0 && !snippets?.progression && !snippets?.memoryLine) return null;
 
   return (
-    <section className="tod-brief">
+    <section className={`tod-brief${expanded ? ' tod-brief-expanded' : ' tod-brief-collapsed'}`}>
+      <button
+        type="button"
+        className="tod-brief-toggle"
+        onClick={() => setExpanded((e) => !e)}
+        aria-expanded={expanded}
+      >
+        <span className="tod-brief-toggle-label">Daily brief</span>
+        {confidencePct != null && (
+          <span className="tod-brief-confidence" title="Data confidence for today's plan">
+            {confidencePct}% data
+          </span>
+        )}
+        <span className="tod-brief-toggle-icon" aria-hidden>{expanded ? '▾' : '▸'}</span>
+      </button>
+
+      {expanded && (
+        <>
+      {(snippets?.progression || snippets?.memoryLine) && (
+        <div className="tod-brief-context">
+          {snippets.progression && (
+            <p className="tod-brief-context-line">
+              <span className="tod-brief-context-label">Progression</span>
+              {snippets.progression}
+            </p>
+          )}
+          {snippets.memoryLine && (
+            <p className="tod-brief-context-line">
+              <span className="tod-brief-context-label">Coach memory</span>
+              {snippets.memoryLine}
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="tod-brief-head">
-        <div>
-          <h2 className="tod-brief-title">Daily brief</h2>
+        <div className="tod-brief-head-main">
           {brief?.priorityAction && (
             <p className="tod-brief-priority">{brief.priorityAction}</p>
           )}
         </div>
         {brief && (
           <span className={`tod-brief-source${brief.source === 'llm' ? ' tod-brief-source-llm' : ''}`}>
-            {brief.source === 'llm' ? 'AI coach' : 'Rules engine'}
+            {brief.source === 'llm' ? 'AI coach' : 'Rules'}
           </span>
         )}
       </div>
 
-      <div className="tod-brief-stats">
-        {stats.map((s) => (
-          <div key={s.label} className={`tod-brief-stat tod-brief-stat-${s.tone}`}>
-            <span className="tod-brief-stat-label">{s.label}</span>
-            <span className="tod-brief-stat-value">
-              {s.value}
-              {s.unit && <small>{s.unit}</small>}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      {hasInsights && (
+      {insightChips.length > 0 && (
         <div className="tod-brief-insights">
-          <p className="tod-brief-insights-label">Active signals</p>
-          <div className="tod-insights">
-            {data.insights.map((ins, i) => (
+          <p className="tod-brief-insights-label">Key signals</p>
+          <div className="tod-insights tod-insights-brief">
+            {insightChips.map((ins, i) => (
               <span key={`${ins.type}-${i}`} className={`tod-insight tod-insight-${ins.type}`}>
                 {ins.text}
               </span>
@@ -101,25 +258,10 @@ export function TodayBrief({
         </div>
       )}
 
-      {hasRecs && (
-        <div className="tod-brief-recs">
-          <div className="tod-brief-rec">
-            <span className="tod-brief-rec-label">Training</span>
-            <p>{data.recommendations.workout}</p>
-          </div>
-          <div className="tod-brief-rec">
-            <span className="tod-brief-rec-label">Cardio</span>
-            <p>{data.recommendations.cardio}</p>
-          </div>
-          <div className="tod-brief-rec">
-            <span className="tod-brief-rec-label">Recovery</span>
-            <p>{data.recommendations.recovery}</p>
-          </div>
-        </div>
-      )}
-
       {data.calorieAdjustmentReason && (
         <p className="tod-brief-footnote">{data.calorieAdjustmentReason}</p>
+      )}
+        </>
       )}
     </section>
   );

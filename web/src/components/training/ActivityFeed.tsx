@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { HeaderLink } from '../ui/PageHeader';
 import type { TrainingActivityDetail } from '../../lib/api';
 import { groupActivitiesByTime } from './utils';
 import { ActivityRow } from './ActivityRow';
@@ -14,12 +14,14 @@ export function ActivityFeed({
 }) {
   if (activities.length === 0) {
     return (
-      <div className="dash-empty">
-        <p>Nothing logged for this day yet.</p>
-        <p className="dash-empty-sub">Use the log panel to record a session, or tell Coach in chat.</p>
-        <Link to="/chat" className="trn-btn trn-btn-primary trn-empty-cta">
+      <div className="ui-empty">
+        <p style={{ margin: '0 0 0.5rem' }}>Nothing logged for this day yet.</p>
+        <p style={{ margin: '0 0 0.75rem', fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
+          Tell Coach what you did, or use the log panel.
+        </p>
+        <HeaderLink to="/chat" primary className="ui-empty-cta">
           Open Coach
-        </Link>
+        </HeaderLink>
       </div>
     );
   }

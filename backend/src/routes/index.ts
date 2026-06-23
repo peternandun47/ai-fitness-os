@@ -3,10 +3,18 @@ import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { query, queryOne } from '../db/client';
 import { logMealFromText, logWorkoutFromText, logBodyweight, getTodayState, completeOnboarding } from '../services/ledger';
-import { buildContextPacket, classifyIntent } from '../services/context-packet';
+import { buildContextPacket, buildContextPacketFromAthlete } from '../services/context-packet';
+import { processUnifiedChat } from '../services/chat-orchestrator';
+import { buildAthleteContext } from '../services/athlete-context';
 import { buildDailyRecommendation } from '../services/recommendation-engine';
-import { generateCoachResponse, generateProfileCoachResponse } from '../services/coach';
+import { generateProfileCoachResponse } from '../services/coach';
 import { generateWeeklyReview, approveWeeklyAdjustments, aggregateWeeklyMetrics } from '../services/weekly-review';
+import {
+  approveWeeklyReviewFromChat,
+  formatWeeklyReviewChatResponse,
+  weeklyReviewChatActions,
+} from '../services/weekly-review-chat';
+import { logStructuredDecision, formatRecentDecisionsForLlm, getRecentDecisions } from '../services/coach-decision-history';
 import { upsertWearableMetrics, normalizeHealthKitPayload, HEALTHKIT_PERMISSIONS } from '../services/healthkit';
 import {
   getChatHistory,
@@ -19,7 +27,6 @@ import { buildCoachChatContextForLlm, getCoachChatContextConfig } from '../servi
 import { formatMemoryForLlm, loadCoachMemory } from '../services/coach-memory';
 import {
   logFoodWithCoachSync,
-  logSorenessTextWithCoachSync,
   logSorenessEntriesWithCoachSync,
   logWorkoutWithCoachSync,
 } from '../services/unified-activity-log';
@@ -34,6 +41,7 @@ import { buildProfileTimeline } from '../services/profile-timeline';
 import {
   getWhoopConfig,
   getWhoopConnectionStatus,
+  getWhoopStrainDiagnostics,
   startWhoopOAuth,
   completeWhoopOAuth,
   syncWhoopData,
@@ -51,6 +59,7 @@ import { syncWhoopIfStale } from '../services/whoop-poll';
 import { syncStravaIfStale } from '../services/strava-poll';
 import { mifflinStJeorTdee, proteinTarget } from '../services/calculations';
 import type { DayType } from '@ai-fitness-os/shared';
+import { isLlmConfigured, llmModel } from '../services/llm-config';
 
 const router = Router();
 
@@ -71,7 +80,15 @@ async function resolveUserId(req: Request): Promise<string> {
 }
 
 router.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'ai-fitness-os' });
+  const llmConfigured = isLlmConfigured();
+  res.json({
+    status: 'ok',
+    service: 'ai-fitness-os',
+    llm: {
+      configured: llmConfigured,
+      model: llmConfigured ? llmModel() : null,
+    },
+  });
 });
 
 router.post('/auth/demo', async (_req, res) => {
@@ -204,80 +221,54 @@ router.post('/chat', async (req, res) => {
       [userId, 'user', message]
     );
 
-    const intent = classifyIntent(message);
-    let responseText = '';
-    let metadata: Record<string, unknown> = { intent };
-    let skipAssistantInsert = false;
     const date = new Date().toISOString().split('T')[0];
+    const lower = message.toLowerCase();
+    let responseText = '';
+    let metadata: Record<string, unknown> = {};
 
-    if (intent.type === 'food_log') {
-      const result = await logFoodWithCoachSync(userId, message, { channel: 'chat' });
-      responseText = result.message;
-      metadata = { ...metadata, mealId: result.mealId, totals: result.totals, channel: 'chat' };
-      skipAssistantInsert = true;
-    } else if (intent.type === 'workout_log') {
-      const result = await logWorkoutWithCoachSync(userId, message, { channel: 'chat' });
-      responseText = result.message;
-      metadata = { ...metadata, workoutId: result.workoutId, session: result.session, channel: 'chat' };
-      skipAssistantInsert = true;
-    } else if (intent.type === 'soreness_log') {
-      const result = await logSorenessTextWithCoachSync(userId, message, { channel: 'chat' });
-      responseText = result.message;
-      metadata = { ...metadata, soreness: result.entries, channel: 'chat' };
-      if (!result.logged) {
-        metadata = { ...metadata, needsClarification: result.needsClarification };
-      } else {
-        skipAssistantInsert = true;
+    if (/approve.*(weekly|adjustment|calorie)|apply.*(adjustment|calorie)|yes.*apply/i.test(lower)) {
+      try {
+        const approved = await approveWeeklyReviewFromChat(userId, message);
+        responseText = approved.message;
+        metadata = {
+          shortcut: 'weekly_review_approve',
+          weeklyReviewApproved: true,
+          weekStartDate: approved.weekStartDate,
+          newCalories: approved.newCalories,
+        };
+      } catch (e) {
+        responseText = String(e instanceof Error ? e.message : e);
       }
-    } else {
-      const [state, goal, coachMemory, chatHistory] = await Promise.all([
-        getTodayState(userId, date),
-        queryOne<{ phase_type: string; primary_goal_notes: string }>(
-          'SELECT phase_type, primary_goal_notes FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
-          [userId]
-        ),
-        loadCoachMemory(userId),
-        getChatHistory(userId, getCoachChatContextConfig().fetchLimit),
-      ]);
-      const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] };
-
-      const recommendationInput = await buildRecommendationInputFromState(userId, date, state, profile, {
-        activity: intent.activity,
-      });
-
-      const context = buildContextPacket({
-        userQuery: message,
-        requestType: intent.type,
-        activity: intent.activity,
-        userId,
-        phase: (goal?.phase_type as 'recomp') ?? 'recomp',
-        goalNotes: goal?.primary_goal_notes ?? 'Body recomposition',
-        constraintLabels: state.injuries.map((i) => `${i.body_area}_${i.status}`),
-        foodConfidenceToday: state.meals.length
-          ? state.meals.reduce((s, m) => s + Number(m.confidence || 0.7), 0) / state.meals.length
-          : 0.8,
-        sorenessConfidence: Object.keys(state.soreness).length > 0 ? 0.95 : 0.6,
-        recommendationInput,
-        memoryContext: formatMemoryForLlm(coachMemory),
-        recentChat: buildCoachChatContextForLlm(chatHistory),
-      });
-
-      const coach = await generateCoachResponse(context, userId, state.dailyLog?.id, date);
-      responseText = coach.formatted;
+    } else if (
+      /weekly|week review|week summary|week recap|progress this week|how did my week|this week go/i.test(
+        lower
+      )
+    ) {
+      const review = await generateWeeklyReview(userId);
+      responseText = formatWeeklyReviewChatResponse(review);
+      const actions = weeklyReviewChatActions(review);
       metadata = {
-        ...metadata,
-        decisionId: coach.decisionId,
-        recommendation: coach.response,
-        memoryApplied: coach.memoryApplied,
+        shortcut: 'weekly_review',
+        weeklyReviewId: review.id,
+        narrative: review.narrative,
+        actions,
       };
+      await logStructuredDecision(userId, {
+        requestType: 'weekly_review',
+        userQuery: message,
+        headline: review.narrative.summary.slice(0, 120),
+        summary: review.narrative.adjustment || review.narrative.summary,
+      });
+    } else {
+      const result = await processUnifiedChat(userId, message, date);
+      responseText = result.response;
+      metadata = result.metadata;
     }
 
-    if (!skipAssistantInsert) {
-      await query(
-        'INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, $2, $3, $4)',
-        [userId, 'assistant', responseText, JSON.stringify(metadata)]
-      );
-    }
+    await query(
+      'INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, $2, $3, $4)',
+      [userId, 'assistant', responseText, JSON.stringify(metadata)]
+    );
 
     res.json({ response: responseText, metadata });
   } catch (e) {
@@ -462,6 +453,29 @@ router.get('/wearables/whoop/status', async (req, res) => {
   }
 });
 
+router.get('/wearables/whoop/strain-debug', async (req, res) => {
+  try {
+    const headerId = req.headers['x-user-id'] as string;
+    if (!headerId) {
+      res.status(400).json({
+        error: 'missing_session',
+        hint: 'Open the web app at /settings — this endpoint only works with your app login (X-User-Id), not from the browser address bar.',
+        appUrl: `${process.env.APP_URL ?? 'http://localhost:5173'}/settings`,
+      });
+      return;
+    }
+    const existing = await queryOne<{ id: string }>('SELECT id FROM users WHERE id = $1', [headerId]);
+    if (!existing) {
+      res.status(404).json({ error: 'unknown_user', hint: 'Session expired. Refresh the app or clear site data and sign in again.' });
+      return;
+    }
+    const date = ((req.query.date as string) || new Date().toISOString().split('T')[0]).slice(0, 10);
+    res.json(await getWhoopStrainDiagnostics(headerId, date, { hadUserHeader: true }));
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
 router.get('/wearables/whoop/connect', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
@@ -496,7 +510,15 @@ router.get('/wearables/whoop/callback', async (req, res) => {
     const redirectUrl = await completeWhoopOAuth(code, state);
     res.redirect(redirectUrl);
   } catch (e) {
-    const redirect = new URL('/onboarding', process.env.APP_URL ?? 'http://localhost:5173');
+    let redirectPath = '/onboarding';
+    if (typeof req.query.state === 'string') {
+      const oauthState = await queryOne<{ redirect_path: string }>(
+        `SELECT redirect_path FROM oauth_states WHERE state = $1 AND provider = 'whoop'`,
+        [req.query.state]
+      );
+      if (oauthState?.redirect_path?.startsWith('/')) redirectPath = oauthState.redirect_path;
+    }
+    const redirect = new URL(redirectPath, process.env.APP_URL ?? 'http://localhost:5173');
     redirect.searchParams.set('whoop', 'error');
     redirect.searchParams.set('message', String(e));
     res.redirect(redirect.toString());
@@ -720,8 +742,18 @@ router.post('/profile/chat', async (req, res) => {
       ),
     ]);
 
-    const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] };
-    const recommendationInput = await buildRecommendationInputFromState(userId, date, state, profile);
+    const athleteCtx = await buildAthleteContext(userId, date, {
+      userQuery: message.trim(),
+      requestType: 'profile_coach',
+      memoryContext: formatMemoryForLlm(coachMemory),
+      foodConfidenceToday: 0.8,
+      sorenessConfidence: 0.7,
+      profile: {
+        phase: (snapshot.goals.phaseType as 'recomp') ?? 'recomp',
+        goalNotes: snapshot.goals.primaryGoalNotes ?? 'Body recomposition',
+        constraintLabels: state.injuries.map((i) => `${i.body_area}_${i.status}`),
+      },
+    });
 
     const profileBlock = [
       formatProfileForLlm(snapshot),
@@ -733,17 +765,7 @@ router.post('/profile/chat', async (req, res) => {
       [...chatHistory].reverse().map((m) => `${m.role === 'user' ? 'User' : 'Coach'}: ${m.content.slice(0, 400)}`).join('\n'),
     ].join('\n');
 
-    const context = buildContextPacket({
-      userQuery: message.trim(),
-      requestType: 'profile_coach',
-      userId,
-      phase: (snapshot.goals.phaseType as 'recomp') ?? 'recomp',
-      goalNotes: snapshot.goals.primaryGoalNotes ?? 'Body recomposition',
-      constraintLabels: state.injuries.map((i) => `${i.body_area}_${i.status}`),
-      foodConfidenceToday: 0.8,
-      sorenessConfidence: 0.7,
-      recommendationInput,
-    });
+    const context = buildContextPacketFromAthlete(athleteCtx);
 
     const coach = await generateProfileCoachResponse(context, profileBlock, userId, date);
 

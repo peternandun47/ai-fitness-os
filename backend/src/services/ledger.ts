@@ -1,6 +1,7 @@
 import { query, queryOne } from '../db/client';
 import { parseFoodText, resolveFoodItems, aggregateMealTotals } from './food-parser';
-import { parseWorkoutText, enrichWorkoutSession } from './workout-parser';
+import { parseWorkoutText, enrichWorkoutSession, compareProgression, compareExerciseProgression } from './workout-parser';
+import { getPreviousWorkoutSession } from './workout-progression';
 import { parseSorenessText } from './soreness-parser';
 import { linkLoggedWorkoutToWearables, parseDurationMinFromText } from './activity-wearable-sync';
 import type { DayType, MealType } from '@ai-fitness-os/shared';
@@ -161,7 +162,11 @@ export async function logWorkoutFromText(
 
   const { whoopLink, stravaLink } = await linkLoggedWorkoutToWearables(userId, workout[0].id, today);
 
-  return { workoutId: workout[0].id, session, whoopLink, stravaLink };
+  const previous = await getPreviousWorkoutSession(userId, session.workoutType, today);
+  const progression = compareProgression(session, previous);
+  const exerciseProgression = compareExerciseProgression(session, previous);
+
+  return { workoutId: workout[0].id, session, whoopLink, stravaLink, progression, exerciseProgression };
 }
 
 export async function logSoreness(
@@ -189,13 +194,29 @@ export async function logSorenessFromText(userId: string, text: string) {
 }
 
 export async function logBodyweight(userId: string, weightKg: number, isFasted = false) {
-  await query(
-    `INSERT INTO bodyweight_logs (user_id, logged_at, weight_kg, source, is_fasted)
-     VALUES ($1, NOW(), $2, 'manual', $3)`,
-    [userId, weightKg, isFasted]
+  const today = new Date().toISOString().split('T')[0];
+  const existing = await queryOne<{ id: string }>(
+    `SELECT id FROM bodyweight_logs
+     WHERE user_id = $1 AND logged_at::date = $2::date
+     ORDER BY logged_at DESC LIMIT 1`,
+    [userId, today]
   );
 
-  const today = new Date().toISOString().split('T')[0];
+  if (existing) {
+    await query(
+      `UPDATE bodyweight_logs
+       SET weight_kg = $1, logged_at = NOW(), is_fasted = $2, source = 'manual'
+       WHERE id = $3`,
+      [weightKg, isFasted, existing.id]
+    );
+  } else {
+    await query(
+      `INSERT INTO bodyweight_logs (user_id, logged_at, weight_kg, source, is_fasted)
+       VALUES ($1, NOW(), $2, 'manual', $3)`,
+      [userId, weightKg, isFasted]
+    );
+  }
+
   const dailyLog = await getOrCreateDailyLog(userId, today);
   await query('UPDATE daily_logs SET morning_weight_kg = $1 WHERE id = $2', [weightKg, dailyLog.id]);
 }

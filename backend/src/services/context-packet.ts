@@ -1,6 +1,7 @@
 import type { ContextPacket, PhaseType } from '@ai-fitness-os/shared';
 import { buildDailyRecommendation, type RecommendationInput } from './recommendation-engine';
 import { computeRecoveryBand } from './calculations';
+import { athleteContextToCoachBrief, type AthleteContext } from './athlete-context';
 import { buildCoachBrief } from './llm-coach-context';
 
 export interface ContextPacketInput {
@@ -161,14 +162,105 @@ export function buildContextPacket(input: ContextPacketInput): ContextPacket {
   };
 }
 
+/** Build ContextPacket from a pre-computed unified AthleteContext (no duplicate recommendation pass). */
+export function buildContextPacketFromAthlete(ctx: AthleteContext): ContextPacket {
+  const rec = ctx.recommendation;
+  const input = ctx.recommendationInput;
+  const { nutrition, rules, targets } = rec;
+  const f = ctx.facts;
+
+  return {
+    request: {
+      type: ctx.overlays.requestType ?? 'daily_plan',
+      activity: ctx.overlays.activity,
+      userQuery: ctx.overlays.userQuery ?? '',
+    },
+    user: {
+      phase: (ctx.profile.phase ?? 'recomp') as PhaseType,
+      goal: ctx.profile.goalNotes ?? 'Body recomposition',
+      constraints: ctx.profile.constraintLabels,
+    },
+    today: {
+      calories: {
+        eaten: nutrition.caloriesEaten,
+        target: nutrition.caloriesTarget,
+        remaining: nutrition.caloriesRemaining,
+      },
+      protein: {
+        eaten: nutrition.proteinEaten,
+        target: nutrition.proteinTarget,
+        remaining: nutrition.proteinRemaining,
+      },
+    },
+    recovery: {
+      sleepHours: input.sleepHours,
+      hrvVsBaselinePct: input.hrvVsBaselinePct,
+      manualEnergy: input.manualEnergy,
+      recoveryBand: input.recoveryBand,
+      restingHr: input.restingHr ?? null,
+      whoopRecoveryPct: input.whoopRecoveryPct ?? null,
+      whoopStrain: input.whoopStrainToday ?? null,
+      whoopStrain7dAvg: input.whoopStrain7dAvg ?? null,
+      sleepScore: input.whoopSleepScore ?? null,
+      hrvMs: input.hrvMs ?? null,
+      activeCalories: input.whoopActiveCalories ?? null,
+    },
+    soreness: input.soreness,
+    training: {
+      yesterdayType: input.yesterdayWorkoutType,
+      hoursSinceLegDay: null,
+      legVolumePercentile: input.weeklyLegVolumePercentile,
+      last48hHighImpact: input.legDomsHigh,
+      weeklyHardSessions: input.weeklyHardSessions,
+      weeklyCardioMinutes: input.cardio?.weeklyMinutes ?? null,
+      lastCardioSummary: input.cardio?.lastSession
+        ? `${input.cardio.lastSession.sport} ${input.cardio.lastSession.distanceKm ?? ''}km`
+        : null,
+      hoursSinceHardCardio: input.cardio?.hoursSinceLastHardCardio ?? null,
+    },
+    injuries: input.injuries.map((i) => ({
+      area: i.bodyArea,
+      status: i.status,
+      blocks: [...i.restrictedMovements, ...i.restrictedActivities],
+    })),
+    rulesResult: rules,
+    computedNumbers: {
+      ONLY_FROM_DB: true,
+      calories_eaten: nutrition.caloriesEaten,
+      calories_target: nutrition.caloriesTarget,
+      calories_remaining: nutrition.caloriesRemaining,
+      protein_eaten: nutrition.proteinEaten,
+      protein_target: nutrition.proteinTarget,
+      protein_remaining: nutrition.proteinRemaining,
+      workout_recommendation: rec.workoutRecommendation,
+      cardio_recommendation: rec.cardioRecommendation,
+      recovery_recommendation: rec.recoveryRecommendation,
+      day_type: targets.dayType,
+      ...Object.fromEntries(
+        Object.entries(ctx.citeableNumbers).filter(([k]) => k !== 'ONLY_FROM_DB')
+      ),
+    },
+    confidence: f.confidence,
+    coachBrief: athleteContextToCoachBrief(ctx),
+  };
+}
+
 export function classifyIntent(query: string): { type: string; activity?: string } {
   const lower = query.toLowerCase();
 
-  if (/calories?|protein.*left|how much.*left|remaining/i.test(lower)) {
+  if (
+    /\b(how many|how much|what'?s?|whats)\b.*\b(calories?|protein)\b.*\b(left|remaining)\b/i.test(lower) ||
+    /\b(calories?|protein)\b.*\b(left|remaining)\b/i.test(lower) ||
+    /\b(left|remaining)\b.*\b(calories?|protein)\b/i.test(lower)
+  ) {
     return { type: 'nutrition_status' };
   }
 
-  if (/weekly|week review|progress this week/i.test(lower)) {
+  if (/approve.*(weekly|adjustment|calorie)|apply.*(adjustment|calorie)|yes.*apply/i.test(lower)) {
+    return { type: 'weekly_review_approve' };
+  }
+
+  if (/weekly|week review|week summary|week recap|progress this week|how did my week|this week go/i.test(lower)) {
     return { type: 'weekly_review' };
   }
 
@@ -184,15 +276,15 @@ export function classifyIntent(query: string): { type: string; activity?: string
     return { type: 'soreness_log' };
   }
 
-  if (/leg day|workout|squat|bench|lift|trained|gym/i.test(lower)) {
+  if (looksLikeWorkoutLog(lower)) {
     return { type: 'workout_log' };
   }
 
-  if (/ate|breakfast|lunch|dinner|snack|food|roti|dal|rice|idli|sambar|curd|paneer|chicken/i.test(lower)) {
+  if (looksLikeFoodLog(lower)) {
     return { type: 'food_log' };
   }
 
-  if (/injury|wrist|shoulder|achilles|pain|surgery|constraint/i.test(lower)) {
+  if (looksLikeInjuryUpdate(lower)) {
     return { type: 'injury_update' };
   }
 
@@ -200,7 +292,91 @@ export function classifyIntent(query: string): { type: string; activity?: string
     return { type: 'meal_rescue' };
   }
 
+  if (looksLikeOpenChat(query)) {
+    return { type: 'open_chat' };
+  }
+
   return { type: 'daily_plan' };
+}
+
+/** Life, mental health, entertainment, sport theory — not operational fitness logging. */
+export function looksLikeOpenChat(query: string): boolean {
+  const lower = query.toLowerCase();
+
+  if (/\b(suicid|kill myself|self.?harm|want to die|end my life)\b/.test(lower)) return true;
+  if (/\b(mental health|therapy|therapist|panic attack|feeling down|burnt out|burnout)\b/.test(lower)) {
+    return !/\b(workout|train|gym session|leg day|calories left)\b/.test(lower);
+  }
+  if (/\b(anxious|anxiety|depressed|depression)\b/.test(lower)) {
+    return !/\b(workout|train|gym|calories|protein)\b/.test(lower);
+  }
+  if (/\b(movie|film|netflix|series|tv show|bollywood|hollywood|cinematography|what should i watch)\b/.test(lower)) {
+    return !/\b(calories|protein|workout|train today)\b/.test(lower);
+  }
+  if (/\b(what did you think|have you seen|did you watch|thoughts on|opinion on)\b/.test(lower)) {
+    return !/\b(workout|train|calories|protein|leg day)\b/.test(lower);
+  }
+  if (/\b(cricket|ipl|test match|fast bowling|bowling action|batting technique|biomechanics)\b/.test(lower)) {
+    if (/\b(my form|can i bowl|should i play|today|training load)\b/.test(lower)) return false;
+    return true;
+  }
+  if (/\b(recommend|favourite|favorite)\b/.test(lower) && /\b(book|podcast|album|song)\b/.test(lower)) {
+    return true;
+  }
+  return false;
+}
+
+function looksLikeFoodLog(lower: string): boolean {
+  if (/^(breakfast|lunch|dinner|snack)\s*:/i.test(lower)) return true;
+  if (/\b(just ate|had for|log(ged)? my|ate my)\b/.test(lower)) return true;
+  if (/\bi (had|ate|just ate|just had)\b/.test(lower)) return true;
+  if (/\b(my |for )(breakfast|lunch|dinner|snack)\b/.test(lower) && /\b(was|had|ate|included)\b/.test(lower)) {
+    return true;
+  }
+  if (
+    /\b(breakfast|lunch|dinner|snack)\b/.test(lower) &&
+    /\b(roti|dal|rice|idli|dosa|chicken|paneer|curd|sambar|\d+\s*kcal)\b/.test(lower)
+  ) {
+    return true;
+  }
+  if (/\d+\s*(kcal|calories?)\b/.test(lower) && /\b(ate|had|lunch|dinner|breakfast|meal)\b/.test(lower)) {
+    return true;
+  }
+  if (/\b(roti|dal|idli|sambar|dosa|rajma|paneer)\b/.test(lower) && /\b(\d+|two|three|four|had|ate|with|and)\b/.test(lower)) {
+    return true;
+  }
+  return false;
+}
+
+function looksLikeWorkoutLog(lower: string): boolean {
+  if (/\d+\s*x\s*\d+/.test(lower)) return true;
+  if (
+    /\b(squat|deadlift|bench|ohp|leg press|hip thrust|curls|pull.?up)\b/.test(lower) &&
+    /\b(\d+\s*kg|sets?|reps?|@\s*\d+)\b/.test(lower)
+  ) {
+    return true;
+  }
+  if (/\b(leg day|workout log|logged (my )?workout|trained (legs|chest|back|upper|lower))\b/.test(lower)) {
+    return true;
+  }
+  if (/\b(gym|leg day)\b/.test(lower) && /\b(today|this morning|just|finished|done)\b/.test(lower)) {
+    return true;
+  }
+  return false;
+}
+
+function looksLikeInjuryUpdate(lower: string): boolean {
+  if (/\b(injury|injured|surgery|torn|strained|sprained|fracture)\b/.test(lower)) return true;
+  if (
+    /\b(achilles|shoulder|wrist|knee|adductor|groin|elbow|hip)\b/.test(lower) &&
+    /\b(pain|hurt|injury|flare|resolved|healed|better|worse|acting up)\b/.test(lower)
+  ) {
+    return true;
+  }
+  if (/\b(resolved|healed|cleared|no more pain)\b/.test(lower) && /\b(shoulder|wrist|achilles|injury|knee)\b/.test(lower)) {
+    return true;
+  }
+  return false;
 }
 
 function looksLikeSorenessLog(lower: string): boolean {

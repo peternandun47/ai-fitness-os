@@ -7,6 +7,7 @@ import routes from './routes';
 import { whoopWebhookHandler } from './routes/whoop-webhook';
 import { startWhoopPolling } from './services/whoop-poll';
 import { startStravaPolling } from './services/strava-poll';
+import { isLlmConfigured, llmModel } from './services/llm-config';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -27,9 +28,21 @@ app.use(express.json({ limit: '2mb' }));
 app.use('/api', routes);
 
 if (hasWebBuild) {
-  app.use(express.static(webDist));
+  app.use(
+    express.static(webDist, {
+      index: false,
+      maxAge: '1y',
+      immutable: true,
+      setHeaders(res, filePath) {
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+      },
+    })
+  );
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.sendFile(path.join(webDist, 'index.html'));
   });
   console.log('Serving web UI from /web/dist');
@@ -45,7 +58,14 @@ if (hasWebBuild) {
 }
 
 app.listen(PORT, () => {
+  const llmConfigured = isLlmConfigured();
+  const model = llmModel();
   console.log(`AI Fitness OS API running on http://localhost:${PORT}`);
+  console.log(
+    llmConfigured
+      ? `AI coach enabled (${model}) — food/workout parsing, chat, Today brief, weekly review`
+      : 'AI coach disabled — set OPENAI_API_KEY in backend/.env to enable LLM features'
+  );
   if (!hasWebBuild) {
     console.log(`Web UI (dev): http://localhost:5173`);
   } else {

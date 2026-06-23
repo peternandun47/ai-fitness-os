@@ -217,12 +217,16 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="onboarding-page onboarding-wide">
+    <div className="onboarding-page">
+      <div className="onboarding-card">
       {alreadyComplete && (
-        <button type="button" className="btn btn-outline btn-block" style={{ marginBottom: '1rem' }} onClick={() => navigate('/')}>
+        <button type="button" className="ui-btn" style={{ marginBottom: '1rem', width: '100%' }} onClick={() => navigate('/')}>
           Back to app
         </button>
       )}
+      <div className="onboarding-progress" aria-hidden>
+        <div className="onboarding-progress-fill" style={{ width: `${((step + 1) / STEPS) * 100}%` }} />
+      </div>
       <div className="onboarding-steps">
         {Array.from({ length: STEPS }, (_, i) => (
           <div key={i} className={`step-dot${i <= step ? ' done' : ''}`} />
@@ -402,6 +406,7 @@ export default function OnboardingPage() {
             {loading ? 'Setting up…' : 'Enter'}
           </button>
         )}
+      </div>
       </div>
     </div>
   );

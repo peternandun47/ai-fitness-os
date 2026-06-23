@@ -1,16 +1,17 @@
-import type { DayType, RuleResult } from '@ai-fitness-os/shared';
+import type { DayType, PhaseType, RuleResult } from '@ai-fitness-os/shared';
 import { query, queryOne } from '../db/client';
 import { getTodayState } from './ledger';
-import { buildRecommendationInputFromState, getWearableCoachingSnapshot, getWearableWeek } from './wearable-coaching';
+import { buildAthleteContext } from './athlete-context';
+import { pickDisplayMemoryLine, loadCoachMemory } from './coach-memory';
+import { getWearableWeek } from './wearable-coaching';
 import { buildDailyRecommendation } from './recommendation-engine';
 import { buildChatSuggestions } from './ui-context';
-import { formatCardioSummary } from './cardio-context';
-import { weightTrendKgPerWeek } from './calculations';
+import { formatCardioSummary, type CardioSession } from './cardio-context';
 import { WHOOP_SCALES, buildTimeGreeting, weeklyCardioGoalMinutes } from './ui-context';
 import { toIsoDateString } from '../utils/dates';
-import { getWhoopDayDetail } from './whoop-detail';
+import { getWhoopTrendExtrasByDates } from './whoop-detail';
 import { generateTodayCoachBrief } from './today-insights-llm';
-import { buildTodayActivities } from './today-activities';
+import { computeEnergyBalance } from './energy-balance';
 
 function numOrNull(value: unknown): number | null {
   if (value == null || value === '') return null;
@@ -52,45 +53,33 @@ function rulesToInsights(rules: RuleResult): Array<{ type: 'block' | 'warn' | 's
 
 function buildHeadline(
   rec: ReturnType<typeof buildDailyRecommendation>,
-  recInput: Awaited<ReturnType<typeof buildRecommendationInputFromState>>,
-  userName: string | null
+  recInput: { illnessFlag: boolean; whoopRecoveryPct?: number | null },
+  userName: string | null,
+  proteinRemaining: number
 ): string {
   const name = userName ? `${userName.split(' ')[0]}, ` : '';
-
-  if (rec.rules.decision === 'rest_only') {
-    return `${name}Rest day. Easy movement and recovery only.`;
+  if (recInput.illnessFlag || rec.readiness === 'recover') {
+    return `${name}${rec.todayCoaching.split('.')[0]}.`;
   }
-  if (recInput.illnessFlag) {
-    return `${name}Illness logged. No training today.`;
-  }
-  if (recInput.whoopRecoveryPct != null && recInput.whoopRecoveryPct < 34) {
-    return `${name}WHOOP recovery ${Math.round(recInput.whoopRecoveryPct)}%. Protect intensity today.`;
-  }
-  const hour = recInput.date.getHours();
-  if (rec.nutrition.proteinRemaining > 50 && hour >= 18) {
-    return `${name}${Math.round(rec.nutrition.proteinRemaining)}g protein still needed tonight`;
-  }
-  if (rec.rules.decision === 'blocked') {
-    return `${name}Activity limits active. Check constraints below.`;
-  }
-  if (recInput.whoopRecoveryPct != null && recInput.whoopRecoveryPct >= 67) {
-    const pct = Math.round(recInput.whoopRecoveryPct);
-    return `${name}Recovery ${pct}%. ${rec.workoutRecommendation}`;
-  }
-  return `${name}${rec.workoutRecommendation}`;
+  return `${name}${rec.todayCoaching.split('.')[0]}.`;
 }
 
 export async function buildTodayDashboard(userId: string, date: string) {
   const state = await getTodayState(userId, date);
   const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] };
 
-  const [user, goal, mealRows, workoutRows, chatSuggestions, wearableSnapshot, whoopWeek] = await Promise.all([
+  const [user, goal, mealRows, workoutRows, chatSuggestions, whoopWeek, athleteCtx, coachMemory] = await Promise.all([
     queryOne<{ name: string; onboarding_completed_at: string | null }>(
       'SELECT name, onboarding_completed_at FROM users WHERE id = $1',
       [userId]
     ),
-    queryOne<{ phase_type: string; target_weight_kg: string | null }>(
-      'SELECT phase_type, target_weight_kg FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
+    queryOne<{
+      phase_type: string;
+      target_weight_kg: string | null;
+      primary_goal_notes: string | null;
+      end_date: string | null;
+    }>(
+      'SELECT phase_type, target_weight_kg, primary_goal_notes, end_date FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
       [userId]
     ),
     query<{
@@ -125,42 +114,55 @@ export async function buildTodayDashboard(userId: string, date: string) {
       [userId, date]
     ),
     buildChatSuggestions(userId),
-    getWearableCoachingSnapshot(userId, date),
     getWearableWeek(userId, date, 7),
+    buildAthleteContext(userId, date, {
+      preloadedState: state,
+      profile: {
+        phase: null,
+        goalNotes: null,
+        constraintLabels: state.injuries.map((i) => `${i.body_area}_${i.status}`),
+      },
+    }),
+    loadCoachMemory(userId),
   ]);
 
-  const recInput = await buildRecommendationInputFromState(userId, date, state, profile);
-  const rec = buildDailyRecommendation(recInput);
+  const rec = athleteCtx.recommendation;
+  const recInput = athleteCtx.recommendationInput;
+  const wearableSnapshot = athleteCtx.wearableSnapshot;
   const wearable = wearableSnapshot.today;
   const cardio = wearableSnapshot.cardio;
-  const weightTrend = weightTrendKgPerWeek(state.weights);
-  const latestWeight = state.weights[0]?.kg ?? null;
+  const whoopDetail = athleteCtx.whoopDetail;
+  const todayActivities = athleteCtx.todayActivities;
+  const yesterdayActivities = athleteCtx.yesterdayActivities;
+  const weightTrend = athleteCtx.facts.weight.trendKgPerWeek;
+  const latestWeight = athleteCtx.facts.weight.latestKg;
+  const topSoreness = athleteCtx.topSoreness;
+  const activeInjuries = athleteCtx.activeInjuries;
 
   const insights = rulesToInsights(rec.rules);
-  const headline = buildHeadline(rec, recInput, user?.name ?? null);
+  const headline = buildHeadline(rec, recInput, user?.name ?? null, rec.nutrition.proteinRemaining);
 
-  const whoopTrend = [...whoopWeek].reverse().map((d) => ({
-    date: toIsoDateString(d.metricDate),
-    recovery: numOrNull(d.recoveryScore),
-    strain: numOrNull(d.strainScore),
-  }));
+  const whoopWeekReversed = [...whoopWeek].reverse();
+  const whoopTrendExtras = await getWhoopTrendExtrasByDates(
+    userId,
+    whoopWeekReversed.map((d) => toIsoDateString(d.metricDate))
+  );
+  const whoopTrend = whoopWeekReversed.map((d) => {
+    const dateStr = toIsoDateString(d.metricDate);
+    const extras = whoopTrendExtras.get(dateStr);
+    return {
+      date: dateStr,
+      recovery: numOrNull(d.recoveryScore),
+      strain: numOrNull(d.strainScore),
+      sleepStages: extras?.sleepStages ?? null,
+      workouts: extras?.workouts ?? [],
+    };
+  });
 
-  const topSoreness = Object.entries(state.soreness)
-    .filter(([, v]) => v > 0)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5);
-
-  const activeInjuries = state.injuries.filter((i) => i.status === 'active' || i.status === 'monitor');
   const sports = profile.sports ?? [];
   const cardioGoalMinutes = weeklyCardioGoalMinutes(sports);
-  const whoopDetail = await getWhoopDayDetail(userId, date);
-
-  const todayActivities = buildTodayActivities({
-    loggedWorkouts: workoutRows,
-    stravaSessions: wearableSnapshot.cardioRaw.todaySessions,
-    whoopWorkouts: whoopDetail?.workouts ?? [],
-    date,
-  });
+  athleteCtx.profile.phase = (goal?.phase_type as PhaseType) ?? athleteCtx.profile.phase;
+  athleteCtx.profile.goalNotes = goal?.primary_goal_notes ?? athleteCtx.profile.goalNotes;
 
   const partial = {
     date,
@@ -174,7 +176,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
     },
     headline,
     verdict: rec.rules.decision,
-    dayType: (state.dailyLog?.day_type ?? 'rest') as DayType,
+    dayType: (state.dailyLog?.day_type ?? 'upper') as DayType,
     recoveryBand: recInput.recoveryBand,
     targets: rec.targets,
     calorieAdjustmentReason: rec.calorieAdjustmentReason ?? null,
@@ -227,6 +229,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
           .map(([k]) => k.replace(/_/g, ' ')),
       })),
       todayActivities,
+      yesterdayActivities,
       yesterdayType: state.yesterdayWorkout?.workout_type ?? null,
     },
     weight: {
@@ -269,7 +272,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
           weeklyDistanceKm: cardio.weeklyDistanceKm,
           weeklyAvgHr: cardio.weeklyAvgHr,
           hardSessionDays7d: cardio.hardSessionDays7d,
-          todaySessions: cardio.todaySessions.map((s) => ({
+          todaySessions: cardio.todaySessions.map((s: CardioSession) => ({
             ...s,
             summary: formatCardioSummary(s),
           })),
@@ -288,8 +291,35 @@ export async function buildTodayDashboard(userId: string, date: string) {
           activeCalories: whoopDetail.activeCalories,
         }
       : null,
+    energyBalance: computeEnergyBalance({
+      today: date,
+      caloriesEaten: rec.nutrition.caloriesEaten,
+      caloriesTarget: rec.nutrition.caloriesTarget,
+      whoopBurnKcal: numOrNull(wearable?.activeCalories),
+      whoopConnected: wearableSnapshot.whoopConnected,
+      phase: goal?.phase_type ?? null,
+      proteinEaten: rec.nutrition.proteinEaten,
+      proteinTarget: rec.nutrition.proteinTarget,
+      currentWeightKg: latestWeight,
+      targetWeightKg: goal?.target_weight_kg != null ? Number(goal.target_weight_kg) : null,
+      targetDate: goal?.end_date != null ? toIsoDateString(goal.end_date) : null,
+    }),
   };
 
-  const coachBrief = await generateTodayCoachBrief(userId, partial, whoopDetail);
-  return { ...partial, coachBrief };
+  const coachBrief = await generateTodayCoachBrief(userId, athleteCtx, {
+    headline,
+    verdict: rec.rules.decision,
+    insights,
+    cardioGoalMinutes,
+    whoopTrend,
+  });
+  return {
+    ...partial,
+    coachBrief,
+    athleteFacts: athleteCtx.facts,
+    athleteSnippets: {
+      progression: athleteCtx.narrative.progression ?? null,
+      memoryLine: pickDisplayMemoryLine(coachMemory),
+    },
+  };
 }

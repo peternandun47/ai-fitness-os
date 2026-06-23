@@ -20,6 +20,13 @@ const SPORT_FAMILIES: Record<string, string[]> = {
   sport: ['sport', 'activity', 'soccer', 'football', 'basketball', 'badminton', 'squash', 'padel', 'other'],
 };
 
+const WHOOP_CARDIO_FAMILIES = new Set(['run', 'ride', 'swim', 'walk', 'tennis', 'pickleball', 'cricket', 'sport']);
+
+function isWhoopCardioWorkout(type: string): boolean {
+  const family = sportFamily(type);
+  return family != null && WHOOP_CARDIO_FAMILIES.has(family);
+}
+
 export function sportFamily(sport: string): string | null {
   const s = normalizeSport(sport);
   for (const [family, keys] of Object.entries(SPORT_FAMILIES)) {
@@ -166,19 +173,38 @@ export function dedupeCardioWithWhoop(
   const strains = whoopStrainByDate(whoopWeek);
   const uniqueSessions: CardioSession[] = [];
   let overlapMinutes = 0;
+  const overlapDistanceKm = { run: 0, ride: 0, swim: 0 };
+  const matchedWhoopKeys = new Set<string>();
 
   for (const session of cardio.weekSessions) {
     const whoopWorkouts = whoopWorkoutsByDay[session.date] ?? [];
     const strain = strains.get(session.date) ?? null;
     if (sessionOverlapsWhoopDay(session, whoopWorkouts, strain)) {
       overlapMinutes += session.durationMin;
+      if (session.distanceKm != null) {
+        if (isRunSport(session.sport)) overlapDistanceKm.run += session.distanceKm;
+        else if (isRideSport(session.sport)) overlapDistanceKm.ride += session.distanceKm;
+        else if (isSwimSport(session.sport)) overlapDistanceKm.swim += session.distanceKm;
+      }
+      whoopWorkouts.forEach((w, i) => {
+        if (sessionOverlapsWhoopWorkout(session, w)) matchedWhoopKeys.add(`${session.date}:${i}`);
+      });
       continue;
     }
     uniqueSessions.push(session);
   }
 
+  let whoopExclusiveMinutes = 0;
+  for (const [day, workouts] of Object.entries(whoopWorkoutsByDay)) {
+    workouts.forEach((w, i) => {
+      if (matchedWhoopKeys.has(`${day}:${i}`)) return;
+      if (isWhoopCardioWorkout(w.type)) whoopExclusiveMinutes += w.durationMin;
+    });
+  }
+
   const yesterday = dateDaysAgo(referenceDate, 1);
   const agg = aggregateSessions(uniqueSessions);
+  const weeklyMinutes = agg.weeklyMinutes + overlapMinutes + whoopExclusiveMinutes;
 
   return {
     ...cardio,
@@ -186,7 +212,18 @@ export function dedupeCardioWithWhoop(
     todaySessions: uniqueSessions.filter((s) => s.date === referenceDate),
     yesterdaySessions: uniqueSessions.filter((s) => s.date === yesterday),
     overlapMinutesWithWhoop: overlapMinutes,
-    ...agg,
+    weeklyMinutes,
+    weeklyDistanceKm: {
+      run: Math.round((agg.weeklyDistanceKm.run + overlapDistanceKm.run) * 10) / 10,
+      ride: Math.round((agg.weeklyDistanceKm.ride + overlapDistanceKm.ride) * 10) / 10,
+      swim: Math.round((agg.weeklyDistanceKm.swim + overlapDistanceKm.swim) * 10) / 10,
+    },
+    weeklyAvgHr: agg.weeklyAvgHr,
+    hardSessionDays7d: agg.hardSessionDays7d,
+    hoursSinceLastSession: agg.hoursSinceLastSession,
+    hoursSinceLastHardCardio: agg.hoursSinceLastHardCardio,
+    lastSession: agg.lastSession,
+    lastHardSession: agg.lastHardSession,
   };
 }
 

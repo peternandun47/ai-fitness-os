@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api, NutritionDayResponse } from '../lib/api';
 import { MacroBar } from '../components/MacroBar';
+import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
+import { Panel } from '../components/ui/Panel';
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'] as const;
 
@@ -87,53 +89,51 @@ export default function NutritionDayPage() {
   if (error) return <div className="alert alert-error">{error}</div>;
   if (!data) {
     return (
-      <div className="nutrition-page">
+      <div className="ui-page ui-page-utility nutrition-page">
         <div className="nutrition-skeleton" aria-hidden />
       </div>
     );
   }
 
   return (
-    <div className="nutrition-page">
-      <header className="page-header nutrition-header">
-        <div>
-          <p className="eyebrow">Nutrition</p>
-          <h1 className="page-title">{formatDateLabel(data.date, data.isToday)}</h1>
-          <p className="page-subtitle">
-            {data.dayType.replace(/_/g, ' ')} day · target {data.targets.caloriesKcal} kcal · {data.targets.proteinG}g protein
-            {data.targets.adjustmentReason ? ` · ${data.targets.adjustmentReason}` : ''}
-          </p>
-        </div>
-        <div className="nutrition-header-actions">
-          <div className="date-nav">
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate(`/food/${shiftDate(date, -1)}`)} aria-label="Previous day">
-              ←
-            </button>
-            {!data.isToday && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('/food')}>
-                Today
+    <div className="ui-page ui-page-utility nutrition-page">
+      <PageHeader
+        eyebrow="Nutrition"
+        title={formatDateLabel(data.date, data.isToday)}
+        subtitle={`${data.dayType.replace(/_/g, ' ')} day · target ${data.targets.caloriesKcal} kcal · ${data.targets.proteinG}g protein${data.targets.adjustmentReason ? ` · ${data.targets.adjustmentReason}` : ''}`}
+        actions={
+          <div className="nutrition-header-actions">
+            <div className="date-nav">
+              <button type="button" className="ui-btn ui-btn-sm" onClick={() => navigate(`/food/${shiftDate(date, -1)}`)} aria-label="Previous day">
+                ←
               </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => navigate(`/food/${shiftDate(date, 1)}`)}
-              disabled={shiftDate(date, 1) > new Date().toISOString().split('T')[0]}
-              aria-label="Next day"
-            >
-              →
-            </button>
+              {!data.isToday && (
+                <button type="button" className="ui-btn ui-btn-sm" onClick={() => navigate('/food')}>
+                  Today
+                </button>
+              )}
+              <button
+                type="button"
+                className="ui-btn ui-btn-sm"
+                onClick={() => navigate(`/food/${shiftDate(date, 1)}`)}
+                disabled={shiftDate(date, 1) > new Date().toISOString().split('T')[0]}
+                aria-label="Next day"
+              >
+                →
+              </button>
+            </div>
+            <HeaderLink to="/food/history">History</HeaderLink>
+            <HeaderLink to="/chat" primary>Log with Coach</HeaderLink>
           </div>
-          <Link to="/food/history" className="btn btn-outline btn-sm">
-            History
-          </Link>
-          <Link to="/chat" className="btn btn-outline btn-sm">
-            Coach
-          </Link>
-        </div>
-      </header>
+        }
+      />
 
-      <section className="card nutrition-summary-card">
+      <div className="ui-coach-cta">
+        <p>Fastest way to log meals — tell Coach what you ate.</p>
+        <HeaderLink to="/chat" primary>Open Coach</HeaderLink>
+      </div>
+
+      <Panel title="Day summary" accent="calories" className="nutrition-summary-panel">
         <div className={`nutrition-day-score nutrition-day-score-${data.dayScore.status}`}>
           <span className="nutrition-day-score-label">{data.dayScore.label}</span>
           <p className="nutrition-day-score-summary">{data.dayScore.summary}</p>
@@ -167,19 +167,9 @@ export default function NutritionDayPage() {
             Calorie range {data.targets.calorieRangeMin}–{data.targets.calorieRangeMax} kcal
           </p>
         )}
-        {data.isToday && (
-          <p className="nutrition-range-note">
-            Colors compare your progress to time-of-day pace — green is winning, amber is watch, red is behind or over.
-          </p>
-        )}
-      </section>
+      </Panel>
 
-      <section className="card">
-        <div className="card-title-row">
-          <h2 className="card-title">Meals</h2>
-          <span className="card-meta">{data.meals.length} logged</span>
-        </div>
-
+      <Panel title={`Meals · ${data.meals.length} logged`}>
         {data.meals.length > 0 ? (
           <ul className="nutrition-meal-list">
             {data.meals.map((meal) => {
@@ -248,14 +238,12 @@ export default function NutritionDayPage() {
                                 <td>{item.protein}</td>
                                 <td>{item.fat}</td>
                                 <td>{item.carbs}</td>
-                                <td>{item.confidence != null ? `${Math.round(item.confidence * 100)}%` : '—'}</td>
+                                <td>{Math.round((item.confidence ?? 0) * 100)}%</td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
-                      ) : (
-                        <p className="nutrition-no-items">No parsed items for this meal.</p>
-                      )}
+                      ) : null}
                     </div>
                   )}
                 </li>
@@ -263,62 +251,54 @@ export default function NutritionDayPage() {
             })}
           </ul>
         ) : (
-          <div className="dash-empty">
-            <p>No meals logged{data.isToday ? ' yet today' : ` on ${formatDateLabel(data.date, false)}`}.</p>
-            {data.isToday && <p className="nutrition-empty-hint">Use the form below or log via Chat.</p>}
+          <div className="ui-empty">
+            No meals logged yet.
+            <HeaderLink to="/chat" className="ui-empty-cta">Log with Coach</HeaderLink>
           </div>
         )}
-      </section>
+      </Panel>
 
       {data.isToday && (
-        <section className="card">
-          <h2 className="card-title">Log meal</h2>
-          <p className="card-subtitle">
-            Log here or tell Coach in chat — both update your nutrition ledger and coach memory.
-          </p>
+        <Panel title="Quick log">
           <div className="segmented">
             {MEALS.map((m) => (
               <button
                 key={m}
                 type="button"
-                className={`segment${mealType === m ? ' active' : ''}`}
+                className={mealType === m ? 'active' : ''}
                 onClick={() => setMealType(m)}
               >
                 {m}
               </button>
             ))}
           </div>
-
           <textarea
-            className="textarea"
-            placeholder={examples.length > 0 ? 'Describe the meal…' : 'Describe the meal: portions, prep, oil if known'}
+            className="input"
+            rows={3}
+            placeholder="e.g. Lunch: chicken rice bowl, greek yogurt"
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-
-          <button type="button" className="btn btn-primary" style={{ marginTop: '1rem' }} onClick={log} disabled={logging}>
-            {logging ? 'Parsing…' : 'Log meal'}
-          </button>
-
-          {logResult && (
-            <div className={`alert ${logResult.startsWith('Error') ? 'alert-error' : 'alert-success'}`} style={{ marginTop: '1rem', marginBottom: 0 }}>
-              {logResult}
-            </div>
-          )}
-
+          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
+            <button type="button" className="ui-btn ui-btn-primary" onClick={log} disabled={logging || !text.trim()}>
+              {logging ? 'Logging…' : 'Log meal'}
+            </button>
+            <HeaderLink to="/chat">Use Coach instead</HeaderLink>
+          </div>
+          {logResult && <p className="nutrition-range-note" style={{ marginTop: '0.75rem' }}>{logResult}</p>}
           {examples.length > 0 && (
-            <div className="nutrition-examples">
-              <p className="nutrition-examples-label">Recent examples</p>
-              <div className="example-list">
-                {examples.map((ex) => (
-                  <button key={ex} type="button" className="example-btn" onClick={() => setText(ex)}>
-                    {ex}
+            <div style={{ marginTop: '0.75rem' }}>
+              <p className="nutrition-range-note">Recent examples</p>
+              <div className="coach-quick-actions" style={{ marginTop: '0.35rem' }}>
+                {examples.slice(0, 4).map((ex) => (
+                  <button key={ex} type="button" className="coach-quick-btn" onClick={() => setText(ex)}>
+                    {ex.length > 40 ? `${ex.slice(0, 40)}…` : ex}
                   </button>
                 ))}
               </div>
             </div>
           )}
-        </section>
+        </Panel>
       )}
     </div>
   );

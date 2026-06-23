@@ -4,10 +4,11 @@ import { api } from '../lib/api';
 import { HistoryDayCard } from '../components/training/HistoryDayCard';
 import { HistoryHeatStrip } from '../components/training/HistoryHeatStrip';
 import { HistoryCustomRange, HistoryRangeBar } from '../components/training/HistoryRangeBar';
-import { HeaderLink, PageHeader } from '../components/training/PageHeader';
 import { LoadHero, LoadStatGrid, StatTile } from '../components/training/LoadHero';
 import { TrainingSkeleton } from '../components/TrainingSkeleton';
 import { addDays, formatDayLabel, todayIso } from '../components/training/utils';
+import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
+import { Panel } from '../components/ui/Panel';
 
 type RangePreset = '7' | '30' | 'custom';
 
@@ -58,7 +59,7 @@ export default function TrainingHistoryPage() {
   const activeDays = data.days.filter((d) => d.activityCount > 0).length;
 
   return (
-    <div className="trn-page">
+    <div className="ui-page ui-page-utility trn-page">
       <PageHeader
         eyebrow="Training"
         title="Activity history"
@@ -66,23 +67,25 @@ export default function TrainingHistoryPage() {
         actions={<HeaderLink to="/workout" primary>Today</HeaderLink>}
       />
 
-      <HistoryRangeBar preset={preset} onSelect={setPreset} />
-
-      {preset === 'custom' && (
-        <HistoryCustomRange
-          draftFrom={draftFrom}
-          draftTo={draftTo}
-          maxDate={todayIso()}
-          onFromChange={setDraftFrom}
-          onToChange={setDraftTo}
-          onApply={applyCustomRange}
-        />
-      )}
+      <Panel title="Range">
+        <HistoryRangeBar preset={preset} onSelect={setPreset} />
+        {preset === 'custom' && (
+          <HistoryCustomRange
+            draftFrom={draftFrom}
+            draftTo={draftTo}
+            maxDate={todayIso()}
+            onFromChange={setDraftFrom}
+            onToChange={setDraftTo}
+            onApply={applyCustomRange}
+          />
+        )}
+      </Panel>
 
       <LoadHero
         tone="active"
         date={data.to}
         showDateRail={false}
+        headline={`${data.totals.activityCount} activities · ${data.totals.totalVolumeKg.toLocaleString()} kg total`}
         stats={
           <LoadStatGrid>
             <StatTile label="Activities" value={String(data.totals.activityCount)} />
@@ -101,24 +104,20 @@ export default function TrainingHistoryPage() {
 
       {data.days.length > 0 && <HistoryHeatStrip days={data.days} />}
 
-      <div className="trn-panel">
-        <div className="trn-panel-head">
-          <h2 className="trn-panel-title">Daily breakdown</h2>
-        </div>
-        <div className="trn-panel-body">
-          {data.days.length === 0 ? (
-            <div className="dash-empty">
-              <p>No training data in this range.</p>
-            </div>
-          ) : (
-            <ul className="trn-history-list">
-              {data.days.map((day) => (
-                <HistoryDayCard key={day.date} day={day} />
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
+      <Panel title="Daily breakdown" accent="strain">
+        {data.days.length === 0 ? (
+          <div className="ui-empty">
+            No training data in this range.
+            <HeaderLink to="/chat" className="ui-empty-cta">Ask Coach</HeaderLink>
+          </div>
+        ) : (
+          <ul className="trn-history-list">
+            {data.days.map((day) => (
+              <HistoryDayCard key={day.date} day={day} />
+            ))}
+          </ul>
+        )}
+      </Panel>
     </div>
   );
 }

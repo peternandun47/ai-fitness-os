@@ -8,6 +8,7 @@ import {
 } from './wearable-import';
 import { upsertWearableMetrics } from './healthkit';
 import { compareIsoDatesDesc } from '../utils/dates';
+import { invalidateTodayBriefCache } from './today-insights-llm';
 
 const STRAVA_API = 'https://www.strava.com/api/v3';
 const AUTH_URL = 'https://www.strava.com/oauth/authorize';
@@ -417,6 +418,8 @@ export async function syncStravaData(userId: string): Promise<{ profileDraft: Pr
     draft.weightKg = Math.round(athlete.weight * 10) / 10;
     draft.inferred.weightKg = true;
   }
+
+  invalidateTodayBriefCache(userId);
 
   return { profileDraft: draft, syncDays: days.length };
 }

@@ -4,6 +4,8 @@ import { toIsoDateString } from '../utils/dates';
 import { computeRecoveryBand, hrvVsBaseline, sevenDayAverage } from './calculations';
 import { getWearableMetricsForDate } from './healthkit';
 import { buildCardioSnapshot } from './cardio-context';
+import { getWhoopDayDetail } from './whoop-detail';
+import { enrichWearableStrain } from './whoop-strain';
 import {
   countDedupedHardDays,
   dedupeCardioWithWhoop,
@@ -89,7 +91,9 @@ export async function getWearableCoachingSnapshot(
     : null;
 
   const week = await getWearableWeek(userId, date, 7);
-  const today = whoopToday ?? (week[0]?.source === 'whoop' ? week[0] : null);
+  const whoopDetail = await getWhoopDayDetail(userId, date);
+  const todayRaw = whoopToday ?? (week.find((d) => toIsoDateString(d.metricDate) === date) ?? null);
+  const today = enrichWearableStrain(todayRaw, whoopDetail?.workouts ?? []);
 
   const whoopConnected = Boolean(whoopConn);
   const cardio =
@@ -134,7 +138,7 @@ export function resolveRecoveryBand(
   });
 }
 
-export function buildWearableTrainingStats(week: WearableDailyMetrics[]): WearableTrainingStats {
+export function buildWearableTrainingStats(week: WearableDailyMetrics[], date: string): WearableTrainingStats {
   const strains = week.map((d) => d.strainScore).filter((s): s is number => s != null);
   const recoveries = week.map((d) => d.recoveryScore).filter((s): s is number => s != null);
   const sleepHours = week
@@ -143,7 +147,8 @@ export function buildWearableTrainingStats(week: WearableDailyMetrics[]): Wearab
 
   const weeklyHardSessions = week.filter((d) => (d.strainScore ?? 0) >= 14).length;
 
-  const todayStrain = week[0]?.strainScore ?? null;
+  const todayRow = week.find((d) => toIsoDateString(d.metricDate) === date);
+  const todayStrain = todayRow?.strainScore ?? null;
 
   let legStrainPercentile: number | null = null;
   if (strains.length >= 3 && todayStrain != null) {
@@ -219,11 +224,11 @@ export async function buildRecommendationInputFromState(
   date: string,
   state: TodayStateSlice,
   profile: { base_calories_kcal: number; base_protein_g: number; leg_day_calorie_bump: number },
-  options?: { activity?: string }
+  options?: { activity?: string; wearableSnapshot?: WearableCoachingSnapshot }
 ): Promise<RecommendationInput> {
-  const snapshot = await getWearableCoachingSnapshot(userId, date);
+  const snapshot = options?.wearableSnapshot ?? (await getWearableCoachingSnapshot(userId, date));
   const wearable = enrichHrvBaseline(snapshot.today, snapshot.week);
-  const trainingStats = buildWearableTrainingStats(snapshot.week);
+  const trainingStats = buildWearableTrainingStats(snapshot.week, date);
   const weeklyHardSessions = countDedupedHardDays(snapshot.week, snapshot.cardio);
 
   const recoveryBand = resolveRecoveryBand(wearable, {
@@ -248,7 +253,7 @@ export async function buildRecommendationInputFromState(
   return {
     userId,
     date: new Date(date + 'T12:00:00'),
-    dayType: (state.dailyLog?.day_type ?? 'rest') as DayType,
+    dayType: (state.dailyLog?.day_type ?? 'upper') as DayType,
     baseCalories: profile.base_calories_kcal,
     baseProtein: profile.base_protein_g,
     legDayBump: profile.leg_day_calorie_bump,

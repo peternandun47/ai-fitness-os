@@ -2,11 +2,14 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   api,
+  getUserId,
   resetSession,
   type IntegrationCard,
   type WearableProviderId,
+  type WhoopStrainDebugResponse,
 } from '../lib/api';
 import { getStoredTheme, setTheme, type Theme } from '../lib/theme';
+import { PageHeader } from '../components/ui/PageHeader';
 
 function formatWhen(iso: string | null) {
   if (!iso) return null;
@@ -26,11 +29,21 @@ export default function SettingsPage() {
   const [theme, setThemeState] = useState<Theme>(getStoredTheme);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [whoopDebug, setWhoopDebug] = useState<WhoopStrainDebugResponse | null>(null);
+
+  const refreshWhoopDebug = useCallback(async () => {
+    try {
+      setWhoopDebug(await api.getWhoopStrainDebug());
+    } catch {
+      setWhoopDebug(null);
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     const { integrations: list } = await api.getIntegrations();
     setIntegrations(list);
-  }, []);
+    await refreshWhoopDebug();
+  }, [refreshWhoopDebug]);
 
   useEffect(() => {
     refresh()
@@ -154,17 +167,17 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="settings-page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Settings</p>
-          <h1 className="page-title">Integrations & app</h1>
-          <p className="page-subtitle">
+    <div className="ui-page ui-page-utility settings-page">
+      <PageHeader
+        eyebrow="Settings"
+        title="Integrations & app"
+        subtitle={
+          <>
             Connect wearables and apps.{' '}
             <Link to="/profile">Edit profile & goals →</Link>
-          </p>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {msg && (
         <div className={`alert ${msg.includes('failed') || msg.startsWith('Error') ? 'alert-error' : 'alert-success'}`}>
@@ -199,12 +212,50 @@ export default function SettingsPage() {
               ))}
             </div>
           </section>
+
+          {whoopDebug && (
+            <section className="integrations-section">
+              <h2 className="integrations-section-title">WHOOP status</h2>
+              <div className="card integration-debug">
+                <p className="settings-card-desc">
+                  <span className="integration-status integration-connected">App session active</span>
+                  {' · '}
+                  User <code>{whoopDebug.userIdShort}…</code>
+                  {whoopDebug.connected ? (
+                    <> · WHOOP connected{whoopDebug.lastSyncAt ? ` · synced ${formatWhen(whoopDebug.lastSyncAt)}` : ''}</>
+                  ) : (
+                    <> · <strong>WHOOP not connected yet</strong></>
+                  )}
+                </p>
+                <p className="settings-card-desc">{whoopDebug.hint}</p>
+                {!whoopDebug.connected && (
+                  <>
+                    <p className="settings-card-desc">
+                      Tap <strong>Connect</strong> on the WHOOP card above, sign in on WHOOP, and approve access.
+                      Do not use <code>localhost:3001/api/...</code> in the browser — that is not your app session.
+                    </p>
+                    <p className="settings-card-desc">
+                      Do not click <strong>Start fresh account</strong> after connecting; it creates a new user without WHOOP.
+                    </p>
+                  </>
+                )}
+                {whoopDebug.displayStrain != null && (
+                  <p className="settings-card-desc">
+                    Strain for today: <strong>{whoopDebug.displayStrain}</strong>
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
         </>
       )}
 
       <div className="settings-footer-grid">
       <div className="card">
         <div className="card-title">Account</div>
+        <p className="settings-card-desc">
+          Session ID: <code>{getUserId()?.slice(0, 8) ?? '…'}…</code> (stored in this browser)
+        </p>
         <p className="settings-card-desc">
           Re-run onboarding to connect a wearable during setup or reset baseline stats.
         </p>
@@ -242,7 +293,7 @@ export default function SettingsPage() {
 
       <div className="card">
         <div className="card-title">Privacy</div>
-        <Link to="/privacy" className="dash-empty-link">Privacy policy →</Link>
+        <Link to="/privacy" className="ui-inline-link">Privacy policy →</Link>
       </div>
       </div>
     </div>

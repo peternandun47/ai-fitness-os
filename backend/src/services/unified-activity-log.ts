@@ -5,9 +5,16 @@ import {
   logWorkoutFromText,
   logSoreness,
   logSorenessFromText,
+  getTodayState,
 } from './ledger';
 import { recordLogTurnMemory } from './coach-memory';
+import { invalidateTodayBriefCache } from './today-insights-llm';
+import { buildDailyRecommendation } from './recommendation-engine';
+import { buildRecommendationInputFromState } from './wearable-coaching';
+import type { ExerciseProgression } from './workout-parser';
+import { formatExerciseProgressionNotes } from './workout-parser';
 import type { StravaSessionLink, WhoopWorkoutLink } from './activity-wearable-sync';
+import type { ResolvedMealItem } from './food-parser';
 
 export type LogChannel = 'chat' | 'form';
 export type LogIntentType = 'food_log' | 'workout_log' | 'soreness_log';
@@ -39,24 +46,116 @@ async function recordLogInCoachContext(
   );
 
   await recordLogTurnMemory(userId, userText, assistantText);
+  invalidateTodayBriefCache(userId);
 }
 
 function mealSource(channel: LogChannel): 'chat' | 'manual' {
   return channel === 'chat' ? 'chat' : 'manual';
 }
 
-export function formatFoodLogMessage(totals: {
+export interface FoodLogTotals {
   caloriesBest: number;
+  caloriesMin?: number;
+  caloriesMax?: number;
   proteinBest: number;
+  fatBest?: number;
+  carbsBest?: number;
   confidence: number;
-}): string {
-  return `Logged meal: ~${Math.round(totals.caloriesBest)} kcal, ${totals.proteinBest}g protein (${Math.round(totals.confidence * 100)}% confidence)`;
+  assumptions?: string[];
+}
+
+export function formatFoodLogMessage(
+  totals: FoodLogTotals,
+  opts?: {
+    resolved?: ResolvedMealItem[];
+    needsClarification?: string[];
+  }
+): string {
+  const confPct = Math.round(totals.confidence * 100);
+  const isPlaceholder =
+    totals.confidence <= 0.35 &&
+    (totals.assumptions?.some((a) => /generic estimate|unrecognized items/i.test(a)) ?? false);
+
+  if (isPlaceholder) {
+    return [
+      `I couldn't properly parse that meal, so I saved a **placeholder only** (~${Math.round(totals.caloriesBest)} kcal, ${totals.proteinBest}g protein, ${confPct}% confidence).`,
+      '',
+      'That number is **not** a real estimate of what you ate — it means the meal parser did not match your foods (often API offline or billing).',
+      '',
+      'Send again with clear portions, e.g. `lunch: 2 roti, 1 cup dal, chicken curry`. Chat estimates from the coach are **not** saved until logged like this.',
+      opts?.needsClarification?.length ? `\nNeed: ${opts.needsClarification.join('; ')}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  const cal = Math.round(totals.caloriesBest);
+  const hasRange =
+    totals.caloriesMin != null &&
+    totals.caloriesMax != null &&
+    totals.caloriesMax - totals.caloriesMin > 30;
+  const calLine = hasRange
+    ? `**~${cal} kcal** (range ${Math.round(totals.caloriesMin!)}–${Math.round(totals.caloriesMax!)})`
+    : `**~${cal} kcal**`;
+
+  const macroParts = [`Protein **~${totals.proteinBest}g**`];
+  if (totals.carbsBest != null) macroParts.push(`Carbs **~${Math.round(totals.carbsBest)}g**`);
+  if (totals.fatBest != null) macroParts.push(`Fat **~${Math.round(totals.fatBest)}g**`);
+
+  const lines = [
+    `Logged to your diary — ${calLine} · ${macroParts.join(' · ')} (${confPct}% confidence)`,
+  ];
+
+  const items = opts?.resolved?.filter((i) => i.displayName);
+  if (items?.length) {
+    lines.push(
+      '',
+      'Items:',
+      ...items.map(
+        (i) =>
+          `• ${i.displayName} (${Math.round(i.quantityG)}g) — ~${Math.round(i.caloriesBest)} kcal, ${Math.round(i.proteinBest * 10) / 10}g protein`
+      )
+    );
+  }
+
+  if (opts?.needsClarification?.length) {
+    lines.push('', `Still unclear: ${opts.needsClarification.join('; ')}`);
+  }
+
+  return lines.join('\n');
+}
+
+export async function formatFoodLogMessageWithRemaining(
+  userId: string,
+  totals: FoodLogTotals,
+  opts?: {
+    resolved?: ResolvedMealItem[];
+    needsClarification?: string[];
+  }
+): Promise<string> {
+  const base = formatFoodLogMessage(totals, opts);
+  const isPlaceholder =
+    totals.confidence <= 0.35 &&
+    (totals.assumptions?.some((a) => /generic estimate|unrecognized items/i.test(a)) ?? false);
+  if (isPlaceholder) return base;
+
+  try {
+    const date = new Date().toISOString().split('T')[0];
+    const state = await getTodayState(userId, date);
+    const recInput = await buildRecommendationInputFromState(userId, date, state);
+    const rec = buildDailyRecommendation(recInput);
+    return `${base}\n\n${rec.nutrition.caloriesRemaining} kcal and ${rec.nutrition.proteinRemaining}g protein left today.`;
+  } catch {
+    return base;
+  }
 }
 
 export function formatWorkoutLogMessage(
   session: { fatigueScore: number; totalVolumeKg: number; workoutType?: string },
   whoopLink?: WhoopWorkoutLink | null,
-  stravaLink?: StravaSessionLink | null
+  stravaLink?: StravaSessionLink | null,
+  progression?: { direction: string; volumeDeltaPct: number | null } | null,
+  exerciseProgression?: ExerciseProgression[] | null
 ): string {
   const isCardio =
     session.workoutType === 'cardio' ||
@@ -78,6 +177,14 @@ export function formatWorkoutLogMessage(
     }
     if (stravaLink.distanceKm != null || stravaLink.durationMin > 0) msg += ')';
     msg += '.';
+  }
+  if (progression?.volumeDeltaPct != null) {
+    const sign = progression.volumeDeltaPct > 0 ? '+' : '';
+    msg += ` Volume ${sign}${progression.volumeDeltaPct}% vs last ${session.workoutType ?? 'session'}.`;
+  }
+  const exerciseNotes = exerciseProgression?.length ? formatExerciseProgressionNotes(exerciseProgression) : [];
+  if (exerciseNotes.length) {
+    msg += ` ${exerciseNotes.join('; ')}.`;
   }
   return msg;
 }
@@ -102,7 +209,14 @@ export async function logFoodWithCoachSync(
 ) {
   const channel = options?.channel ?? 'form';
   const result = await logMealFromText(userId, text, options?.mealType, mealSource(channel));
-  const message = formatFoodLogMessage(result.totals);
+  const messageOpts = {
+    resolved: result.resolved,
+    needsClarification: result.parsed.needsClarification,
+  };
+  const message =
+    channel === 'chat'
+      ? await formatFoodLogMessageWithRemaining(userId, result.totals, messageOpts)
+      : formatFoodLogMessage(result.totals, messageOpts);
 
   await recordLogInCoachContext(
     userId,
@@ -128,7 +242,13 @@ export async function logWorkoutWithCoachSync(
 ) {
   const channel = options?.channel ?? 'form';
   const result = await logWorkoutFromText(userId, text, mealSource(channel));
-  const message = formatWorkoutLogMessage(result.session, result.whoopLink, result.stravaLink);
+  const message = formatWorkoutLogMessage(
+    result.session,
+    result.whoopLink,
+    result.stravaLink,
+    result.progression,
+    result.exerciseProgression
+  );
 
   await recordLogInCoachContext(
     userId,

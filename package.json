@@ -10,9 +10,9 @@
   ],
   "scripts": {
     "dev": "concurrently -n api,web -c blue,green \"npm run dev:api\" \"npm run dev:web\"",
-    "dev:api": "npm run dev --workspace=backend",
+    "dev:api": "npm run build --workspace=@ai-fitness-os/shared && npm run dev --workspace=backend",
     "dev:web": "npm run dev --workspace=web",
-    "build": "npm run build --workspace=web && npm run build --workspace=backend",
+    "build": "npm run build --workspace=@ai-fitness-os/shared && npm run build --workspace=web && npm run build --workspace=backend",
     "test": "npm run test --workspaces --if-present",
     "db:migrate": "npm run db:migrate --workspace=backend",
     "db:seed": "npm run db:seed --workspace=backend"

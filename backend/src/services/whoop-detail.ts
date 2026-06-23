@@ -1,4 +1,5 @@
-import { queryOne } from '../db/client';
+import { query, queryOne } from '../db/client';
+import { toIsoDateString } from '../utils/dates';
 import type { WearableImportPayload } from './wearable-import';
 
 export interface WhoopWorkoutDetail {
@@ -41,6 +42,78 @@ export function normalizeLocalTime(value: string | null | undefined): string | n
   return null;
 }
 
+function mapWhoopWorkoutsFromJson(
+  workouts: Array<Record<string, unknown>> | null | undefined
+): WhoopWorkoutDetail[] {
+  return (workouts ?? []).map((w) => ({
+    type: String(w.type ?? 'workout'),
+    durationMin: numOrNull(w.durationMin) ?? 0,
+    strain: numOrNull(w.strain),
+    avgHr: numOrNull(w.avgHr),
+    maxHr: numOrNull(w.maxHr),
+    calories: numOrNull(w.calories),
+    startTimeLocal: normalizeLocalTime(typeof w.startTimeLocal === 'string' ? w.startTimeLocal : null),
+  }));
+}
+
+export function hasUsableSleepStages(
+  stages: WearableImportPayload['sleepStages'] | null | undefined
+): stages is NonNullable<WearableImportPayload['sleepStages']> {
+  if (!stages) return false;
+  return [stages.remMin, stages.deepMin, stages.lightMin, stages.awakeMin, stages.inBedMin].some(
+    (m) => m != null && m > 0
+  );
+}
+
+export interface WhoopTrendDayExtras {
+  sleepStages: WearableImportPayload['sleepStages'] | null;
+  workouts: WhoopWorkoutDetail[];
+}
+
+/** Sleep + workouts keyed by metric date (YYYY-MM-DD) for WHOOP trend days. */
+export async function getWhoopTrendExtrasByDates(
+  userId: string,
+  dates: string[]
+): Promise<Map<string, WhoopTrendDayExtras>> {
+  const out = new Map<string, WhoopTrendDayExtras>();
+  if (dates.length === 0) return out;
+
+  const rows = await query<{
+    metric_date: Date | string;
+    raw_payload_json: WearableImportPayload & { provider?: string };
+    workouts_imported_json: Array<Record<string, unknown>> | null;
+  }>(
+    `SELECT DISTINCT ON (metric_date) metric_date, raw_payload_json, workouts_imported_json
+     FROM wearable_daily_metrics
+     WHERE user_id = $1 AND source = 'whoop' AND metric_date = ANY($2::date[])
+     ORDER BY metric_date, updated_at DESC`,
+    [userId, dates]
+  );
+
+  for (const row of rows) {
+    const date = toIsoDateString(row.metric_date);
+    const raw = row.raw_payload_json ?? {};
+    const sleepStages = raw.sleepStages ?? null;
+    const workouts = mapWhoopWorkoutsFromJson(row.workouts_imported_json ?? raw.workouts);
+    out.set(date, {
+      sleepStages: hasUsableSleepStages(sleepStages) ? sleepStages : null,
+      workouts,
+    });
+  }
+  return out;
+}
+
+/** @deprecated Use getWhoopTrendExtrasByDates */
+export async function getWhoopSleepStagesByDates(
+  userId: string,
+  dates: string[]
+): Promise<Map<string, WearableImportPayload['sleepStages'] | null>> {
+  const extras = await getWhoopTrendExtrasByDates(userId, dates);
+  const out = new Map<string, WearableImportPayload['sleepStages'] | null>();
+  for (const [date, day] of extras) out.set(date, day.sleepStages);
+  return out;
+}
+
 export async function getWhoopDayDetail(userId: string, date: string): Promise<WhoopDayDetail | null> {
   const row = await queryOne<{
     active_calories: number | null;
@@ -57,18 +130,10 @@ export async function getWhoopDayDetail(userId: string, date: string): Promise<W
   if (!row) return null;
 
   const raw = row.raw_payload_json ?? {};
-  const workouts = (row.workouts_imported_json ?? raw.workouts ?? []).map((w) => ({
-    type: String(w.type ?? 'workout'),
-    durationMin: numOrNull(w.durationMin) ?? 0,
-    strain: numOrNull(w.strain),
-    avgHr: numOrNull(w.avgHr),
-    maxHr: numOrNull(w.maxHr),
-    calories: numOrNull(w.calories),
-    startTimeLocal: normalizeLocalTime(typeof w.startTimeLocal === 'string' ? w.startTimeLocal : null),
-  }));
+  const workouts = mapWhoopWorkoutsFromJson(row.workouts_imported_json ?? raw.workouts);
 
   return {
-    sleepStages: raw.sleepStages ?? null,
+    sleepStages: hasUsableSleepStages(raw.sleepStages) ? raw.sleepStages! : null,
     workouts,
     activeCalories: numOrNull(row.active_calories),
     bodyMassKg: numOrNull(raw.bodyMassKg),

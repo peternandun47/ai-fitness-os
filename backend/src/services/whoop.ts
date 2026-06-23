@@ -8,8 +8,10 @@ import {
   type WearableImportPayload,
 } from './wearable-import';
 import { upsertWearableMetrics } from './healthkit';
-import { compareIsoDatesDesc } from '../utils/dates';
+import { compareIsoDatesDesc, toIsoDateString } from '../utils/dates';
 import { invalidateTodayBriefCache } from './today-insights-llm';
+import { whoopMetricDate } from './whoop-strain';
+import { getWhoopDayDetail } from './whoop-detail';
 
 const WHOOP_API = 'https://api.prod.whoop.com';
 const AUTH_URL = `${WHOOP_API}/oauth/oauth2/auth`;
@@ -268,7 +270,29 @@ export function shouldImportWhoopCycleStrain(cycle: WhoopCycleRecord): boolean {
 }
 
 export function whoopCycleMetricDate(cycle: WhoopCycleRecord): string {
-  return dateFromIso(cycle.start);
+  return whoopMetricDate(cycle.start, cycle.timezone_offset);
+}
+
+/** Copy open-cycle strain onto the member's local calendar today (in-progress day). */
+export function applyOpenCycleStrainToToday(
+  dayMap: Map<string, WearableImportPayload>,
+  cycles: WhoopCycleRecord[]
+): void {
+  for (const c of cycles) {
+    if (c.end) continue;
+    if (!shouldImportWhoopCycleStrain(c)) continue;
+
+    const strain = c.score!.strain!;
+    const kcal = kjToKcal(c.score!.kilojoule);
+    const userToday = whoopMetricDate(new Date().toISOString(), c.timezone_offset);
+
+    for (const date of new Set([whoopCycleMetricDate(c), userToday])) {
+      const existing = dayMap.get(date) ?? { date };
+      existing.strainScore = strain;
+      if (kcal != null) existing.activeCalories = kcal;
+      dayMap.set(date, existing);
+    }
+  }
 }
 
 export function mergeWhoopCycleIntoDayMap(
@@ -299,6 +323,7 @@ interface WhoopCycleRecord {
   start: string;
   end?: string;
   score_state: string;
+  timezone_offset?: string;
   score?: { strain?: number; kilojoule?: number };
 }
 
@@ -319,8 +344,10 @@ interface WhoopSleepRecord {
 }
 
 interface WhoopWorkoutRecord {
+  id?: string;
   start: string;
   end: string;
+  score_state?: string;
   score?: {
     strain?: number;
     kilojoule?: number;
@@ -328,6 +355,81 @@ interface WhoopWorkoutRecord {
     max_heart_rate?: number;
   };
   sport_name?: string;
+  timezone_offset?: string;
+}
+
+function mapWhoopWorkoutRecord(w: WhoopWorkoutRecord): NonNullable<WearableImportPayload['workouts']>[number] {
+  const durationMin = Math.max(
+    1,
+    Math.round((new Date(w.end).getTime() - new Date(w.start).getTime()) / 60_000)
+  );
+  const scored = w.score_state === 'SCORED' && w.score;
+  return {
+    whoopId: w.id,
+    scoreState: w.score_state,
+    type: w.sport_name ?? 'workout',
+    durationMin,
+    calories: scored ? kjToKcal(w.score!.kilojoule) : undefined,
+    kilojoules: scored ? w.score!.kilojoule : undefined,
+    strain: scored ? w.score!.strain : undefined,
+    avgHr: scored ? w.score!.average_heart_rate : undefined,
+    maxHr: scored ? w.score!.max_heart_rate : undefined,
+    startTimeLocal: w.start,
+  };
+}
+
+/** Keep scored strain/HR if WHOOP re-sync is still PENDING_SCORE for the same workout. */
+function mergeWhoopWorkoutLists(
+  existing: NonNullable<WearableImportPayload['workouts']>,
+  incoming: NonNullable<WearableImportPayload['workouts']>
+): NonNullable<WearableImportPayload['workouts']> {
+  const byId = new Map<string, NonNullable<WearableImportPayload['workouts']>[number]>();
+  const noId: NonNullable<WearableImportPayload['workouts']> = [];
+
+  for (const w of existing) {
+    if (w.whoopId) byId.set(w.whoopId, w);
+    else noId.push(w);
+  }
+
+  for (const w of incoming) {
+    if (!w.whoopId) {
+      noId.push(w);
+      continue;
+    }
+    const prev = byId.get(w.whoopId);
+    if (!prev || w.scoreState === 'SCORED' || w.strain != null) {
+      byId.set(w.whoopId, w);
+      continue;
+    }
+    byId.set(w.whoopId, {
+      ...w,
+      strain: prev.strain ?? w.strain,
+      avgHr: prev.avgHr ?? w.avgHr,
+      maxHr: prev.maxHr ?? w.maxHr,
+      calories: prev.calories ?? w.calories,
+      kilojoules: prev.kilojoules ?? w.kilojoules,
+    });
+  }
+
+  return [...noId, ...Array.from(byId.values())];
+}
+
+async function loadExistingWhoopWorkoutsByDay(
+  userId: string,
+  startDate: string
+): Promise<Map<string, NonNullable<WearableImportPayload['workouts']>>> {
+  const rows = await query<{ metric_date: string; workouts_imported_json: WearableImportPayload['workouts'] | null }>(
+    `SELECT metric_date, workouts_imported_json
+     FROM wearable_daily_metrics
+     WHERE user_id = $1 AND source = 'whoop' AND metric_date >= $2`,
+    [userId, startDate.split('T')[0]]
+  );
+  const map = new Map<string, NonNullable<WearableImportPayload['workouts']>>();
+  for (const row of rows) {
+    const d = toIsoDateString(row.metric_date);
+    map.set(d, row.workouts_imported_json ?? []);
+  }
+  return map;
 }
 
 function msToMin(ms?: number): number | null {
@@ -402,6 +504,7 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
   for (const c of cycles.records ?? []) {
     mergeWhoopCycleIntoDayMap(dayMap, c);
   }
+  applyOpenCycleStrainToToday(dayMap, cycles.records ?? []);
 
   for (const s of sleeps.records ?? []) {
     if (s.score_state !== 'SCORED') continue;
@@ -414,28 +517,18 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
   }
 
   const workoutsByDay = new Map<string, WearableImportPayload['workouts']>();
+  const existingWorkoutsByDay = await loadExistingWhoopWorkoutsByDay(userId, start);
   for (const w of workouts.records ?? []) {
-    const date = dateFromIso(w.start);
-    const durationMin = Math.round(
-      (new Date(w.end).getTime() - new Date(w.start).getTime()) / 60_000
-    );
+    const date = whoopMetricDate(w.start, w.timezone_offset);
     const list = workoutsByDay.get(date) ?? [];
-    list.push({
-      type: w.sport_name ?? 'workout',
-      durationMin: Math.max(1, durationMin),
-      calories: kjToKcal(w.score?.kilojoule),
-      kilojoules: w.score?.kilojoule,
-      strain: w.score?.strain,
-      avgHr: w.score?.average_heart_rate,
-      maxHr: w.score?.max_heart_rate,
-      startTimeLocal: w.start,
-    });
+    list.push(mapWhoopWorkoutRecord(w));
     workoutsByDay.set(date, list);
   }
 
   for (const [date, list] of Array.from(workoutsByDay.entries())) {
     const existing: WearableImportPayload = dayMap.get(date) ?? { date };
-    existing.workouts = list;
+    const prior = existingWorkoutsByDay.get(date) ?? existing.workouts ?? [];
+    existing.workouts = mergeWhoopWorkoutLists(prior, list);
     dayMap.set(date, existing);
   }
 
@@ -475,6 +568,76 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
   }
 
   return { profileDraft: draft, syncDays: days.length };
+}
+
+export async function getWhoopStrainDiagnostics(
+  userId: string,
+  date: string,
+  opts?: { hadUserHeader?: boolean }
+) {
+  const [conn, row, detail] = await Promise.all([
+    getWhoopConnectionStatus(userId),
+    queryOne<{
+      strain_score: number | null;
+      recovery_score: number | null;
+      updated_at: string;
+    }>(
+      `SELECT strain_score, recovery_score, updated_at
+       FROM wearable_daily_metrics
+       WHERE user_id = $1 AND metric_date = $2 AND source = 'whoop'
+       ORDER BY updated_at DESC LIMIT 1`,
+      [userId, date]
+    ),
+    getWhoopDayDetail(userId, date),
+  ]);
+
+  const workouts = detail?.workouts ?? [];
+  const { resolveDisplayStrain, sumWorkoutStrains } = await import('./whoop-strain');
+  const displayStrain = resolveDisplayStrain(row?.strain_score, workouts);
+  const workoutStrainSum = sumWorkoutStrains(workouts);
+
+  let hint: string;
+  if (!opts?.hadUserHeader) {
+    hint =
+      'This request had no app session (missing X-User-Id). Open the app at /settings — do not paste the API URL in the browser bar.';
+  } else if (!conn.configured) {
+    hint = 'WHOOP OAuth is not configured on the server (WHOOP_CLIENT_ID / WHOOP_CLIENT_SECRET).';
+  } else if (!conn.connected) {
+    hint = 'Connect WHOOP in Settings, then tap Sync.';
+  } else if (!conn.lastSyncAt) {
+    hint = 'WHOOP is connected but never synced — tap Sync in Settings.';
+  } else if (!row) {
+    hint = 'No WHOOP row for this date — run Sync; check that your band has recent data.';
+  } else if (row.strain_score == null) {
+    hint =
+      workoutStrainSum != null
+        ? `Day cycle strain not scored yet. Workout strains sum to ${workoutStrainSum} but WHOOP day strain is separate — sync again after the cycle closes.`
+        : 'WHOOP has not scored day strain yet (cycle in progress or pending). Sync again in a few minutes.';
+  } else {
+    hint = 'Day strain from WHOOP cycle (not a sum of workout strains).';
+  }
+
+  return {
+    connected: conn.connected,
+    configured: conn.configured,
+    userIdShort: userId.slice(0, 8),
+    sessionFromApp: opts?.hadUserHeader ?? false,
+    lastSyncAt: conn.lastSyncAt,
+    date,
+    dbStrain: row?.strain_score ?? null,
+    dbRecovery: row?.recovery_score ?? null,
+    metricsUpdatedAt: row?.updated_at ?? null,
+    workoutCount: workouts.length,
+    workoutsWithStrain: workouts.filter((w) => w.strain != null).length,
+    workoutStrainSum,
+    workouts: workouts.map((w) => ({
+      type: w.type,
+      durationMin: w.durationMin,
+      strain: w.strain,
+    })),
+    displayStrain,
+    hint,
+  };
 }
 
 export async function disconnectWhoop(userId: string): Promise<void> {

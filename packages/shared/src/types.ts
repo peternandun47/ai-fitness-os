@@ -147,6 +147,8 @@ export interface WorkoutParseResult {
 export interface CoachRecommendation {
   responseType: string;
   headline: string;
+  /** Natural-language reply shown in chat — conversational, not templated. */
+  coachMessage?: string;
   recommendation: Record<string, unknown>;
   rationaleBullets: string[];
   tradeoffs: string[];

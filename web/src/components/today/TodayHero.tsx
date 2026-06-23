@@ -1,23 +1,13 @@
+import type { EnergyBalance } from '../../lib/api';
 import { ProgressRing } from '../ProgressRing';
-
-const VERDICT_LABELS: Record<string, string> = {
-  allowed: 'Clear to train',
-  allowed_with_limits: 'Train with limits',
-  blocked: 'Activity blocked',
-  rest_only: 'Rest only',
-};
-
-function VerdictBadge({ verdict }: { verdict: string }) {
-  const label = VERDICT_LABELS[verdict] ?? verdict.replace(/_/g, ' ');
-  return <span className={`tod-verdict tod-verdict-${verdict}`}>{label}</span>;
-}
+import { HeroSurface, RingCell, RingDock } from '../ui/HeroSurface';
+import { useRingSize } from '../ui/useRingSize';
+import { EnergyBalanceBar } from './EnergyBalanceBar';
 
 export function TodayHero({
   verdict,
   headline,
-  priorityAction,
-  subline,
-  insights,
+  energyBalance,
   nutrition,
   readiness,
   recoveryScore,
@@ -28,9 +18,7 @@ export function TodayHero({
 }: {
   verdict: string;
   headline: string;
-  priorityAction?: string | null;
-  subline?: string | null;
-  insights: Array<{ type: string; text: string }>;
+  energyBalance: EnergyBalance;
   nutrition: {
     caloriesEaten: number;
     caloriesTarget: number;
@@ -46,12 +34,13 @@ export function TodayHero({
   strainMax: number;
   whoopConnected?: boolean;
 }) {
+  const ringSize = useRingSize();
   const recovery = readiness.whoopRecoveryPct ?? recoveryScore ?? null;
   const strain = strainToday ?? strainScore ?? null;
 
   const rings = [
     {
-      key: 'calories',
+      key: 'calories' as const,
       label: 'Calories',
       current: nutrition.caloriesEaten,
       target: nutrition.caloriesTarget,
@@ -59,10 +48,10 @@ export function TodayHero({
       color: 'var(--metric-calories)',
       centerMode: 'remaining' as const,
       detail: `${nutrition.caloriesRemaining} left`,
-      glow: 'calories',
+      centerText: undefined as string | undefined,
     },
     {
-      key: 'protein',
+      key: 'protein' as const,
       label: 'Protein',
       current: nutrition.proteinEaten,
       target: nutrition.proteinTarget,
@@ -70,10 +59,10 @@ export function TodayHero({
       color: 'var(--metric-protein)',
       centerMode: 'remaining' as const,
       detail: `${nutrition.proteinRemaining}g left`,
-      glow: 'protein',
+      centerText: undefined,
     },
     {
-      key: 'recovery',
+      key: 'recovery' as const,
       label: 'Recovery',
       current: recovery ?? 0,
       target: 100,
@@ -82,10 +71,9 @@ export function TodayHero({
       centerMode: 'current' as const,
       centerText: recovery != null ? undefined : 'n/a',
       detail: recovery == null && whoopConnected ? 'syncing' : undefined,
-      glow: 'recovery',
     },
     {
-      key: 'strain',
+      key: 'strain' as const,
       label: 'Strain',
       current: strain ?? 0,
       target: strainMax,
@@ -94,51 +82,32 @@ export function TodayHero({
       centerMode: 'current' as const,
       centerText: strain != null ? undefined : 'n/a',
       detail: strain != null ? `of ${strainMax}` : whoopConnected ? 'syncing' : 'connect WHOOP',
-      glow: 'strain',
     },
   ];
 
   return (
-    <section className={`tod-hero tod-hero-${verdict}`}>
-      <div className="tod-hero-ambient" aria-hidden />
-      <div className="tod-hero-inner tod-hero-stacked">
-        <div className="tod-hero-copy">
-          <VerdictBadge verdict={verdict} />
-          <h2 className="tod-headline">{headline}</h2>
-          {priorityAction && <p className="tod-priority">{priorityAction}</p>}
-          {subline && <p className="tod-subline">{subline}</p>}
-          {insights.length > 0 && (
-            <div className="tod-insights">
-              {insights.map((ins, i) => (
-                <span key={`${ins.type}-${i}`} className={`tod-insight tod-insight-${ins.type}`}>
-                  {ins.text}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="tod-ring-dock tod-ring-dock-row">
-          <div className="tod-ring-grid tod-ring-grid-4">
-            {rings.map((ring) => (
-              <div key={ring.key} className={`tod-ring-cell tod-ring-${ring.glow}`}>
-                <ProgressRing
-                  label={ring.label}
-                  current={ring.current}
-                  target={ring.target}
-                  unit={ring.unit}
-                  color={ring.color}
-                  size="md"
-                  centerMode={ring.centerMode}
-                  centerText={'centerText' in ring ? ring.centerText : undefined}
-                  detail={ring.detail}
-                  className="tod-ring"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
+    <HeroSurface
+      verdict={verdict}
+      headline={headline}
+      belowHeadline={<EnergyBalanceBar balance={energyBalance} />}
+    >
+      <RingDock>
+        {rings.map((ring, i) => (
+          <RingCell key={ring.key} metric={ring.key} stagger={i as 0 | 1 | 2 | 3}>
+            <ProgressRing
+              label={ring.label}
+              current={ring.current}
+              target={ring.target}
+              unit={ring.unit}
+              color={ring.color}
+              size={ringSize}
+              centerMode={ring.centerMode}
+              centerText={ring.centerText}
+              detail={ring.detail}
+            />
+          </RingCell>
+        ))}
+      </RingDock>
+    </HeroSurface>
   );
 }

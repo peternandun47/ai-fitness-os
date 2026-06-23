@@ -1,5 +1,7 @@
 import { query, queryOne } from '../db/client';
 import { logBodyweight } from './ledger';
+import { toIsoDateString } from '../utils/dates';
+import { invalidateTodayBriefCache } from './today-insights-llm';
 
 export interface ProfileUpdateInput {
   name?: string;
@@ -9,6 +11,7 @@ export interface ProfileUpdateInput {
   weightKg?: number;
   phaseType?: string;
   targetWeightKg?: number;
+  targetDate?: string | null;
   primaryGoalNotes?: string;
   strengthGoalNotes?: string;
   baseCalories?: number;
@@ -38,6 +41,7 @@ export interface ProfileSnapshot {
   goals: {
     phaseType: string | null;
     targetWeightKg: number | null;
+    targetDate: string | null;
     primaryGoalNotes: string | null;
     strengthGoalNotes: string | null;
   };
@@ -67,8 +71,9 @@ export async function loadProfileSnapshot(userId: string): Promise<ProfileSnapsh
       target_weight_kg: string | null;
       primary_goal_notes: string | null;
       strength_goal_notes: string | null;
+      end_date: string | null;
     }>(
-      'SELECT phase_type, target_weight_kg, primary_goal_notes, strength_goal_notes FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
+      'SELECT phase_type, target_weight_kg, primary_goal_notes, strength_goal_notes, end_date FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
       [userId]
     ),
     queryOne<{ weight_kg: string; logged_at: string }>(
@@ -85,13 +90,14 @@ export async function loadProfileSnapshot(userId: string): Promise<ProfileSnapsh
     user: {
       name: user?.name ?? null,
       sex: user?.sex ?? null,
-      birthDate: user?.birth_date ?? null,
+      birthDate: user?.birth_date != null ? toIsoDateString(user.birth_date) : null,
       heightCm: user?.height_cm != null ? Number(user.height_cm) : null,
-      onboardingCompletedAt: user?.onboarding_completed_at ?? null,
+      onboardingCompletedAt:
+        user?.onboarding_completed_at != null ? toIsoDateString(user.onboarding_completed_at) : null,
     },
     body: {
       weightKg: weightRow?.weight_kg != null ? Number(weightRow.weight_kg) : null,
-      weightLoggedAt: weightRow?.logged_at ?? null,
+      weightLoggedAt: weightRow?.logged_at != null ? toIsoDateString(weightRow.logged_at) : null,
     },
     targets: {
       baseCalories: profile?.base_calories_kcal ?? null,
@@ -102,6 +108,7 @@ export async function loadProfileSnapshot(userId: string): Promise<ProfileSnapsh
     goals: {
       phaseType: goal?.phase_type ?? null,
       targetWeightKg: goal?.target_weight_kg != null ? Number(goal.target_weight_kg) : null,
+      targetDate: goal?.end_date != null ? toIsoDateString(goal.end_date) : null,
       primaryGoalNotes: goal?.primary_goal_notes ?? null,
       strengthGoalNotes: goal?.strength_goal_notes ?? null,
     },
@@ -123,6 +130,7 @@ export function formatProfileForLlm(snapshot: ProfileSnapshot): string {
     `Weight: ${snapshot.body.weightKg != null ? `${snapshot.body.weightKg} kg` : 'not set'}`,
     `Phase: ${snapshot.goals.phaseType ?? 'not set'}`,
     `Target weight: ${snapshot.goals.targetWeightKg != null ? `${snapshot.goals.targetWeightKg} kg` : 'not set'}`,
+    `Target date: ${snapshot.goals.targetDate ?? 'not set'}`,
     `Calorie target: ${snapshot.targets.baseCalories ?? 'not set'} kcal`,
     `Protein target: ${snapshot.targets.baseProtein ?? 'not set'} g`,
     `Leg day calorie bump: ${snapshot.targets.legDayBump ?? 'not set'} kcal`,
@@ -181,39 +189,64 @@ export async function updateUserProfile(userId: string, input: ProfileUpdateInpu
   if (
     input.phaseType != null ||
     input.targetWeightKg != null ||
+    input.targetDate !== undefined ||
     input.primaryGoalNotes != null ||
     input.strengthGoalNotes != null
   ) {
-    const existing = await queryOne<{ id: string }>(
-      'SELECT id FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
+    const existing = await queryOne<{ id: string; phase_type: string }>(
+      'SELECT id, phase_type FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
       [userId]
     );
 
-    if (existing) {
+    const phaseChanging =
+      input.phaseType != null && existing != null && existing.phase_type !== input.phaseType;
+
+    if (phaseChanging && existing) {
+      await query(
+        `UPDATE goals_phases SET is_active = false, end_date = CURRENT_DATE, updated_at = NOW() WHERE id = $1`,
+        [existing.id]
+      );
+      await query(
+        `INSERT INTO goals_phases (user_id, phase_type, target_weight_kg, end_date, primary_goal_notes, strength_goal_notes, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, true)`,
+        [
+          userId,
+          input.phaseType,
+          input.targetWeightKg ?? null,
+          input.targetDate ?? null,
+          input.primaryGoalNotes ?? null,
+          input.strengthGoalNotes ?? null,
+        ]
+      );
+    } else if (existing) {
       await query(
         `UPDATE goals_phases SET
           phase_type = COALESCE($1, phase_type),
           target_weight_kg = COALESCE($2, target_weight_kg),
-          primary_goal_notes = COALESCE($3, primary_goal_notes),
-          strength_goal_notes = COALESCE($4, strength_goal_notes),
+          end_date = CASE WHEN $6 THEN $3 ELSE end_date END,
+          primary_goal_notes = COALESCE($4, primary_goal_notes),
+          strength_goal_notes = COALESCE($5, strength_goal_notes),
           updated_at = NOW()
-         WHERE id = $5`,
+         WHERE id = $7`,
         [
           input.phaseType ?? null,
           input.targetWeightKg ?? null,
+          input.targetDate ?? null,
           input.primaryGoalNotes ?? null,
           input.strengthGoalNotes ?? null,
+          input.targetDate !== undefined,
           existing.id,
         ]
       );
     } else if (input.phaseType) {
       await query(
-        `INSERT INTO goals_phases (user_id, phase_type, target_weight_kg, primary_goal_notes, strength_goal_notes, is_active)
-         VALUES ($1, $2, $3, $4, $5, true)`,
+        `INSERT INTO goals_phases (user_id, phase_type, target_weight_kg, end_date, primary_goal_notes, strength_goal_notes, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, true)`,
         [
           userId,
           input.phaseType,
           input.targetWeightKg ?? null,
+          input.targetDate ?? null,
           input.primaryGoalNotes ?? null,
           input.strengthGoalNotes ?? null,
         ]
@@ -222,8 +255,17 @@ export async function updateUserProfile(userId: string, input: ProfileUpdateInpu
   }
 
   if (input.weightKg != null) {
-    await logBodyweight(userId, input.weightKg, true);
+    const latest = await queryOne<{ weight_kg: string }>(
+      'SELECT weight_kg FROM bodyweight_logs WHERE user_id = $1 ORDER BY logged_at DESC LIMIT 1',
+      [userId]
+    );
+    const latestKg = latest ? Number(latest.weight_kg) : null;
+    if (latestKg == null || Math.abs(latestKg - input.weightKg) >= 0.05) {
+      await logBodyweight(userId, input.weightKg, true);
+    }
   }
+
+  invalidateTodayBriefCache(userId);
 
   return loadProfileSnapshot(userId);
 }

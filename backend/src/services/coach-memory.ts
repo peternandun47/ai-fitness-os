@@ -78,6 +78,15 @@ export async function loadCoachMemory(userId: string): Promise<CoachMemorySnapsh
   };
 }
 
+/** One-line memory for Today UI (carry-forward > open loop > weekly summary). */
+export function pickDisplayMemoryLine(memory: CoachMemorySnapshot): string | null {
+  if (memory.carryForward[0]) return memory.carryForward[0];
+  if (memory.openLoops[0]) return memory.openLoops[0];
+  if (memory.lastWeeklySummary) return memory.lastWeeklySummary.slice(0, 140);
+  if (memory.rollingSummary) return memory.rollingSummary.slice(0, 140);
+  return null;
+}
+
 export function formatMemoryForLlm(memory: CoachMemorySnapshot): string {
   const lines: string[] = [];
 

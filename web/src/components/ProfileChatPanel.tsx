@@ -1,23 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { CoachMessage } from './coach/CoachMessage';
+import { CoachComposer } from './coach/CoachComposer';
+import { TypingIndicator } from './coach/TypingIndicator';
 
 interface Msg {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-}
-
-const PROFILE_PROMPTS = [
-  'Help me set calories for a lean bulk',
-  'My squat goal is 140kg by December',
-  'I travel often — how should my plan adapt?',
-];
-
-function formatResponse(text: string): string {
-  return text
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/^• /gm, '<span class="chat-bullet">•</span> ')
-    .replace(/\n/g, '<br />');
+  isNew?: boolean;
 }
 
 export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => void }) {
@@ -25,8 +16,12 @@ export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => vo
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
+  const [typingMessageId, setTypingMessageId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    bottomRef.current?.scrollIntoView({ behavior, block: 'end' });
+  }, []);
 
   useEffect(() => {
     api
@@ -60,30 +55,36 @@ export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => vo
   }, []);
 
   const send = async (text: string) => {
-    if (!text.trim() || loading) return;
+    if (!text.trim() || loading || typingMessageId) return;
 
-    const userMsg: Msg = { id: Date.now().toString(), role: 'user', content: text.trim() };
+    const userMsg: Msg = { id: Date.now().toString(), role: 'user', content: text.trim(), isNew: true };
     setMessages((m) => [...m, userMsg]);
     setInput('');
     setLoading(true);
+    scrollToBottom();
 
     try {
       const res = await api.profileChat(text.trim());
+      const assistantId = (Date.now() + 1).toString();
       setMessages((m) => [
         ...m,
-        { id: (Date.now() + 1).toString(), role: 'assistant', content: res.response },
+        { id: assistantId, role: 'assistant', content: res.response, isNew: true },
       ]);
+      setTypingMessageId(assistantId);
       if (res.memoryApplied?.length) onMemoryUpdate?.();
     } catch (e) {
+      const errId = (Date.now() + 1).toString();
       setMessages((m) => [
         ...m,
-        { id: (Date.now() + 1).toString(), role: 'assistant', content: `Error: ${e}` },
+        { id: errId, role: 'assistant', content: `Error: ${e}`, isNew: true },
       ]);
+      setTypingMessageId(errId);
     } finally {
       setLoading(false);
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 80);
     }
   };
+
+  const composerBusy = loading || typingMessageId != null;
 
   if (bootLoading) {
     return (
@@ -102,73 +103,39 @@ export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => vo
 
       <div className="coach-messages profile-coach-messages">
         {messages.map((m) => (
-          <div key={m.id} className={`coach-msg${m.role === 'user' ? ' coach-msg-user' : ''}`}>
-            {m.role === 'assistant' && <div className="coach-avatar" aria-hidden>AF</div>}
-            <div className="coach-msg-body">
-              <div className="coach-msg-label">{m.role === 'user' ? 'You' : 'Coach'}</div>
-              <div className={`coach-bubble coach-bubble-${m.role === 'user' ? 'user' : 'assistant'}`}>
-                {m.role === 'assistant' ? (
-                  <div dangerouslySetInnerHTML={{ __html: formatResponse(m.content) }} />
-                ) : (
-                  m.content
-                )}
-              </div>
-            </div>
-          </div>
+          <CoachMessage
+            key={m.id}
+            role={m.role}
+            content={m.content}
+            isNew={m.isNew}
+            animateAssistant={m.role === 'assistant' && m.id === typingMessageId}
+            onTypewriterComplete={() => {
+              setTypingMessageId((current) => (current === m.id ? null : current));
+              scrollToBottom();
+            }}
+            onTypewriterTick={() => scrollToBottom('auto')}
+          />
         ))}
         {loading && (
-          <div className="coach-msg coach-msg-assistant">
+          <div className="coach-msg coach-msg-assistant coach-msg-enter">
             <div className="coach-avatar" aria-hidden>AF</div>
             <div className="coach-msg-body">
-              <div className="coach-msg-label">Coach</div>
-              <div className="coach-bubble coach-bubble-assistant coach-typing">
-                <span className="coach-typing-dot" />
-                <span className="coach-typing-dot" />
-                <span className="coach-typing-dot" />
-              </div>
+              <div className="coach-msg-label sr-only">Coach</div>
+              <TypingIndicator />
             </div>
           </div>
         )}
-        <div ref={bottomRef} />
+        <div ref={bottomRef} className="coach-messages-anchor" />
       </div>
 
-      {messages.length <= 2 && (
-        <div className="profile-coach-prompts">
-          {PROFILE_PROMPTS.map((p) => (
-            <button key={p} type="button" className="coach-quick-btn" onClick={() => send(p)}>
-              {p}
-            </button>
-          ))}
-        </div>
-      )}
-
       <div className="coach-footer profile-coach-footer">
-        <div className="coach-composer">
-          <textarea
-            ref={textareaRef}
-            className="coach-input"
-            rows={2}
-            placeholder="Goals, strength targets, schedule, calorie questions…"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void send(input);
-              }
-            }}
-            disabled={loading}
-          />
-          <button
-            type="button"
-            className="coach-send"
-            onClick={() => send(input)}
-            disabled={loading || !input.trim()}
-            aria-label="Send"
-          >
-            {loading ? '…' : '↑'}
-          </button>
-        </div>
+        <CoachComposer
+          value={input}
+          onChange={setInput}
+          onSend={send}
+          disabled={composerBusy}
+          busy={composerBusy}
+        />
       </div>
     </div>
   );

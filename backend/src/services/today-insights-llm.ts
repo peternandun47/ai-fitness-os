@@ -1,9 +1,18 @@
 import type { TodayCoachBrief, TodayInsightSection } from '@ai-fitness-os/shared';
 import { TODAY_INSIGHTS_SCHEMA } from '@ai-fitness-os/shared';
 import OpenAI from 'openai';
+import { isLlmConfigured, llmModel, logLlmError } from './llm-config';
+import { jsonSchemaResponseFormat } from './llm-response-format';
 import { TODAY_INSIGHTS_SYSTEM_PROMPT } from '../prompts';
 import type { WhoopDayDetail } from './whoop-detail';
 import { formatSleepStages, formatWhoopWorkoutLine } from './whoop-detail';
+import {
+  formatAthleteContextForToday,
+  type AthleteContext,
+} from './athlete-context';
+import type { CardioSession } from './cardio-context';
+import { buildTodayBriefFingerprint, todayBriefCacheKey, todayBriefCachePrefix } from './today-brief-cache';
+import { invalidateAthleteContextCache } from './athlete-context-cache';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
 
@@ -50,6 +59,8 @@ export interface TodayBriefInput {
   training: {
     todayWorkouts: Array<{ type: string; volumeKg: number }>;
     yesterdayType: string | null;
+    todayActivities?: Array<{ title: string; kind: string }>;
+    yesterdayActivities?: Array<{ title: string; kind: string }>;
   };
   recommendations: { workout: string; cardio: string; recovery: string };
   insights: Array<{ type: string; text: string }>;
@@ -129,6 +140,11 @@ export function buildTodayLlmContext(dashboard: TodayBriefInput, whoopDetail: Wh
     dashboard.training.todayWorkouts.length
       ? `Lifts today: ${dashboard.training.todayWorkouts.map((w) => `${w.type} ${w.volumeKg}kg vol`).join('; ')}`
       : `No lifts logged${dashboard.training.yesterdayType ? ` · yesterday ${dashboard.training.yesterdayType}` : ''}.`,
+    dashboard.training.todayActivities?.length
+      ? `Activities today: ${dashboard.training.todayActivities.map((a) => a.title).join(', ')}`
+      : dashboard.training.yesterdayActivities?.length
+        ? `Activities yesterday: ${dashboard.training.yesterdayActivities.map((a) => a.title).join(', ')}`
+        : '',
     '',
     '## Coach recommendations (pre-computed — prefer these)',
     `Training: ${dashboard.recommendations.workout}`,
@@ -166,30 +182,97 @@ export function buildTodayLlmContext(dashboard: TodayBriefInput, whoopDetail: Wh
 export function rulesFallbackBrief(dashboard: TodayBriefInput): TodayCoachBrief {
   const sections: TodayInsightSection[] = [];
 
+  const recoveryBullets: string[] = [];
+  if (dashboard.readiness.whoopRecoveryPct != null) {
+    recoveryBullets.push(`WHOOP recovery ${Math.round(dashboard.readiness.whoopRecoveryPct)}%`);
+  }
+  if (dashboard.readiness.whoopSleepScore != null) {
+    recoveryBullets.push(`Sleep score ${Math.round(dashboard.readiness.whoopSleepScore)}%`);
+  }
+  if (dashboard.readiness.sleepHours != null) {
+    recoveryBullets.push(`Sleep ${dashboard.readiness.sleepHours}h`);
+  }
+  if (dashboard.readiness.hrvVsBaselinePct != null) {
+    recoveryBullets.push(`HRV ${dashboard.readiness.hrvVsBaselinePct > 0 ? '+' : ''}${Math.round(dashboard.readiness.hrvVsBaselinePct)}% vs baseline`);
+  }
+  recoveryBullets.push(`Recovery band: ${dashboard.recoveryBand}`);
+
   sections.push({
     title: 'Recovery',
     summary: dashboard.recommendations.recovery,
-    bullets: dashboard.readiness.whoopRecoveryPct != null
-      ? [`WHOOP recovery ${Math.round(dashboard.readiness.whoopRecoveryPct)}%`, `Band: ${dashboard.recoveryBand}`]
-      : [`Recovery band: ${dashboard.recoveryBand}`],
+    bullets: recoveryBullets.slice(0, 4),
   });
+
+  const trainingBullets: string[] = [
+    dashboard.recommendations.cardio,
+    dashboard.load.strainToday != null ? `Strain today: ${dashboard.load.strainToday}` : 'No strain data yet',
+    `${dashboard.load.weeklyHardDays} hard day(s) in the last 7 days`,
+    `${dashboard.load.weeklyCardioMinutes}/${dashboard.load.weeklyCardioGoalMinutes} min cardio this week`,
+  ].filter(Boolean);
+
+  const recent =
+    dashboard.training.todayActivities?.length
+      ? dashboard.training.todayActivities
+      : dashboard.training.yesterdayActivities;
+  if (recent?.length) {
+    const when = dashboard.training.todayActivities?.length ? 'Today' : 'Yesterday';
+    trainingBullets.push(`${when}: ${recent.map((a) => a.title).join(', ')}`);
+  }
 
   sections.push({
     title: 'Training',
     summary: dashboard.recommendations.workout,
-    bullets: [
-      dashboard.recommendations.cardio,
-      dashboard.load.strainToday != null ? `Strain today: ${dashboard.load.strainToday}` : 'No strain data yet',
-    ].filter(Boolean),
+    bullets: trainingBullets.slice(0, 4),
   });
+
+  const nutritionBullets: string[] = [
+    `${dashboard.nutrition.caloriesRemaining} kcal remaining`,
+    `${dashboard.nutrition.proteinRemaining}g protein remaining`,
+  ];
+  if (dashboard.nutrition.meals.length) {
+    nutritionBullets.push(`${dashboard.nutrition.meals.length} meal(s) logged today`);
+    const last = dashboard.nutrition.meals[dashboard.nutrition.meals.length - 1];
+    if (last?.summary) nutritionBullets.push(`Last log: ${last.summary}`);
+  } else {
+    nutritionBullets.push('No meals logged yet. Log food to tighten targets.');
+  }
 
   sections.push({
     title: 'Nutrition',
-    summary: `${dashboard.nutrition.caloriesRemaining} kcal and ${dashboard.nutrition.proteinRemaining}g protein remaining.`,
-    bullets: dashboard.nutrition.meals.length
-      ? [`${dashboard.nutrition.meals.length} meal(s) logged`]
-      : ['No meals logged yet — log food to tighten targets'],
+    summary: `${dashboard.nutrition.caloriesEaten}/${dashboard.nutrition.caloriesTarget} kcal eaten. ${dashboard.nutrition.proteinEaten}/${dashboard.nutrition.proteinTarget}g protein.`,
+    bullets: nutritionBullets.slice(0, 4),
   });
+
+  const flagBullets = dashboard.insights
+    .filter((i) => i.type === 'block' || i.type === 'warn' || i.type === 'cap')
+    .map((i) => i.text)
+    .slice(0, 4);
+  if (dashboard.topSoreness.length) {
+    flagBullets.push(
+      `Soreness: ${dashboard.topSoreness.map(([m, s]) => `${m.replace(/_/g, ' ')} ${s}/10`).join(', ')}`
+    );
+  }
+  if (dashboard.activeInjuries.length) {
+    flagBullets.push(
+      `Injuries: ${dashboard.activeInjuries.map((i) => `${i.body_area.replace(/_/g, ' ')} (${i.status})`).join(', ')}`
+    );
+  }
+  if (flagBullets.length) {
+    sections.push({
+      title: 'Constraints',
+      summary: 'Active limits and flags shaping today\'s plan.',
+      bullets: flagBullets.slice(0, 4),
+    });
+  }
+
+  const suggest = dashboard.insights.filter((i) => i.type === 'suggest').map((i) => i.text);
+  if (suggest.length) {
+    sections.push({
+      title: 'Opportunities',
+      summary: 'Small wins that fit today\'s recovery and schedule.',
+      bullets: suggest.slice(0, 4),
+    });
+  }
 
   const block = dashboard.insights.find((i) => i.type === 'block');
   const priorityAction = block
@@ -206,33 +289,118 @@ export function rulesFallbackBrief(dashboard: TodayBriefInput): TodayCoachBrief 
   };
 }
 
+export function athleteContextToTodayBriefInput(
+  ctx: AthleteContext,
+  extras: {
+    headline: string;
+    verdict: string;
+    insights: Array<{ type: string; text: string }>;
+    cardioGoalMinutes: number;
+  }
+): TodayBriefInput {
+  const f = ctx.facts;
+  return {
+    date: ctx.date,
+    headline: extras.headline,
+    verdict: extras.verdict,
+    dayType: f.dayType,
+    recoveryBand: f.recovery.band,
+    calorieAdjustmentReason: f.calorieAdjustmentReason,
+    nutrition: {
+      caloriesEaten: f.nutrition.caloriesEaten,
+      caloriesTarget: f.nutrition.caloriesTarget,
+      caloriesRemaining: f.nutrition.caloriesRemaining,
+      proteinEaten: f.nutrition.proteinEaten,
+      proteinTarget: f.nutrition.proteinTarget,
+      proteinRemaining: f.nutrition.proteinRemaining,
+      fatEaten: f.nutrition.fatEaten,
+      carbsEaten: f.nutrition.carbsEaten,
+      meals: [],
+    },
+    readiness: {
+      whoopRecoveryPct: f.recovery.whoopRecoveryPct,
+      whoopSleepScore: f.recovery.whoopSleepScore,
+      sleepHours: f.recovery.sleepHours,
+      hrvMs: f.recovery.hrvMs,
+      hrvVsBaselinePct: f.recovery.hrvVsBaselinePct,
+      restingHr: f.recovery.restingHr,
+    },
+    load: {
+      strainToday: f.load.strainToday,
+      strain7dAvg: f.load.strain7dAvg,
+      weeklyHardDays: f.load.weeklyHardDays,
+      weeklyCardioMinutes: f.load.weeklyCardioMinutes,
+      weeklyCardioGoalMinutes: extras.cardioGoalMinutes,
+      weeklyRunKm: f.load.weeklyRunKm,
+      weeklyRideKm: f.load.weeklyRideKm,
+      activeCalories: f.load.activeCalories,
+    },
+    training: {
+      todayWorkouts: ctx.todayWorkouts.map((w) => ({ type: w.type, volumeKg: w.volumeKg })),
+      yesterdayType: ctx.recommendationInput.yesterdayWorkoutType,
+      todayActivities: ctx.todayActivities.map((a) => ({ title: a.title, kind: a.kind })),
+      yesterdayActivities: ctx.yesterdayActivities.map((a) => ({ title: a.title, kind: a.kind })),
+    },
+    recommendations: f.recommendations,
+    insights: extras.insights,
+    activeInjuries: ctx.activeInjuries,
+    topSoreness: ctx.topSoreness,
+    wearable: {
+      whoopConnected: f.wearable.whoopConnected,
+    },
+    cardio: ctx.recommendationInput.cardio?.connected
+      ? {
+          connected: true,
+          weeklyMinutes: ctx.recommendationInput.cardio.weeklyMinutes,
+          todaySessions: ctx.recommendationInput.cardio.todaySessions.map((s: CardioSession) => ({
+            summary: `${s.sport} ${s.durationMin}min`,
+          })),
+        }
+      : { connected: false },
+  };
+}
+
 export async function generateTodayCoachBrief(
   userId: string,
-  dashboard: TodayBriefInput,
-  whoopDetail: WhoopDayDetail | null
+  athleteContext: AthleteContext,
+  extras: {
+    headline: string;
+    verdict: string;
+    insights: Array<{ type: string; text: string }>;
+    cardioGoalMinutes: number;
+    whoopTrend?: Array<{ date: string; recovery: number | null; strain: number | null }>;
+  }
 ): Promise<TodayCoachBrief> {
-  const cacheKey = `${userId}:${dashboard.date}`;
+  const fingerprint = buildTodayBriefFingerprint(athleteContext, {
+    verdict: extras.verdict,
+    insights: extras.insights,
+  });
+  const cacheKey = todayBriefCacheKey(userId, athleteContext.date, fingerprint);
   const cached = briefCache.get(cacheKey);
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
     return cached.brief;
   }
 
+  const dashboard = athleteContextToTodayBriefInput(athleteContext, extras);
   const fallback = rulesFallbackBrief(dashboard);
 
-  if (!process.env.OPENAI_API_KEY) {
+  if (!isLlmConfigured()) {
     briefCache.set(cacheKey, { brief: fallback, at: Date.now() });
     return fallback;
   }
 
   try {
-    const context = buildTodayLlmContext(dashboard, whoopDetail);
+    const context = formatAthleteContextForToday(athleteContext, {
+      ...extras,
+      whoopTrend: extras.whoopTrend,
+    });
     const response = await openai.chat.completions.create({
-      model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+      model: llmModel(),
       messages: [
         { role: 'system', content: TODAY_INSIGHTS_SYSTEM_PROMPT },
         { role: 'user', content: `${context}\n\nWrite today's readable brief.` },
       ],
-      response_format: { type: 'json_schema', json_schema: TODAY_INSIGHTS_SCHEMA },
+      response_format: jsonSchemaResponseFormat(TODAY_INSIGHTS_SCHEMA, 'today-brief'),
     });
 
     const raw = JSON.parse(response.choices[0]?.message?.content || '{}');
@@ -243,7 +411,7 @@ export async function generateTodayCoachBrief(
         ? raw.sections.map((s: { title?: string; summary?: string; bullets?: string[] }) => ({
             title: String(s.title ?? 'Insight'),
             summary: String(s.summary ?? ''),
-            bullets: Array.isArray(s.bullets) ? s.bullets.map(String).slice(0, 3) : [],
+            bullets: Array.isArray(s.bullets) ? s.bullets.map(String).slice(0, 4) : [],
           }))
         : fallback.sections,
       source: 'llm',
@@ -251,18 +419,18 @@ export async function generateTodayCoachBrief(
 
     briefCache.set(cacheKey, { brief, at: Date.now() });
     return brief;
-  } catch {
+  } catch (err) {
+    logLlmError('today-brief', err);
     briefCache.set(cacheKey, { brief: fallback, at: Date.now() });
     return fallback;
   }
 }
 
-/** Invalidate cache after WHOOP sync so next /today gets fresh LLM brief. */
+/** Invalidate cached briefs after logs, syncs, or profile changes. */
 export function invalidateTodayBriefCache(userId: string, date?: string) {
-  if (date) briefCache.delete(`${userId}:${date}`);
-  else {
-    for (const key of briefCache.keys()) {
-      if (key.startsWith(`${userId}:`)) briefCache.delete(key);
-    }
+  const prefix = todayBriefCachePrefix(userId, date);
+  for (const key of briefCache.keys()) {
+    if (key.startsWith(prefix)) briefCache.delete(key);
   }
+  invalidateAthleteContextCache(userId, date);
 }

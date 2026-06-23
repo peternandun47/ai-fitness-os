@@ -95,6 +95,11 @@ export async function buildChatSuggestions(userId: string): Promise<string[]> {
     suggestions.push('Quads are pretty sore today, about 6/10');
   }
 
+  const day = new Date().getDay();
+  if (day === 0 || day === 6) {
+    suggestions.unshift('How did my week go?');
+  }
+
   return suggestions.slice(0, 4);
 }
 

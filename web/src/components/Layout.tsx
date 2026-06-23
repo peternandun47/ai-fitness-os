@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { getStoredTheme, resolveTheme, setTheme, type Theme } from '../lib/theme';
 import {
@@ -16,7 +16,9 @@ const NAV = [
 ];
 
 export default function Layout() {
+  const location = useLocation();
   const [resolvedDark, setResolvedDark] = useState(resolveTheme(getStoredTheme()) === 'dark');
+  const showCoachFab = location.pathname !== '/chat';
 
   useEffect(() => {
     const onThemeChange = () => setResolvedDark(resolveTheme(getStoredTheme()) === 'dark');
@@ -47,7 +49,9 @@ export default function Layout() {
               key={to}
               to={to}
               end={to === '/'}
-              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+              className={({ isActive }) =>
+                `nav-link${to === '/chat' ? ' nav-link-primary' : ''}${isActive ? ' active' : ''}`
+              }
             >
               <Icon />
               <span>{label}</span>
@@ -66,6 +70,13 @@ export default function Layout() {
       <main className="main-content">
         <Outlet />
       </main>
+
+      {showCoachFab && (
+        <Link to="/chat" className="coach-fab" aria-label="Open coach">
+          <IconChat />
+          <span>Coach</span>
+        </Link>
+      )}
     </div>
   );
 }

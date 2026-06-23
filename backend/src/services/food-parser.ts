@@ -4,6 +4,8 @@ import OpenAI from 'openai';
 import { query } from '../db/client';
 import { computeMacrosForQuantity, rawToCookedWeight } from './calculations';
 import { FOOD_PARSER_SYSTEM_PROMPT } from '../prompts/food-parser';
+import { isLlmConfigured, llmModel, logLlmError } from './llm-config';
+import { jsonSchemaResponseFormat } from './llm-response-format';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
 
@@ -32,37 +34,42 @@ export interface ResolvedMealItem {
 }
 
 export async function parseFoodText(text: string, userId?: string): Promise<FoodParseResult> {
-  if (!process.env.OPENAI_API_KEY) {
+  if (!isLlmConfigured()) {
     return parseFoodFallback(text);
   }
 
-  const response = await openai.chat.completions.create({
-    model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  try {
+    const response = await openai.chat.completions.create({
+      model: llmModel(),
     messages: [
       { role: 'system', content: FOOD_PARSER_SYSTEM_PROMPT },
       { role: 'user', content: text },
     ],
-    response_format: { type: 'json_schema', json_schema: FOOD_PARSER_SCHEMA },
-  });
+    response_format: jsonSchemaResponseFormat(FOOD_PARSER_SCHEMA, 'food-parser'),
+    });
 
-  const content = response.choices[0]?.message?.content;
-  if (!content) return parseFoodFallback(text);
+    const content = response.choices[0]?.message?.content;
+    if (!content) return parseFoodFallback(text);
 
-  const parsed = JSON.parse(content);
-  return {
-    items: parsed.items.map((i: Record<string, unknown>) => ({
-      name: i.name as string,
-      quantity: i.quantity as number,
-      unit: i.unit as string,
-      prepState: (i.prep_state as 'raw' | 'cooked') ?? 'cooked',
-      cookingMethod: i.cooking_method as string | undefined,
-      oilMentioned: i.oil_mentioned as boolean,
-      confidence: i.confidence as number,
-      assumptions: i.assumptions as string[],
-    })),
-    mealType: parsed.meal_type ?? undefined,
-    needsClarification: parsed.needs_clarification ?? [],
-  };
+    const parsed = JSON.parse(content);
+    return {
+      items: parsed.items.map((i: Record<string, unknown>) => ({
+        name: i.name as string,
+        quantity: i.quantity as number,
+        unit: i.unit as string,
+        prepState: (i.prep_state as 'raw' | 'cooked') ?? 'cooked',
+        cookingMethod: i.cooking_method as string | undefined,
+        oilMentioned: i.oil_mentioned as boolean,
+        confidence: i.confidence as number,
+        assumptions: i.assumptions as string[],
+      })),
+      mealType: parsed.meal_type ?? undefined,
+      needsClarification: parsed.needs_clarification ?? [],
+    };
+  } catch (err) {
+    logLlmError('food-parser', err);
+    return parseFoodFallback(text);
+  }
 }
 
 function parseFoodFallback(text: string): FoodParseResult {

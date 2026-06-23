@@ -4,7 +4,9 @@ import { WEEKLY_REVIEW_SCHEMA } from '@ai-fitness-os/shared';
 import OpenAI from 'openai';
 import { DAILY_COACH_SYSTEM_PROMPT, PROFILE_COACH_SYSTEM_PROMPT, WEEKLY_REVIEW_COACH_PROMPT } from '../prompts';
 import { validateCoachOutput } from '../validators/coach-output';
-import { buildCoachLlmUserMessage, buildWeeklyLlmContext } from './llm-coach-context';
+import { buildCoachLlmUserMessage } from './llm-coach-context';
+import { buildAthleteContext, formatAthleteContextForWeekly } from './athlete-context';
+import { formatAthleteContextForChat, formatAthleteContextCompact, type AthleteContext } from './athlete-context';
 import { query } from '../db/client';
 import {
   applyMemoryUpdates,
@@ -12,6 +14,11 @@ import {
   loadCoachMemory,
   type MemoryUpdate,
 } from './coach-memory';
+import { isLlmConfigured, llmModel, logLlmError } from './llm-config';
+import { jsonSchemaResponseFormat } from './llm-response-format';
+import { buildRulesNarrative, type IntelligenceLayer } from './coaching-stack';
+import { buildCoachApiMessages } from './coach-messages';
+import type { ChatMessageRow } from './ui-context';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
 
@@ -19,40 +26,56 @@ export async function generateCoachResponse(
   context: ContextPacket,
   userId: string,
   dailyLogId?: string,
-  logDate?: string
+  logDate?: string,
+  athleteContext?: AthleteContext,
+  chatHistory?: ChatMessageRow[]
 ): Promise<{
   response: CoachRecommendation;
   formatted: string;
   decisionId?: string;
   memoryUpdates: MemoryUpdate[];
   memoryApplied: string[];
+  intelligenceLayer: IntelligenceLayer;
 }> {
   let coachOutput: CoachRecommendation;
   let memoryUpdates: MemoryUpdate[] = [];
+  let intelligenceLayer: IntelligenceLayer = 'rules-coach';
 
-  if (process.env.OPENAI_API_KEY) {
-    const response = await openai.chat.completions.create({
-      model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-      messages: [
-        { role: 'system', content: DAILY_COACH_SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: `${buildCoachLlmUserMessage(context)}\n\nRespond with coaching JSON.`,
-        },
-      ],
-      response_format: { type: 'json_schema', json_schema: COACH_OUTPUT_SCHEMA },
-    });
+  if (isLlmConfigured()) {
+    try {
+      const userQuery = context.request.userQuery;
+      const contextBlock = athleteContext
+        ? formatAthleteContextCompact(athleteContext, {
+            skipRecentChat: Boolean(chatHistory?.length),
+          })
+        : buildCoachLlmUserMessage(context);
+      const apiMessages = buildCoachApiMessages(
+        DAILY_COACH_SYSTEM_PROMPT,
+        contextBlock,
+        chatHistory,
+        userQuery
+      );
+      const response = await openai.chat.completions.create({
+        model: llmModel(),
+        messages: apiMessages,
+        response_format: jsonSchemaResponseFormat(COACH_OUTPUT_SCHEMA, 'coach'),
+      });
 
-    const content = response.choices[0]?.message?.content;
-    if (content) {
-      const raw = JSON.parse(content) as Record<string, unknown>;
-      memoryUpdates = mapMemoryUpdates(raw.memory_updates);
-      coachOutput = mapCoachOutput(raw);
-    } else {
-      coachOutput = generateDeterministicCoachResponse(context);
+      const content = response.choices[0]?.message?.content;
+      if (content) {
+        const raw = JSON.parse(content) as Record<string, unknown>;
+        memoryUpdates = mapMemoryUpdates(raw.memory_updates);
+        coachOutput = mapCoachOutput(raw);
+        intelligenceLayer = 'llm-coach';
+      } else {
+        coachOutput = buildRulesNarrative(context, athleteContext);
+      }
+    } catch (err) {
+      logLlmError('coach', err);
+      coachOutput = buildRulesNarrative(context, athleteContext);
     }
   } else {
-    coachOutput = generateDeterministicCoachResponse(context);
+    coachOutput = buildRulesNarrative(context, athleteContext);
   }
 
   const validated = validateCoachOutput(coachOutput, context);
@@ -79,11 +102,11 @@ export async function generateCoachResponse(
       JSON.stringify(validated),
       validated.rationaleBullets.join(' '),
       validated.confidence,
-      process.env.OPENAI_MODEL || 'deterministic',
+      process.env.OPENAI_MODEL || llmModel(),
     ]
   );
 
-  return { response: validated, formatted, decisionId: decision[0]?.id, memoryUpdates, memoryApplied };
+  return { response: validated, formatted, decisionId: decision[0]?.id, memoryUpdates, memoryApplied, intelligenceLayer };
 }
 
 export async function generateProfileCoachResponse(
@@ -99,30 +122,40 @@ export async function generateProfileCoachResponse(
   let coachOutput: CoachRecommendation;
   let memoryUpdates: MemoryUpdate[] = [];
 
-  const userContent = `${profileBlock}\n\n## User message\n${context.request.userQuery}\n\n## Training context (today)\n${buildCoachLlmUserMessage(context)}\n\nRespond with coaching JSON.`;
+  const userContent = `${profileBlock}\n\n## Training context (today)\n${buildCoachLlmUserMessage(context)}`;
 
-  if (process.env.OPENAI_API_KEY) {
-    const response = await openai.chat.completions.create({
-      model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-      messages: [
-        { role: 'system', content: PROFILE_COACH_SYSTEM_PROMPT },
-        { role: 'user', content: userContent },
-      ],
-      response_format: { type: 'json_schema', json_schema: COACH_OUTPUT_SCHEMA },
-    });
+  if (isLlmConfigured()) {
+    try {
+      const apiMessages = buildCoachApiMessages(
+        PROFILE_COACH_SYSTEM_PROMPT,
+        userContent,
+        undefined,
+        context.request.userQuery
+      );
+      const response = await openai.chat.completions.create({
+        model: llmModel(),
+        messages: apiMessages,
+        response_format: jsonSchemaResponseFormat(COACH_OUTPUT_SCHEMA, 'coach'),
+      });
 
-    const content = response.choices[0]?.message?.content;
-    if (content) {
-      const raw = JSON.parse(content) as Record<string, unknown>;
-      memoryUpdates = mapMemoryUpdates(raw.memory_updates);
-      coachOutput = mapCoachOutput(raw);
-    } else {
+      const content = response.choices[0]?.message?.content;
+      if (content) {
+        const raw = JSON.parse(content) as Record<string, unknown>;
+        memoryUpdates = mapMemoryUpdates(raw.memory_updates);
+        coachOutput = mapCoachOutput(raw);
+      } else {
+        coachOutput = generateDeterministicCoachResponse(context);
+      }
+    } catch (err) {
+      logLlmError('profile-coach', err);
       coachOutput = generateDeterministicCoachResponse(context);
     }
   } else {
     coachOutput = {
       responseType: 'profile_coach',
       headline: 'Profile coach',
+      coachMessage:
+        "Let's nail down your goals and numbers together. Tell me what you're chasing over the next 8–12 weeks — body comp, strength, or both — and we'll turn that into targets you can save on this page.",
       recommendation: {},
       rationaleBullets: [
         'Share your goals, strength targets, and schedule — I will help you turn them into saved profile fields.',
@@ -161,6 +194,7 @@ function mapCoachOutput(raw: Record<string, unknown>): CoachRecommendation {
   return {
     responseType: raw.response_type as string,
     headline: raw.headline as string,
+    coachMessage: raw.coach_message as string | undefined,
     recommendation: raw.recommendation as Record<string, unknown>,
     rationaleBullets: raw.rationale_bullets as string[],
     tradeoffs: raw.tradeoffs as string[],
@@ -172,123 +206,48 @@ function mapCoachOutput(raw: Record<string, unknown>): CoachRecommendation {
   };
 }
 
-export function generateDeterministicCoachResponse(context: ContextPacket): CoachRecommendation {
-  const { rulesResult, request, today } = context;
-  const activity = request.activity ?? 'activity';
-
-  if (request.type === 'nutrition_status') {
-    return {
-      responseType: 'nutrition_status',
-      headline: `${today.calories.remaining} kcal and ${today.protein.remaining}g protein left`,
-      recommendation: {
-        caloriesRemaining: today.calories.remaining,
-        proteinRemaining: today.protein.remaining,
-      },
-      rationaleBullets: [
-        `You've eaten ${today.calories.eaten} of ${today.calories.target} kcal`,
-        `Protein: ${today.protein.eaten}g of ${today.protein.target}g`,
-      ],
-      tradeoffs: [],
-      stopConditions: [],
-      followUpQuestions: today.protein.remaining > 40 ? ['Want a protein-focused meal suggestion?'] : [],
-      numbersCited: [
-        `calories_remaining:${today.calories.remaining}`,
-        `protein_remaining:${today.protein.remaining}`,
-      ],
-      confidence: 0.95,
-    };
-  }
-
-  if (rulesResult.decision === 'blocked') {
-    return {
-      responseType: 'coaching_recommendation',
-      headline: `Not recommended today`,
-      recommendation: { activity, verdict: 'blocked' },
-      rationaleBullets: [
-        `Rules blocked: ${rulesResult.hardBlocks.join(', ')}`,
-        ...rulesResult.warnings,
-      ],
-      tradeoffs: ['Pushing through may extend recovery or risk injury'],
-      stopConditions: ['Any sharp pain? Stop immediately.'],
-      followUpQuestions: [],
-      numbersCited: [`calories_remaining:${today.calories.remaining}`],
-      confidence: context.confidence.overall,
-    };
-  }
-
-  if (rulesResult.decision === 'allowed_with_limits') {
-    return {
-      responseType: 'coaching_recommendation',
-      headline: 'Allowed with limits',
-      recommendation: {
-        activity,
-        verdict: 'allowed_with_limits',
-        durationMin: 30,
-        effort: '60-70%',
-      },
-      rationaleBullets: [
-        rulesResult.rulesFired.includes('M001') ? 'High leg DOMS from recent training' : 'Local soreness is the limiter',
-        context.recovery.recoveryBand !== 'poor'
-          ? 'Systemic recovery is acceptable'
-          : 'Recovery is moderate. Keep effort controlled.',
-        `Nutrition OK: ${today.calories.remaining} kcal and ${today.protein.remaining}g protein left`,
-      ],
-      tradeoffs: ['Short session preserves recovery for tomorrow\'s training'],
-      stopConditions: ['Groin/adductor pull feeling', 'Achilles stiffness >3/10', 'Sharp pain'],
-      nutritionNote:
-        today.protein.remaining > 30 ? 'Consider 25-30g protein before activity' : undefined,
-      followUpQuestions: [],
-      numbersCited: [
-        `calories_remaining:${today.calories.remaining}`,
-        `protein_remaining:${today.protein.remaining}`,
-      ],
-      confidence: context.confidence.overall,
-    };
-  }
-
-  return {
-    responseType: 'coaching_recommendation',
-    headline: 'Good to go',
-    recommendation: { activity, verdict: 'allowed' },
-    rationaleBullets: [
-      context.computedNumbers.workout_recommendation as string,
-      context.computedNumbers.recovery_recommendation as string,
-    ],
-    tradeoffs: [],
-    stopConditions: ['Stop if pain exceeds usual soreness'],
-    followUpQuestions: [],
-    numbersCited: [`calories_remaining:${today.calories.remaining}`],
-    confidence: context.confidence.overall,
-  };
+export function generateDeterministicCoachResponse(
+  context: ContextPacket,
+  athleteContext?: AthleteContext
+): CoachRecommendation {
+  return buildRulesNarrative(context, athleteContext);
 }
 
-function formatCoachResponse(coach: CoachRecommendation): string {
-  const lines = [`**${coach.headline}**`, ''];
+export function formatCoachResponse(coach: CoachRecommendation): string {
+  if (coach.coachMessage?.trim()) {
+    return coach.coachMessage.trim();
+  }
+  return synthesizeCoachProse(coach);
+}
+
+function synthesizeCoachProse(coach: CoachRecommendation): string {
+  const parts: string[] = [coach.headline];
 
   if (coach.rationaleBullets.length) {
-    lines.push('**Why**');
-    lines.push(...coach.rationaleBullets.map((b) => `• ${b}`));
+    parts.push(coach.rationaleBullets.join(' '));
   }
 
   if (coach.recommendation.verdict === 'allowed_with_limits') {
-    lines.push('', '**Do today**', '• Max 30 min at 60–70% effort');
+    parts.push('Keep it to about 30 minutes at 60–70% effort today.');
+  }
+
+  if (coach.nutritionNote) {
+    parts.push(coach.nutritionNote);
   }
 
   if (coach.tradeoffs.length) {
-    lines.push('', '**Tradeoffs**', ...coach.tradeoffs.map((t) => `• ${t}`));
+    parts.push(coach.tradeoffs.join(' '));
   }
 
   if (coach.stopConditions.length) {
-    lines.push('', '**Stop if**', ...coach.stopConditions.map((s) => `• ${s}`));
+    parts.push(`Stop if: ${coach.stopConditions.join('; ')}.`);
   }
-
-  if (coach.nutritionNote) lines.push('', `**Nutrition:** ${coach.nutritionNote}`);
 
   if (coach.followUpQuestions.length) {
-    lines.push('', '**Ask me**', ...coach.followUpQuestions.map((q) => `• ${q}`));
+    parts.push(coach.followUpQuestions[0]);
   }
 
-  return lines.join('\n');
+  return parts.filter(Boolean).join('\n\n');
 }
 
 export async function generateWeeklyReviewNarrative(
@@ -296,19 +255,19 @@ export async function generateWeeklyReviewNarrative(
   userId: string
 ): Promise<{ summary: string; wins: string[]; leaks: string[]; adjustment: string; proposedCalorieChange: number }> {
   if (process.env.OPENAI_API_KEY) {
-    const brief = buildWeeklyLlmContext(metrics);
-    const memory = await loadCoachMemory(userId);
-    const memoryBlock = formatMemoryForLlm(memory);
+    const date = new Date().toISOString().split('T')[0];
+    const athleteCtx = await buildAthleteContext(userId, date);
+    const brief = formatAthleteContextForWeekly(athleteCtx, metrics);
     const response = await openai.chat.completions.create({
       model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
       messages: [
         { role: 'system', content: WEEKLY_REVIEW_COACH_PROMPT },
         {
           role: 'user',
-          content: `${brief}\n\n## Athlete memory\n${memoryBlock}\n\nWrite the weekly review.`,
+          content: `${brief}\n\nWrite the weekly review.`,
         },
       ],
-      response_format: { type: 'json_schema', json_schema: WEEKLY_REVIEW_SCHEMA },
+      response_format: jsonSchemaResponseFormat(WEEKLY_REVIEW_SCHEMA, 'weekly-review'),
     });
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
     return {
