@@ -21,6 +21,7 @@ export function ProgressRing({
   size = 'md',
   centerMode = 'remaining',
   detail,
+  centerText,
   className = '',
 }: {
   label: string;
@@ -31,6 +32,7 @@ export function ProgressRing({
   size?: RingSize;
   centerMode?: CenterMode;
   detail?: string;
+  centerText?: string;
   className?: string;
 }) {
   const currentN = asNumber(current);
@@ -42,7 +44,9 @@ export function ProgressRing({
   const offset = circumference - (pct / 100) * circumference;
 
   let centerValue: string;
-  if (centerMode === 'percent') {
+  if (centerText != null) {
+    centerValue = centerText;
+  } else if (centerMode === 'percent') {
     centerValue = `${Math.round(pct)}`;
   } else if (centerMode === 'current') {
     centerValue = Number.isInteger(currentN) ? String(currentN) : currentN.toFixed(1);
@@ -51,8 +55,7 @@ export function ProgressRing({
     centerValue = Number.isInteger(remaining) ? String(remaining) : remaining.toFixed(1);
   }
 
-  const centerUnit =
-    centerMode === 'percent' ? '%' : unit;
+  const centerUnit = centerText != null ? '' : centerMode === 'percent' ? '%' : unit;
 
   return (
     <div className={`progress-ring progress-ring-${size} ${className}`.trim()}>
@@ -77,7 +80,12 @@ export function ProgressRing({
           />
         </svg>
         <div className="progress-ring-center">
-          <span className="progress-ring-value" style={{ fontSize }}>{centerValue}</span>
+          <span
+            className={`progress-ring-value${centerText != null ? ' progress-ring-value-muted' : ''}`}
+            style={{ fontSize: centerText != null ? '0.82rem' : fontSize }}
+          >
+            {centerValue}
+          </span>
           {centerUnit && <span className="progress-ring-unit">{centerUnit}</span>}
         </div>
       </div>

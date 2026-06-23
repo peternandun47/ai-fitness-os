@@ -37,9 +37,28 @@ export const api = {
   demoAuth: () => request<{ userId: string; email: string; name: string }>('/auth/demo', { method: 'POST' }),
   createSession: () => request<{ userId: string; email: string; isNew: boolean }>('/auth/session', { method: 'POST' }),
   getToday: (date?: string) => request<TodayResponse>(`/today${date ? `?date=${date}` : ''}`),
+  getTrainingDay: (date?: string) => request<TrainingDayResponse>(`/training/day${date ? `?date=${date}` : ''}`),
+  getTrainingHistory: (opts?: { days?: number; from?: string; to?: string; endDate?: string }) => {
+    const params = new URLSearchParams();
+    if (opts?.days != null) params.set('days', String(opts.days));
+    if (opts?.from) params.set('from', opts.from);
+    if (opts?.to) params.set('to', opts.to);
+    if (opts?.endDate) params.set('endDate', opts.endDate);
+    const q = params.toString();
+    return request<TrainingHistoryResponse>(`/training/history${q ? `?${q}` : ''}`);
+  },
   getChatBootstrap: () => request<ChatBootstrapResponse>('/chat/bootstrap'),
-  getRecoveryCheckin: () => request<RecoveryCheckinResponse>('/recovery/checkin'),
   getFoodRecentExamples: () => request<{ examples: string[] }>('/food/recent-examples'),
+  getNutritionDay: (date?: string) =>
+    request<NutritionDayResponse>(`/nutrition/day${date ? `?date=${date}` : ''}`),
+  getNutritionHistory: (opts: { preset?: '7d' | '30d'; start?: string; end?: string }) => {
+    const params = new URLSearchParams();
+    if (opts.preset) params.set('preset', opts.preset);
+    if (opts.start) params.set('start', opts.start);
+    if (opts.end) params.set('end', opts.end);
+    const q = params.toString();
+    return request<NutritionHistoryResponse>(`/nutrition/history${q ? `?${q}` : ''}`);
+  },
   getWorkoutRecentExamples: () => request<{ examples: string[] }>('/workout/recent-examples'),
   chat: (message: string) => request<ChatResponse>('/chat', { method: 'POST', body: JSON.stringify({ message }) }),
   logFood: (text: string, mealType?: string) =>
@@ -51,6 +70,13 @@ export const api = {
     request('/bodyweight', { method: 'POST', body: JSON.stringify({ weightKg }) }),
   onboarding: (data: Record<string, unknown>) => request('/onboarding', { method: 'POST', body: JSON.stringify(data) }),
   getProfile: () => request<ProfileResponse>('/profile'),
+  getProfileTimeline: () => request<ProfileTimelineResponse>('/profile/timeline'),
+  updateProfile: (data: ProfileUpdatePayload) =>
+    request<{ ok: boolean; snapshot: ProfileSnapshot }>('/profile', { method: 'PATCH', body: JSON.stringify(data) }),
+  getIntegrations: () => request<{ integrations: IntegrationCard[] }>('/integrations'),
+  getProfileChatHistory: () => request<{ messages: ProfileChatMessage[] }>('/profile/chat/history'),
+  profileChat: (message: string) =>
+    request<ProfileChatResponse>('/profile/chat', { method: 'POST', body: JSON.stringify({ message }) }),
   updateTargets: (data: { baseCalories?: number; legDayBump?: number; baseProtein?: number }) =>
     request('/profile/targets', { method: 'PATCH', body: JSON.stringify(data) }),
   getWeeklyReview: () => request<WeeklyReviewResponse>('/weekly-review'),
@@ -99,6 +125,146 @@ export interface TodayWearableSummary {
   lastSyncAt: string | null;
   weeklyHardSessions?: number;
   strain7dAvg?: number | null;
+}
+
+export interface TodayActivity {
+  id: string;
+  kind: 'strength' | 'cardio';
+  sources: Array<'logged' | 'whoop' | 'strava'>;
+  title: string;
+  detail: string;
+  meta: string | null;
+  startTime: string | null;
+}
+
+export interface TrainingSetDetail {
+  setNumber: number;
+  reps: number | null;
+  loadKg: number | null;
+  rpe: number | null;
+  isWarmup: boolean;
+  isFailure: boolean;
+}
+
+export interface TrainingExerciseDetail {
+  name: string;
+  muscleGroups: string[];
+  sets: TrainingSetDetail[];
+}
+
+export interface TrainingWorkoutDetail {
+  id: string;
+  type: string;
+  startedAt: string;
+  durationMin: number | null;
+  volumeKg: number;
+  fatigue: number;
+  rpeAvg: number | null;
+  tags: string[];
+  notes: string | null;
+  rawText: string | null;
+  muscleGroups: Record<string, number>;
+  exercises: TrainingExerciseDetail[];
+  whoopLink?: TrainingWhoopDetail | null;
+  stravaLink?: TrainingStravaLink | null;
+}
+
+export interface TrainingStravaLink {
+  stravaId?: number;
+  sport: string;
+  name?: string | null;
+  durationMin: number;
+  distanceKm?: number | null;
+  avgHr?: number | null;
+  startTimeLocal?: string | null;
+}
+
+export interface TrainingCardioDetail {
+  sport: string;
+  date: string;
+  name?: string | null;
+  durationMin: number;
+  elapsedMin?: number | null;
+  distanceKm?: number | null;
+  avgHr?: number | null;
+  maxHr?: number | null;
+  avgPaceMinPerKm?: number | null;
+  avgSpeedKmh?: number | null;
+  maxSpeedKmh?: number | null;
+  elevationM?: number | null;
+  calories?: number | null;
+  relativeEffort?: number | null;
+  avgCadence?: number | null;
+  avgWatts?: number | null;
+  kilojoules?: number | null;
+  indoor?: boolean;
+  commute?: boolean;
+  startTimeLocal?: string | null;
+  summary: string;
+}
+
+export interface TrainingWhoopDetail {
+  type: string;
+  durationMin: number;
+  strain: number | null;
+  avgHr: number | null;
+  maxHr: number | null;
+  calories: number | null;
+  startTimeLocal: string | null;
+}
+
+export interface TrainingActivityDetail extends TodayActivity {
+  workout?: TrainingWorkoutDetail;
+  cardio?: TrainingCardioDetail;
+  whoop?: TrainingWhoopDetail;
+}
+
+export interface TrainingDayResponse {
+  date: string;
+  dayType: string;
+  load: {
+    strain: number | null;
+    recovery: number | null;
+    activeCalories: number | null;
+    sleepHours: number | null;
+    hrvMs: number | null;
+    restingHr: number | null;
+  };
+  summary: {
+    activityCount: number;
+    strengthSessions: number;
+    totalVolumeKg: number;
+    avgFatigue: number | null;
+    cardioMinutes: number;
+    cardioDistanceKm: number;
+  };
+  activities: TrainingActivityDetail[];
+}
+
+export interface TrainingHistoryDay {
+  date: string;
+  dayType: string;
+  activityCount: number;
+  strengthSessions: number;
+  totalVolumeKg: number;
+  cardioMinutes: number;
+  cardioDistanceKm: number;
+  strain: number | null;
+  recovery: number | null;
+  previewTitles: string[];
+}
+
+export interface TrainingHistoryResponse {
+  from: string;
+  to: string;
+  days: TrainingHistoryDay[];
+  totals: {
+    activityCount: number;
+    totalVolumeKg: number;
+    cardioMinutes: number;
+    cardioDistanceKm: number;
+    avgStrain: number | null;
+  };
 }
 
 export interface TodayCardioSession {
@@ -197,6 +363,7 @@ export interface TodayResponse {
       summary: string | null;
       topMuscles: string[];
     }>;
+    todayActivities: TodayActivity[];
     yesterdayType: string | null;
   };
   weight: {
@@ -222,6 +389,31 @@ export interface TodayResponse {
   };
   cardio: TodayCardioSummary & { hoursSinceLastHard?: number | null; overlapMinutesWithWhoop?: number };
   whoopScales: WhoopScales;
+  coachBrief: {
+    headline: string;
+    priorityAction: string;
+    sections: Array<{ title: string; summary: string; bullets: string[] }>;
+    source: 'llm' | 'rules';
+  };
+  whoopDetail: {
+    sleepStages: {
+      remMin: number | null;
+      deepMin: number | null;
+      lightMin: number | null;
+      awakeMin: number | null;
+      inBedMin: number | null;
+    } | null;
+    workouts: Array<{
+      type: string;
+      durationMin: number;
+      strain: number | null;
+      avgHr: number | null;
+      maxHr: number | null;
+      calories: number | null;
+      startTimeLocal: string | null;
+    }>;
+    activeCalories: number | null;
+  } | null;
 }
 
 export interface ChatBootstrapResponse {
@@ -230,32 +422,131 @@ export interface ChatBootstrapResponse {
   greeting: string | null;
 }
 
-export interface RecoveryCheckinResponse {
-  muscles: string[];
-  scores: Record<string, number>;
-  recoveryBand: string;
-  wearable: {
-    recoveryScore: number | null;
-    strainScore: number | null;
-    sleepScore: number | null;
-    hrvMs: number | null;
-    restingHr: number | null;
-    lastSyncAt: string | null;
-  } | null;
-  whoopScales: WhoopScales;
-}
-
 export interface ChatResponse {
   response: string;
   metadata: Record<string, unknown>;
 }
 
 export interface FoodLogResponse {
+  mealId?: string;
   totals: { caloriesBest: number; proteinBest: number; confidence: number };
+  message?: string;
+}
+
+export interface NutritionMealItem {
+  id: string;
+  displayName: string;
+  quantityG: number;
+  prepState: string;
+  calories: number;
+  protein: number;
+  fat: number;
+  carbs: number;
+  confidence: number | null;
+  caloriesMin: number | null;
+  caloriesMax: number | null;
+}
+
+export interface NutritionMeal {
+  id: string;
+  mealType: string;
+  loggedAt: string;
+  rawInputText: string | null;
+  source: string;
+  confidence: number;
+  assumptions: string[];
+  calories: number;
+  caloriesMin: number;
+  caloriesMax: number;
+  protein: number;
+  proteinMin: number;
+  proteinMax: number;
+  fat: number;
+  carbs: number;
+  items: NutritionMealItem[];
+}
+
+export interface NutritionDayResponse {
+  date: string;
+  isToday: boolean;
+  dayType: string;
+  targets: {
+    caloriesKcal: number;
+    proteinG: number;
+    fatG: number;
+    carbsG: number;
+    fiberG: number;
+    calorieRangeMin?: number;
+    calorieRangeMax?: number;
+    dayType: string;
+    adjustmentReason?: string | null;
+  };
+  totals: {
+    caloriesEaten: number;
+    caloriesRemaining: number;
+    proteinEaten: number;
+    proteinRemaining: number;
+    fatEaten: number;
+    fatRemaining: number;
+    carbsEaten: number;
+    carbsRemaining: number;
+    fiberEaten: number;
+    fiberRemaining: number;
+    mealCount: number;
+    avgConfidence: number | null;
+  };
+  macros: Array<{
+    key: string;
+    label: string;
+    eaten: number;
+    target: number;
+    remaining: number;
+    unit: string;
+    pctOfTarget: number;
+    status: 'win' | 'caution' | 'behind' | 'over';
+    statusLabel: string;
+    goal: 'minimize' | 'maximize';
+  }>;
+  dayScore: {
+    status: 'win' | 'caution' | 'behind' | 'over';
+    label: string;
+    summary: string;
+  };
+  meals: NutritionMeal[];
+}
+
+export interface NutritionHistoryDay {
+  date: string;
+  mealCount: number;
+  caloriesEaten: number;
+  proteinEaten: number;
+  fatEaten: number;
+  carbsEaten: number;
+  caloriesTarget: number;
+  proteinTarget: number;
+  proteinHit: boolean;
+  caloriesRemaining: number;
+}
+
+export interface NutritionHistoryResponse {
+  startDate: string;
+  endDate: string;
+  days: NutritionHistoryDay[];
+  summary: {
+    daysInRange: number;
+    daysLogged: number;
+    avgCaloriesEaten: number | null;
+    avgProteinEaten: number | null;
+    proteinHitRate: number;
+    totalCaloriesEaten: number;
+    totalProteinEaten: number;
+  };
 }
 
 export interface WorkoutLogResponse {
+  workoutId?: string;
   session: { fatigueScore: number; totalVolumeKg: number; tags: string[] };
+  message?: string;
 }
 
 export interface WeeklyReviewResponse {
@@ -276,7 +567,92 @@ export interface WeeklyReviewResponse {
   };
 }
 
+export interface ProfileSnapshot {
+  user: {
+    name: string | null;
+    sex: string | null;
+    birthDate: string | null;
+    heightCm: number | null;
+    onboardingCompletedAt: string | null;
+  };
+  body: { weightKg: number | null; weightLoggedAt: string | null };
+  targets: {
+    baseCalories: number | null;
+    baseProtein: number | null;
+    legDayBump: number | null;
+    sports: string[];
+  };
+  goals: {
+    phaseType: string | null;
+    targetWeightKg: number | null;
+    primaryGoalNotes: string | null;
+    strengthGoalNotes: string | null;
+  };
+  injuries: Array<{ bodyArea: string; status: string; description: string }>;
+}
+
+export interface ProfileUpdatePayload {
+  name?: string;
+  sex?: 'male' | 'female' | 'other';
+  birthDate?: string;
+  heightCm?: number;
+  weightKg?: number;
+  phaseType?: string;
+  targetWeightKg?: number;
+  primaryGoalNotes?: string;
+  strengthGoalNotes?: string;
+  baseCalories?: number;
+  baseProtein?: number;
+  legDayBump?: number;
+  sports?: string[];
+}
+
+export interface IntegrationCard {
+  id: WearableProviderId;
+  name: string;
+  description: string;
+  category: 'recovery' | 'activity' | 'health';
+  available: boolean;
+  configured: boolean;
+  connected: boolean;
+  connectedAt: string | null;
+  lastSyncAt: string | null;
+  note?: string;
+  connectType: 'oauth' | 'import' | 'mobile';
+}
+
+export interface ProfileChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+}
+
+export interface ProfileChatResponse {
+  response: string;
+  memoryApplied?: string[];
+}
+
+export interface ProfileTimelineEvent {
+  id: string;
+  date: string;
+  type: 'onboarding' | 'phase' | 'weight' | 'weekly_review' | 'target_change';
+  title: string;
+  summary: string;
+  metrics: Array<{ label: string; value: string }>;
+  tone: 'neutral' | 'positive' | 'warning';
+}
+
+export interface ProfileTimelineResponse {
+  events: ProfileTimelineEvent[];
+  weightSeries: Array<{ date: string; kg: number }>;
+  targetWeightKg: number | null;
+  currentWeightKg: number | null;
+  phaseType: string | null;
+}
+
 export interface ProfileResponse {
+  snapshot?: ProfileSnapshot;
   user: { onboarding_completed_at?: string; name?: string; sex?: string; birth_date?: string; height_cm?: string };
   profile: {
     base_calories_kcal: number;
@@ -285,7 +661,12 @@ export interface ProfileResponse {
     sports?: string[];
   };
   injuries: Array<{ body_area: string; status: string; description: string }>;
-  goal?: { phase_type?: string; target_weight_kg?: string };
+  goal?: {
+    phase_type?: string;
+    target_weight_kg?: string;
+    primary_goal_notes?: string;
+    strength_goal_notes?: string;
+  };
 }
 
 export type WearableProviderId = 'whoop' | 'healthkit' | 'garmin' | 'oura' | 'fitbit' | 'strava';

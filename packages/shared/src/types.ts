@@ -98,6 +98,8 @@ export interface ContextPacket {
   rulesResult: RuleResult;
   computedNumbers: Record<string, number | string | boolean | null>;
   confidence: { overall: number; foodToday: number; soreness: number };
+  /** Human-readable summary for LLM coach calls — cite numbers from citeableNumbers only. */
+  coachBrief: CoachBrief;
 }
 
 export interface FoodParseItem {
@@ -194,16 +196,78 @@ export interface CardioSession {
   name?: string;
   sport: string;
   date: string;
+  startTimeLocal?: string | null;
   durationMin: number;
+  elapsedMin?: number | null;
   distanceKm?: number | null;
   calories?: number | null;
+  kilojoules?: number | null;
   avgHr?: number | null;
   maxHr?: number | null;
+  hasHeartrate?: boolean | null;
   avgPaceMinPerKm?: number | null;
   avgSpeedKmh?: number | null;
+  maxSpeedKmh?: number | null;
+  avgCadence?: number | null;
   elevationM?: number | null;
+  elevHighM?: number | null;
+  elevLowM?: number | null;
   relativeEffort?: number | null;
   avgWatts?: number | null;
+  indoor?: boolean | null;
+  commute?: boolean | null;
+}
+
+export interface CoachBrief {
+  userQuestion: string;
+  requestType: string;
+  activity?: string;
+  nutrition: string;
+  whoop: string | null;
+  strava: string | null;
+  trainingLoad: string;
+  soreness: string;
+  injuries: string;
+  rulesVerdict: string;
+  precomputedAdvice: {
+    workout: string;
+    cardio: string;
+    recovery: string;
+  };
+  /** Flat key:value strings the model may cite exactly (e.g. "whoop_recovery_pct:74"). */
+  citeableNumbers: Record<string, string | number | null>;
+  /** LLM-maintained athlete memory (rolling summary, preferences, weekly thread). */
+  memoryContext?: string;
+  /** Recent chat turns for continuity. */
+  recentChat?: string;
+}
+
+export interface CoachMemoryUpdate {
+  store:
+    | 'rolling_summary'
+    | 'goal_notes'
+    | 'preference'
+    | 'weekly_carry_forward'
+    | 'open_loop'
+    | 'daily_note'
+    | 'illness_flag';
+  action: 'set' | 'append' | 'resolve';
+  key: string | null;
+  value: string;
+}
+
+export interface TodayInsightSection {
+  title: string;
+  summary: string;
+  bullets: string[];
+}
+
+/** Readable daily brief for Today dashboard (LLM or rules fallback). */
+export interface TodayCoachBrief {
+  headline: string;
+  priorityAction: string;
+  sections: TodayInsightSection[];
+  source: 'llm' | 'rules';
 }
 
 export interface CardioSnapshot {

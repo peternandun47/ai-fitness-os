@@ -66,13 +66,22 @@ interface StravaActivity {
   elapsed_time: number;
   distance?: number;
   calories?: number;
+  kilojoules?: number;
   suffer_score?: number;
   average_heartrate?: number;
   max_heartrate?: number;
+  has_heartrate?: boolean;
   average_speed?: number;
+  max_speed?: number;
+  average_cadence?: number;
   total_elevation_gain?: number;
+  elev_high?: number;
+  elev_low?: number;
   average_watts?: number;
   weighted_average_watts?: number;
+  device_watts?: boolean;
+  trainer?: boolean;
+  commute?: boolean;
 }
 
 export function getStravaConfig(): StravaConfig {
@@ -277,6 +286,7 @@ function activitySportLabel(activity: StravaActivity): string {
 function mapStravaActivity(activity: StravaActivity): WearableImportPayload['workouts'][number] {
   const sport = activitySportLabel(activity);
   const durationMin = Math.max(1, Math.round((activity.moving_time || activity.elapsed_time) / 60));
+  const elapsedMin = Math.max(1, Math.round(activity.elapsed_time / 60));
   const distanceKm =
     activity.distance != null && activity.distance > 0
       ? Math.round((activity.distance / 1000) * 10) / 10
@@ -284,6 +294,7 @@ function mapStravaActivity(activity: StravaActivity): WearableImportPayload['wor
 
   let avgPaceMinPerKm: number | undefined;
   let avgSpeedKmh: number | undefined;
+  let maxSpeedKmh: number | undefined;
   if (activity.distance && activity.distance > 0 && activity.moving_time > 0) {
     if (sport.includes('run') || sport.includes('walk') || sport.includes('hike')) {
       avgPaceMinPerKm = Math.round((activity.moving_time / 60 / (activity.distance / 1000)) * 10) / 10;
@@ -291,22 +302,41 @@ function mapStravaActivity(activity: StravaActivity): WearableImportPayload['wor
       avgSpeedKmh = Math.round((activity.distance / 1000 / (activity.moving_time / 3600)) * 10) / 10;
     }
   }
+  if (activity.max_speed != null && activity.max_speed > 0) {
+    maxSpeedKmh = Math.round(activity.max_speed * 3.6 * 10) / 10;
+  } else if (activity.average_speed != null && activity.average_speed > 0 && !avgSpeedKmh) {
+    avgSpeedKmh = Math.round(activity.average_speed * 3.6 * 10) / 10;
+  }
+
+  const startTimeLocal = activity.start_date_local.includes('T')
+    ? activity.start_date_local.split('T')[1]?.slice(0, 5)
+    : undefined;
 
   return {
     type: sport,
     durationMin,
+    elapsedMin,
     calories: activity.calories,
+    kilojoules: activity.kilojoules,
     stravaId: activity.id,
     name: activity.name,
+    startTimeLocal,
     distanceKm,
     avgHr: activity.average_heartrate,
     maxHr: activity.max_heartrate,
+    hasHeartrate: activity.has_heartrate,
     avgPaceMinPerKm,
     avgSpeedKmh,
+    maxSpeedKmh,
+    avgCadence: activity.average_cadence,
     elevationM:
       activity.total_elevation_gain != null ? Math.round(activity.total_elevation_gain) : undefined,
+    elevHighM: activity.elev_high != null ? Math.round(activity.elev_high) : undefined,
+    elevLowM: activity.elev_low != null ? Math.round(activity.elev_low) : undefined,
     relativeEffort: activity.suffer_score,
     avgWatts: activity.average_watts ?? activity.weighted_average_watts,
+    indoor: activity.trainer ?? false,
+    commute: activity.commute ?? false,
   };
 }
 

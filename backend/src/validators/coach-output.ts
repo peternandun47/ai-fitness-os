@@ -1,19 +1,14 @@
 import type { CoachRecommendation, ContextPacket } from '@ai-fitness-os/shared';
 
-const ALLOWED_NUMBER_KEYS = [
-  'calories_eaten',
-  'calories_target',
-  'calories_remaining',
-  'protein_eaten',
-  'protein_target',
-  'protein_remaining',
-];
-
 export function validateCoachOutput(
   output: CoachRecommendation,
   context: ContextPacket
 ): CoachRecommendation {
   const allowedValues = new Set<string>();
+
+  for (const [key, val] of Object.entries(context.coachBrief.citeableNumbers)) {
+    if (val != null) allowedValues.add(`${key}:${val}`);
+  }
 
   allowedValues.add(`calories_remaining:${context.today.calories.remaining}`);
   allowedValues.add(`calories_eaten:${context.today.calories.eaten}`);
@@ -21,11 +16,6 @@ export function validateCoachOutput(
   allowedValues.add(`protein_remaining:${context.today.protein.remaining}`);
   allowedValues.add(`protein_eaten:${context.today.protein.eaten}`);
   allowedValues.add(`protein_target:${context.today.protein.target}`);
-
-  for (const key of ALLOWED_NUMBER_KEYS) {
-    const val = context.computedNumbers[key];
-    if (val != null) allowedValues.add(`${key.replace(/_/g, '_')}:${val}`);
-  }
 
   const validatedCited = output.numbersCited.filter((cited) => {
     const normalized = cited.replace(/\s/g, '');

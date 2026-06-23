@@ -18,6 +18,8 @@ export interface WearableCoachingSnapshot {
   stravaConnected: boolean;
   lastSyncAt: string | null;
   cardio: CardioSnapshot;
+  /** Strava snapshot before WHOOP dedupe — use for today's activity display. */
+  cardioRaw: CardioSnapshot;
 }
 
 export interface WearableTrainingStats {
@@ -99,9 +101,10 @@ export async function getWearableCoachingSnapshot(
     today,
     week: week.length ? week : today ? [today] : [],
     whoopConnected,
-    stravaConnected: cardio.connected,
-    lastSyncAt: whoopConn?.last_sync_at ?? stravaConn?.last_sync_at ?? cardio.lastSyncAt,
+    stravaConnected: cardioRaw.connected,
+    lastSyncAt: whoopConn?.last_sync_at ?? stravaConn?.last_sync_at ?? cardioRaw.lastSyncAt,
     cardio,
+    cardioRaw,
   };
 }
 
@@ -279,6 +282,7 @@ export async function buildRecommendationInputFromState(
     hrvMs: wearable?.hrvMs ?? null,
     whoopConnected: snapshot.whoopConnected,
     stravaConnected: snapshot.stravaConnected,
+    whoopActiveCalories: wearable?.activeCalories ?? null,
     cardio: snapshot.cardio,
     whoopWeek: snapshot.week,
   };

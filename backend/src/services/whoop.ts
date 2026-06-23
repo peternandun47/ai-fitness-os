@@ -9,6 +9,7 @@ import {
 } from './wearable-import';
 import { upsertWearableMetrics } from './healthkit';
 import { compareIsoDatesDesc } from '../utils/dates';
+import { invalidateTodayBriefCache } from './today-insights-llm';
 
 const WHOOP_API = 'https://api.prod.whoop.com';
 const AUTH_URL = `${WHOOP_API}/oauth/oauth2/auth`;
@@ -259,6 +260,30 @@ function dateFromIso(iso: string): string {
   return iso.split('T')[0];
 }
 
+/** WHOOP day strain lives on the cycle. Today's cycle is usually still in progress. */
+export function shouldImportWhoopCycleStrain(cycle: WhoopCycleRecord): boolean {
+  if (cycle.score_state === 'UNSCORABLE') return false;
+  const strain = cycle.score?.strain;
+  return strain != null && Number.isFinite(strain);
+}
+
+export function whoopCycleMetricDate(cycle: WhoopCycleRecord): string {
+  return dateFromIso(cycle.start);
+}
+
+export function mergeWhoopCycleIntoDayMap(
+  dayMap: Map<string, WearableImportPayload>,
+  cycle: WhoopCycleRecord
+): void {
+  if (!shouldImportWhoopCycleStrain(cycle)) return;
+  const date = whoopCycleMetricDate(cycle);
+  const existing = dayMap.get(date) ?? { date };
+  existing.strainScore = cycle.score!.strain;
+  const kcal = kjToKcal(cycle.score!.kilojoule);
+  if (kcal != null) existing.activeCalories = kcal;
+  dayMap.set(date, existing);
+}
+
 interface WhoopRecoveryRecord {
   created_at: string;
   score_state: string;
@@ -285,6 +310,9 @@ interface WhoopSleepRecord {
     stage_summary?: {
       total_in_bed_time_milli?: number;
       total_awake_time_milli?: number;
+      total_light_sleep_time_milli?: number;
+      total_slow_wave_sleep_time_milli?: number;
+      total_rem_sleep_time_milli?: number;
     };
     sleep_performance_percentage?: number;
   };
@@ -293,8 +321,30 @@ interface WhoopSleepRecord {
 interface WhoopWorkoutRecord {
   start: string;
   end: string;
-  score?: { strain?: number; kilojoule?: number };
+  score?: {
+    strain?: number;
+    kilojoule?: number;
+    average_heart_rate?: number;
+    max_heart_rate?: number;
+  };
   sport_name?: string;
+}
+
+function msToMin(ms?: number): number | null {
+  if (ms == null) return null;
+  return Math.round(ms / 60_000);
+}
+
+function sleepStagesFromRecord(sleep: WhoopSleepRecord): WearableImportPayload['sleepStages'] | undefined {
+  const summary = sleep.score?.stage_summary;
+  if (!summary?.total_in_bed_time_milli) return undefined;
+  return {
+    remMin: msToMin(summary.total_rem_sleep_time_milli),
+    deepMin: msToMin(summary.total_slow_wave_sleep_time_milli),
+    lightMin: msToMin(summary.total_light_sleep_time_milli),
+    awakeMin: msToMin(summary.total_awake_time_milli),
+    inBedMin: msToMin(summary.total_in_bed_time_milli),
+  };
 }
 
 function sleepMinutesFromRecord(sleep: WhoopSleepRecord): number | undefined {
@@ -312,7 +362,7 @@ function kjToKcal(kj?: number): number | undefined {
 
 export async function syncWhoopData(userId: string): Promise<{ profileDraft: ProfileDraft; syncDays: number }> {
   const accessToken = await getValidAccessToken(userId);
-  const start = isoDaysAgo(7);
+  const start = isoDaysAgo(14);
 
   const [profile, body, recoveries, cycles, sleeps, workouts] = await Promise.all([
     whoopFetch<{ first_name?: string; last_name?: string }>('/developer/v2/user/profile/basic', accessToken),
@@ -343,17 +393,14 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
     const existing = dayMap.get(date) ?? { date };
     existing.recoveryScore = r.score.recovery_score;
     existing.restingHeartRate = r.score.resting_heart_rate;
-    existing.hrvSdnn = r.score.hrv_rmssd_milli != null ? Math.round(r.score.hrv_rmssd_milli) : undefined;
+    const hrv = r.score.hrv_rmssd_milli != null ? Math.round(r.score.hrv_rmssd_milli) : undefined;
+    existing.hrvRmssd = hrv;
+    existing.hrvSdnn = hrv;
     dayMap.set(date, existing);
   }
 
   for (const c of cycles.records ?? []) {
-    if (c.score_state !== 'SCORED' || !c.score) continue;
-    const date = dateFromIso(c.start);
-    const existing = dayMap.get(date) ?? { date };
-    existing.strainScore = c.score.strain;
-    existing.activeCalories = kjToKcal(c.score.kilojoule);
-    dayMap.set(date, existing);
+    mergeWhoopCycleIntoDayMap(dayMap, c);
   }
 
   for (const s of sleeps.records ?? []) {
@@ -362,6 +409,7 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
     const existing = dayMap.get(date) ?? { date };
     existing.sleepMinutes = sleepMinutesFromRecord(s);
     existing.sleepScore = s.score?.sleep_performance_percentage;
+    existing.sleepStages = sleepStagesFromRecord(s);
     dayMap.set(date, existing);
   }
 
@@ -376,6 +424,11 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
       type: w.sport_name ?? 'workout',
       durationMin: Math.max(1, durationMin),
       calories: kjToKcal(w.score?.kilojoule),
+      kilojoules: w.score?.kilojoule,
+      strain: w.score?.strain,
+      avgHr: w.score?.average_heart_rate,
+      maxHr: w.score?.max_heart_rate,
+      startTimeLocal: w.start,
     });
     workoutsByDay.set(date, list);
   }
@@ -401,6 +454,8 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
   for (const day of days) {
     await upsertWearableMetrics(userId, normalizeWearablePayload('whoop', day));
   }
+
+  invalidateTodayBriefCache(userId);
 
   await query(
     `UPDATE wearable_connections SET last_sync_at = NOW(), updated_at = NOW()

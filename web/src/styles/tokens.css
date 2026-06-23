@@ -1,0 +1,44 @@
+/* Performance-dark design tokens (extends index.css base palette) */
+
+:root,
+[data-theme="light"] {
+  --surface-0: var(--bg);
+  --surface-1: var(--surface);
+  --surface-2: #f1f3f6;
+  --surface-3: #e8ecf2;
+  --border-highlight: rgba(255, 255, 255, 0.6);
+  --text-primary: var(--text);
+  --text-secondary: #4b5563;
+  --text-tertiary: #6b7280;
+  --metric-cardio: var(--metric-strain);
+  --text-xs: 0.6875rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --duration-slow: 320ms;
+  --focus-ring: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--accent);
+}
+
+[data-theme="dark"] {
+  --surface-0: #07090d;
+  --surface-1: #12161e;
+  --surface-2: #181d27;
+  --surface-3: #1f2530;
+  --border-highlight: rgba(255, 255, 255, 0.06);
+  --text-primary: #f3f4f6;
+  --text-secondary: #b0b8c4;
+  --text-tertiary: #7a8494;
+  --metric-cardio: var(--metric-strain);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-normal: 0ms;
+    --duration-slow: 0ms;
+  }
+}

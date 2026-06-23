@@ -8,6 +8,9 @@ import { formatCardioSummary } from './cardio-context';
 import { weightTrendKgPerWeek } from './calculations';
 import { WHOOP_SCALES, buildTimeGreeting, weeklyCardioGoalMinutes } from './ui-context';
 import { toIsoDateString } from '../utils/dates';
+import { getWhoopDayDetail } from './whoop-detail';
+import { generateTodayCoachBrief } from './today-insights-llm';
+import { buildTodayActivities } from './today-activities';
 
 function numOrNull(value: unknown): number | null {
   if (value == null || value === '') return null;
@@ -112,8 +115,11 @@ export async function buildTodayDashboard(userId: string, date: string) {
       muscle_groups_json: Record<string, number>;
       tags: string[];
       raw_input_text: string | null;
+      duration_min: number | null;
+      started_at: string;
     }>(
-      `SELECT w.workout_type, w.total_volume_kg, w.fatigue_score, w.muscle_groups_json, w.tags, w.raw_input_text
+      `SELECT w.workout_type, w.total_volume_kg, w.fatigue_score, w.muscle_groups_json, w.tags, w.raw_input_text,
+              w.duration_min, w.started_at
        FROM workouts w JOIN daily_logs dl ON dl.id = w.daily_log_id
        WHERE dl.user_id = $1 AND dl.log_date = $2 ORDER BY w.started_at ASC`,
       [userId, date]
@@ -147,8 +153,16 @@ export async function buildTodayDashboard(userId: string, date: string) {
   const activeInjuries = state.injuries.filter((i) => i.status === 'active' || i.status === 'monitor');
   const sports = profile.sports ?? [];
   const cardioGoalMinutes = weeklyCardioGoalMinutes(sports);
+  const whoopDetail = await getWhoopDayDetail(userId, date);
 
-  return {
+  const todayActivities = buildTodayActivities({
+    loggedWorkouts: workoutRows,
+    stravaSessions: wearableSnapshot.cardioRaw.todaySessions,
+    whoopWorkouts: whoopDetail?.workouts ?? [],
+    date,
+  });
+
+  const partial = {
     date,
     greeting: buildTimeGreeting(user?.name ?? null, new Date(date + 'T12:00:00')),
     onboardingComplete: Boolean(user?.onboarding_completed_at),
@@ -212,6 +226,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
           .slice(0, 3)
           .map(([k]) => k.replace(/_/g, ' ')),
       })),
+      todayActivities,
       yesterdayType: state.yesterdayWorkout?.workout_type ?? null,
     },
     weight: {
@@ -266,5 +281,15 @@ export async function buildTodayDashboard(userId: string, date: string) {
         }
       : { connected: false },
     whoopScales: WHOOP_SCALES,
+    whoopDetail: whoopDetail
+      ? {
+          sleepStages: whoopDetail.sleepStages,
+          workouts: whoopDetail.workouts,
+          activeCalories: whoopDetail.activeCalories,
+        }
+      : null,
   };
+
+  const coachBrief = await generateTodayCoachBrief(userId, partial, whoopDetail);
+  return { ...partial, coachBrief };
 }

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, TodayResponse } from '../lib/api';
-import { DashCard } from '../components/DashCard';
 import { MacroBar } from '../components/MacroBar';
-import { ProgressRing } from '../components/ProgressRing';
 import { StatTile } from '../components/StatTile';
 import { TodaySkeleton } from '../components/TodaySkeleton';
-
+import { TodayCard } from '../components/today/TodayCard';
+import { TodayHero } from '../components/today/TodayHero';
+import { TodayBrief } from '../components/today/TodayBrief';
+import { HeaderLink, MetaChip, PageHeader } from '../components/training/PageHeader';
 const LIVE_REFRESH_MS = 45_000;
 const WHOOP_MIN_AGE_SEC = 40;
 const STRAVA_MIN_AGE_SEC = 280;
@@ -55,98 +56,62 @@ export default function TodayPage() {
     : null;
 
   return (
-    <div className="today-dashboard">
-      <header className="today-topbar">
-        <div className="today-topbar-main">
-          <p className="today-greeting">{data.greeting}</p>
-          <h1 className="today-date">{formatDate(data.date)}</h1>
-          <div className="today-meta">
+    <div className="trn-page tod-page">
+      <PageHeader
+        eyebrow={data.greeting}
+        title={formatDate(data.date)}
+        chips={
+          <>
             {data.user.phase && (
-              <span className="today-meta-chip">{data.user.phase.replace(/_/g, ' ')}</span>
+              <MetaChip>{data.user.phase.replace(/_/g, ' ')}</MetaChip>
             )}
-            <span className={`today-meta-chip today-meta-${data.dayType}`}>
+            <MetaChip tone={data.dayType === 'leg' ? 'leg' : 'neutral'}>
               {data.dayType.replace(/_/g, ' ')}
-            </span>
-            <span className={`today-meta-chip today-meta-${data.recoveryBand}`}>
+            </MetaChip>
+            <MetaChip tone={recoveryChipTone(data.recoveryBand)}>
               {data.recoveryBand} recovery
-            </span>
-            {syncLabel && <span className="today-meta-chip today-meta-sync">{syncLabel}</span>}
-          </div>
-        </div>
-        <div className="today-quick-actions">
-          <Link to="/food" className="today-qa-btn">Log food</Link>
-          <Link to="/workout" className="today-qa-btn">Log workout</Link>
-          <Link to="/chat" className="today-qa-btn today-qa-primary">Coach</Link>
-        </div>
-      </header>
-
-      <section className={`today-hero today-hero-${data.verdict}`}>
-        <div className="today-hero-inner">
-          <div className="today-hero-text">
-            <VerdictBadge verdict={data.verdict} />
-            <p className="today-headline">{data.headline}</p>
-            {data.calorieAdjustmentReason && (
-              <p className="today-subline">{data.calorieAdjustmentReason}</p>
+            </MetaChip>
+            {data.load.strainToday != null && (
+              <MetaChip tone={strainChipTone(data.load.strainToday, strainMax)}>
+                {formatStrain(data.load.strainToday)} strain
+              </MetaChip>
             )}
-            {data.insights.length > 0 && (
-              <div className="today-insights">
-                {data.insights.map((ins, i) => (
-                  <span key={`${ins.type}-${i}`} className={`insight-chip insight-${ins.type}`}>
-                    {ins.text}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="today-hero-rings">
-            <ProgressRing
-              label="Calories"
-              current={data.nutrition.caloriesEaten}
-              target={data.nutrition.caloriesTarget}
-              unit="kcal"
-              color="var(--metric-calories)"
-              size="lg"
-              centerMode="remaining"
-              detail={`${data.nutrition.caloriesRemaining} left`}
-            />
-            <ProgressRing
-              label="Protein"
-              current={data.nutrition.proteinEaten}
-              target={data.nutrition.proteinTarget}
-              unit="g"
-              color="var(--metric-protein)"
-              size="lg"
-              centerMode="remaining"
-              detail={`${data.nutrition.proteinRemaining}g left`}
-            />
-            {data.readiness.whoopRecoveryPct != null ? (
-              <ProgressRing
-                label="Recovery"
-                current={data.readiness.whoopRecoveryPct}
-                target={100}
-                unit="%"
-                color="var(--metric-recovery)"
-                size="lg"
-                centerMode="current"
-              />
-            ) : data.load.strainToday != null ? (
-              <ProgressRing
-                label="Strain"
-                current={data.load.strainToday}
-                target={strainMax}
-                unit=""
-                color="var(--metric-strain)"
-                size="lg"
-                centerMode="current"
-                detail={`of ${strainMax}`}
-              />
-            ) : null}
-          </div>
-        </div>
-      </section>
+            {syncLabel && <MetaChip tone="sync">{syncLabel}</MetaChip>}
+          </>
+        }
+        actions={
+          <>
+            <HeaderLink to="/food">Log food</HeaderLink>
+            <HeaderLink to="/workout">Log workout</HeaderLink>
+            <HeaderLink to="/chat" primary>Coach</HeaderLink>
+          </>
+        }
+      />
 
-      <div className="today-bento">
-        <DashCard title="Nutrition" action="/food" actionLabel="Add meal" accent="calories" className="bento-nutrition">
+      <div className="tod-bleed">
+        <TodayHero
+          verdict={data.verdict}
+          headline={data.coachBrief?.headline ?? data.headline}
+          priorityAction={data.coachBrief?.priorityAction}
+          subline={data.calorieAdjustmentReason}
+          insights={data.insights}
+          nutrition={data.nutrition}
+          readiness={data.readiness}
+          recoveryScore={data.wearable.recoveryScore}
+          strainToday={data.load.strainToday}
+          strainScore={data.wearable.strainScore}
+          strainMax={strainMax}
+          whoopConnected={data.wearable.whoopConnected}
+        />
+      </div>
+
+      <div className="tod-bleed">
+        <TodayBrief data={data} strainMax={strainMax} />
+      </div>
+
+      <div className="tod-bleed">
+        <div className="tod-tri-grid">
+          <TodayCard title="Nutrition" action="/food" actionLabel="View all" accent="calories" className="tod-tri-nutrition">
           <MacroBar
             label="Calories"
             current={data.nutrition.caloriesEaten}
@@ -169,27 +134,30 @@ export default function TodayPage() {
             <span>Target <strong>{data.targets.caloriesKcal}</strong> kcal</span>
           </div>
           {data.nutrition.meals.length > 0 ? (
-            <ul className="meal-timeline">
-              {data.nutrition.meals.map((m, i) => (
-                <li key={i} className="meal-item">
-                  <div className="meal-item-time">{formatMealTime(m.loggedAt)}</div>
-                  <div className="meal-item-body">
-                    <span className="meal-item-type">{m.mealType}</span>
-                    <p className="meal-item-text">{m.summary ?? 'Logged meal'}</p>
-                    <span className="meal-item-macros">{m.calories} kcal · {m.protein}g protein</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="meal-timeline">
+                {data.nutrition.meals.map((m, i) => (
+                  <li key={i} className="meal-item">
+                    <div className="meal-item-time">{formatMealTime(m.loggedAt)}</div>
+                    <div className="meal-item-body">
+                      <span className="meal-item-type">{m.mealType}</span>
+                      <p className="meal-item-text">{m.summary ?? 'Logged meal'}</p>
+                      <span className="meal-item-macros">{m.calories} kcal · {m.protein}g protein</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <Link to="/food/history" className="dash-card-footlink">Nutrition history →</Link>
+            </>
           ) : (
             <div className="dash-empty">
               <p>No meals logged yet today.</p>
               <Link to="/food" className="dash-empty-link">Log your first meal →</Link>
             </div>
           )}
-        </DashCard>
+        </TodayCard>
 
-        <DashCard title="Readiness" action="/recovery" actionLabel="Check-in" accent="recovery" className="bento-readiness">
+        <TodayCard title="Readiness" accent="recovery" className="tod-tri-readiness">
           {!data.wearable.whoopConnected ? (
             <div className="dash-empty dash-empty-compact">
               <p>Connect WHOOP for recovery, sleep, HRV, and strain.</p>
@@ -197,13 +165,22 @@ export default function TodayPage() {
             </div>
           ) : (
             <>
-              <div className="stat-grid">
+              <div className="readiness-activity-pair">
                 <StatTile
                   label="Recovery"
-                  value={fmt(data.wearable.recoveryScore)}
+                  value={fmt(data.wearable.recoveryScore ?? data.readiness.whoopRecoveryPct)}
                   unit="%"
-                  tone={recoveryTone(data.wearable.recoveryScore)}
+                  tone={recoveryTone(data.wearable.recoveryScore ?? data.readiness.whoopRecoveryPct)}
                 />
+                <StatTile
+                  label="Strain"
+                  value={data.load.strainToday != null ? formatStrain(data.load.strainToday) : 'n/a'}
+                  unit={data.load.strainToday != null ? `/ ${strainMax}` : undefined}
+                  tone={strainTone(data.load.strainToday, strainMax)}
+                  hint={strainHint(data)}
+                />
+              </div>
+              <div className="stat-grid">
                 <StatTile
                   label="Sleep"
                   value={fmt(data.wearable.sleepScore)}
@@ -221,9 +198,39 @@ export default function TodayPage() {
                   value={fmt(data.wearable.restingHr)}
                   unit="bpm"
                 />
+                {data.load.activeCalories != null && (
+                  <StatTile
+                    label="Active burn"
+                    value={String(Math.round(data.load.activeCalories))}
+                    unit="kcal"
+                    hint="WHOOP activity"
+                  />
+                )}
               </div>
               {data.wearable.trend && data.wearable.trend.length > 1 && (
                 <WhoopTrendChart trend={data.wearable.trend} maxRecovery={data.whoopScales.recoveryMax} />
+              )}
+              {data.whoopDetail?.sleepStages && (
+                <p className="whoop-stages">
+                  Sleep stages:{' '}
+                  {[
+                    data.whoopDetail.sleepStages.deepMin != null && `deep ${data.whoopDetail.sleepStages.deepMin}m`,
+                    data.whoopDetail.sleepStages.remMin != null && `REM ${data.whoopDetail.sleepStages.remMin}m`,
+                    data.whoopDetail.sleepStages.lightMin != null && `light ${data.whoopDetail.sleepStages.lightMin}m`,
+                    data.whoopDetail.sleepStages.awakeMin != null && `awake ${data.whoopDetail.sleepStages.awakeMin}m`,
+                  ].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              {data.whoopDetail?.workouts && data.whoopDetail.workouts.length > 0 && (
+                <ul className="session-list session-list-compact">
+                  {data.whoopDetail.workouts.map((w, i) => (
+                    <li key={i} className="session-item session-item-compact">
+                      {w.type.replace(/_/g, ' ')} · {w.durationMin} min
+                      {w.strain != null ? ` · strain ${w.strain.toFixed(1)}` : ''}
+                      {w.avgHr != null ? ` · ${Math.round(w.avgHr)} bpm` : ''}
+                    </li>
+                  ))}
+                </ul>
               )}
               <div className="readiness-footer">
                 {data.readiness.sleepHours != null && <span>Sleep {data.readiness.sleepHours}h</span>}
@@ -242,9 +249,9 @@ export default function TodayPage() {
               </div>
             </>
           )}
-        </DashCard>
+        </TodayCard>
 
-        <DashCard title="Training" action="/workout" actionLabel="Log session" accent="strain" className="bento-training">
+        <TodayCard title="Training" action="/workout" actionLabel="Log session" accent="strain" className="tod-tri-training">
           <div className="stat-grid stat-grid-4">
             <StatTile
               label="Strain"
@@ -255,7 +262,7 @@ export default function TodayPage() {
             <StatTile
               label="Hard days"
               value={String(data.load.weeklyHardDays)}
-              hint={`of 7 · deduped load`}
+              hint={`of 7, deduped load`}
             />
             <StatTile
               label="Cardio"
@@ -275,16 +282,23 @@ export default function TodayPage() {
             />
           </div>
 
-          {data.training.todayWorkouts.length > 0 ? (
+          {data.training.todayActivities.length > 0 ? (
             <ul className="session-list">
-              {data.training.todayWorkouts.map((w, i) => (
-                <li key={i} className="session-item">
+              {data.training.todayActivities.map((a) => (
+                <li key={a.id} className="session-item">
                   <div className="session-item-head">
-                    <strong>{w.type}</strong>
-                    <span>{w.volumeKg} kg · fatigue {w.fatigue}/10</span>
+                    <strong>{a.title}</strong>
+                    {a.meta && <span>{a.meta}</span>}
                   </div>
-                  {w.topMuscles.length > 0 && (
-                    <p className="session-item-sub">{w.topMuscles.join(' · ')}</p>
+                  <p className="session-item-sub">{a.detail}</p>
+                  {a.sources.length > 0 && (
+                    <div className="activity-sources">
+                      {a.sources.map((s) => (
+                        <span key={s} className={`activity-source activity-source-${s}`}>
+                          {s === 'logged' ? 'Logged' : s === 'whoop' ? 'WHOOP' : 'Strava'}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </li>
               ))}
@@ -292,47 +306,32 @@ export default function TodayPage() {
           ) : (
             <div className="dash-empty dash-empty-compact">
               <p>
-                No lifts logged today.
-                {data.training.yesterdayType ? ` Yesterday was ${data.training.yesterdayType}.` : ''}
+                No activities today.
+                {data.wearable.whoopConnected || data.cardio?.connected
+                  ? ' Wearables are connected. Sync if you trained recently.'
+                  : ' Log a session or connect WHOOP / Strava in Settings.'}                {data.training.yesterdayType ? ` Yesterday was ${data.training.yesterdayType}.` : ''}
               </p>
             </div>
           )}
 
           <CoachBlock label="Training plan" text={data.recommendations.workout} />
-        </DashCard>
+        </TodayCard>
+        </div>
+      </div>
 
-        <DashCard title="Recovery plan" accent="recovery" className="bento-coach">
+      <div className="tod-secondary-grid">
+        <TodayCard title="Recovery plan" accent="coach" className="tod-secondary-coach">
           <CoachBlock label="Cardio" text={data.recommendations.cardio} />
           <CoachBlock label="Recovery" text={data.recommendations.recovery} />
-
-          {data.cardio?.connected && (
-            <div className="strava-block">
-              <div className="strava-block-head">
-                <span className="strava-label">Strava</span>
-                {data.cardio.lastSyncAt && (
-                  <span className="strava-sync">{formatSyncTime(data.cardio.lastSyncAt)}</span>
-                )}
-              </div>
-              {data.cardio.todaySessions && data.cardio.todaySessions.length > 0 ? (
-                <ul className="session-list session-list-compact">
-                  {data.cardio.todaySessions.map((s, i) => (
-                    <li key={i} className="session-item session-item-compact">{s.summary}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="strava-empty">No Strava sessions today.</p>
-              )}
-              {(data.cardio.overlapMinutesWithWhoop ?? 0) > 0 && (
-                <p className="wearable-footnote">
-                  {data.cardio.overlapMinutesWithWhoop} min overlaps WHOOP and is not double-counted.
-                </p>
-              )}
-            </div>
-          )}
-        </DashCard>
+        </TodayCard>
 
         {(data.activeInjuries.length > 0 || data.topSoreness.length > 0) && (
-          <DashCard title="Constraints" action="/recovery" actionLabel="Update" className="bento-constraints">
+          <TodayCard
+            title="Constraints"
+            action="/chat"
+            actionLabel="Tell coach"
+            actionState={{ prefill: 'Quads are pretty sore today, about 6/10' }}
+            className="tod-secondary-constraints"
             {data.activeInjuries.length > 0 && (
               <ul className="constraint-tags">
                 {data.activeInjuries.map((i) => (
@@ -352,11 +351,11 @@ export default function TodayPage() {
                 ))}
               </div>
             )}
-          </DashCard>
+          </TodayCard>
         )}
 
         {data.chatSuggestions.length > 0 && (
-          <DashCard title="Ask your coach" action="/chat" actionLabel="Open chat" className="bento-chat">
+          <TodayCard title="Ask your coach" action="/chat" actionLabel="Open chat" accent="coach" className="tod-secondary-chat">
             <div className="coach-prompts">
               {data.chatSuggestions.map((q) => (
                 <Link key={q} to="/chat" state={{ prefill: q }} className="coach-prompt">
@@ -364,23 +363,11 @@ export default function TodayPage() {
                 </Link>
               ))}
             </div>
-          </DashCard>
+          </TodayCard>
         )}
       </div>
     </div>
   );
-}
-
-const VERDICT_LABELS: Record<string, string> = {
-  allowed: 'Clear to train',
-  allowed_with_limits: 'Train with limits',
-  blocked: 'Activity blocked',
-  rest_only: 'Rest only',
-};
-
-function VerdictBadge({ verdict }: { verdict: string }) {
-  const label = VERDICT_LABELS[verdict] ?? verdict.replace(/_/g, ' ');
-  return <span className={`verdict-badge verdict-${verdict}`}>{label}</span>;
 }
 
 function CoachBlock({ label, text }: { label: string; text: string }) {
@@ -403,16 +390,29 @@ function WhoopTrendChart({
   return (
     <div className="whoop-trend">
       <div className="whoop-trend-head">
-        <span className="trend-label">7-day recovery</span>
-        {trend[latestIdx]?.recovery != null && (
-          <span className="trend-latest">{Math.round(trend[latestIdx].recovery!)}% today</span>
-        )}
+        <span className="trend-label">7-day recovery & strain</span>
+        <div className="trend-latest-group">
+          {trend[latestIdx]?.recovery != null && (
+            <span className="trend-latest trend-latest-recovery">
+              {Math.round(trend[latestIdx].recovery!)}% recovery
+            </span>
+          )}
+          {trend[latestIdx]?.strain != null && (
+            <span className="trend-latest trend-latest-strain">
+              {formatStrain(trend[latestIdx].strain!)} strain
+            </span>
+          )}
+        </div>
       </div>
       <div className="trend-bars">
         {trend.map((d, i) => {
           const h = d.recovery != null ? Math.round((d.recovery / maxRecovery) * 100) : 4;
           return (
-            <div key={String(d.date)} className="trend-bar-wrap" title={`${String(d.date)}: ${d.recovery ?? 'n/a'}%`}>
+            <div
+              key={String(d.date)}
+              className="trend-bar-wrap"
+              title={`${String(d.date)}: recovery ${d.recovery ?? 'n/a'}% · strain ${d.strain ?? 'n/a'}`}
+            >
               <div
                 className={`trend-bar${i === latestIdx ? ' trend-bar-latest' : ''}`}
                 style={{ height: `${Math.max(4, h)}%` }}
@@ -426,6 +426,20 @@ function WhoopTrendChart({
   );
 }
 
+function recoveryChipTone(band: string): 'good' | 'moderate' | 'poor' | 'neutral' {
+  if (band === 'good') return 'good';
+  if (band === 'moderate') return 'moderate';
+  if (band === 'poor') return 'poor';
+  return 'neutral';
+}
+
+function strainChipTone(strain: number, max: number): 'good' | 'moderate' | 'poor' | 'neutral' {
+  const key = strainToneKey(strain, max);
+  if (key === 'high') return 'poor';
+  if (key === 'moderate') return 'moderate';
+  return 'good';
+}
+
 function fmt(value: number | null): string {
   if (value == null) return 'n/a';
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
@@ -436,6 +450,33 @@ function recoveryTone(score: number | null): 'neutral' | 'good' | 'warn' | 'dang
   if (score >= 67) return 'good';
   if (score < 34) return 'danger';
   return 'warn';
+}
+
+function formatStrain(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function strainTone(strain: number | null, max: number): 'neutral' | 'good' | 'warn' | 'danger' {
+  if (strain == null) return 'neutral';
+  const ratio = strain / max;
+  if (ratio >= 0.85) return 'warn';
+  if (ratio >= 0.55) return 'neutral';
+  return 'good';
+}
+
+function strainToneKey(strain: number | null, max: number): string {
+  if (strain == null) return 'low';
+  const ratio = strain / max;
+  if (ratio >= 0.85) return 'high';
+  if (ratio >= 0.55) return 'moderate';
+  return 'low';
+}
+
+function strainHint(data: TodayResponse): string | undefined {
+  const parts: string[] = [];
+  if (data.load.strain7dAvg != null) parts.push(`7d avg ${formatStrain(data.load.strain7dAvg)}`);
+  if (data.load.activeCalories != null) parts.push(`${Math.round(data.load.activeCalories)} active kcal`);
+  return parts.length ? parts.join(' · ') : undefined;
 }
 
 function formatDate(iso: string) {

@@ -1,181 +1,225 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { api, ProfileResponse, resetSession, type WhoopConnectionStatus, type StravaConnectionStatus } from '../lib/api';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  api,
+  resetSession,
+  type IntegrationCard,
+  type WearableProviderId,
+} from '../lib/api';
 import { getStoredTheme, setTheme, type Theme } from '../lib/theme';
+
+function formatWhen(iso: string | null) {
+  if (!iso) return null;
+  return new Date(iso).toLocaleString();
+}
+
+function categoryLabel(c: IntegrationCard['category']) {
+  if (c === 'recovery') return 'Recovery';
+  if (c === 'activity') return 'Activity';
+  return 'Health';
+}
 
 export default function SettingsPage() {
   const navigate = useNavigate();
-  const [profile, setProfile] = useState<ProfileResponse | null>(null);
-  const [whoop, setWhoop] = useState<WhoopConnectionStatus | null>(null);
-  const [strava, setStrava] = useState<StravaConnectionStatus | null>(null);
-  const [baseCalories, setBaseCalories] = useState('');
-  const [legBump, setLegBump] = useState('');
-  const [protein, setProtein] = useState('');
-  const [profileLoading, setProfileLoading] = useState(true);
+  const [integrations, setIntegrations] = useState<IntegrationCard[]>([]);
+  const [loading, setLoading] = useState(true);
   const [theme, setThemeState] = useState<Theme>(getStoredTheme);
   const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    const { integrations: list } = await api.getIntegrations();
+    setIntegrations(list);
+  }, []);
 
   useEffect(() => {
-    api.getProfile().then((p) => {
-      setProfile(p);
-      if (p.profile?.base_calories_kcal != null) setBaseCalories(String(p.profile.base_calories_kcal));
-      if (p.profile?.leg_day_calorie_bump != null) setLegBump(String(p.profile.leg_day_calorie_bump));
-      if (p.profile?.base_protein_g != null) setProtein(String(p.profile.base_protein_g));
-    }).finally(() => setProfileLoading(false));
-    api.getWhoopStatus().then(setWhoop).catch(() => setWhoop(null));
-    api.getStravaStatus().then(setStrava).catch(() => setStrava(null));
+    refresh()
+      .catch((e) => setMsg(String(e)))
+      .finally(() => setLoading(false));
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('whoop') === 'connected') {
-      api.syncWhoop().then(() => api.getWhoopStatus().then(setWhoop));
+      api.syncWhoop().then(refresh);
       setMsg('WHOOP connected successfully.');
       window.history.replaceState({}, '', '/settings');
     } else if (params.get('whoop') === 'error') {
       setMsg(decodeURIComponent(params.get('message') ?? 'WHOOP connection failed'));
       window.history.replaceState({}, '', '/settings');
     } else if (params.get('strava') === 'connected') {
-      api.syncStrava().then(() => api.getStravaStatus().then(setStrava));
+      api.syncStrava().then(refresh);
       setMsg('Strava connected successfully.');
       window.history.replaceState({}, '', '/settings');
     } else if (params.get('strava') === 'error') {
       setMsg(decodeURIComponent(params.get('message') ?? 'Strava connection failed'));
       window.history.replaceState({}, '', '/settings');
     }
-  }, []);
+  }, [refresh]);
 
-  const save = async () => {
-    await api.updateTargets({
-      baseCalories: parseInt(baseCalories, 10),
-      legDayBump: parseInt(legBump, 10),
-      baseProtein: parseInt(protein, 10),
-    });
-    setMsg('Targets saved.');
-  };
+  const connected = integrations.filter((i) => i.connected);
+  const available = integrations.filter((i) => !i.connected);
 
   const pickTheme = (t: Theme) => {
     setTheme(t);
     setThemeState(t);
   };
 
-  const runSetup = () => navigate('/onboarding');
-
-  const startFresh = async () => {
-    await resetSession();
-    navigate('/onboarding');
-  };
-
-  const connectWhoop = async () => {
-    const { url } = await api.getWhoopConnectUrl('/settings');
+  const connectOAuth = async (id: 'whoop' | 'strava') => {
+    const { url } =
+      id === 'whoop'
+        ? await api.getWhoopConnectUrl('/settings')
+        : await api.getStravaConnectUrl('/settings');
     window.location.href = url;
   };
 
-  const disconnectWhoop = async () => {
-    await api.disconnectWhoop();
-    setWhoop(await api.getWhoopStatus());
-    setMsg('WHOOP disconnected.');
+  const disconnect = async (id: 'whoop' | 'strava') => {
+    setBusy(id);
+    try {
+      if (id === 'whoop') await api.disconnectWhoop();
+      else await api.disconnectStrava();
+      await refresh();
+      setMsg(`${id === 'whoop' ? 'WHOOP' : 'Strava'} disconnected.`);
+    } finally {
+      setBusy(null);
+    }
   };
 
-  const syncWhoop = async () => {
-    await api.syncWhoop();
-    setWhoop(await api.getWhoopStatus());
-    setMsg('WHOOP data synced.');
+  const sync = async (id: 'whoop' | 'strava') => {
+    setBusy(id);
+    try {
+      if (id === 'whoop') await api.syncWhoop();
+      else await api.syncStrava();
+      await refresh();
+      setMsg(`${id === 'whoop' ? 'WHOOP' : 'Strava'} synced.`);
+    } finally {
+      setBusy(null);
+    }
   };
 
-  const connectStrava = async () => {
-    const { url } = await api.getStravaConnectUrl('/settings');
-    window.location.href = url;
+  const demoImport = async (id: WearableProviderId) => {
+    setBusy(id);
+    try {
+      await api.importWearable(id);
+      await refresh();
+      setMsg(`${id} demo data imported.`);
+    } catch (e) {
+      setMsg(String(e));
+    } finally {
+      setBusy(null);
+    }
   };
 
-  const disconnectStrava = async () => {
-    await api.disconnectStrava();
-    setStrava(await api.getStravaStatus());
-    setMsg('Strava disconnected.');
-  };
+  const renderActions = (item: IntegrationCard) => {
+    if (!item.configured && item.connectType === 'oauth') {
+      return <span className="integration-status integration-unavailable">Not configured on server</span>;
+    }
 
-  const syncStrava = async () => {
-    await api.syncStrava();
-    setStrava(await api.getStravaStatus());
-    setMsg('Strava data synced.');
+    if (item.connected) {
+      return (
+        <div className="integration-actions">
+          {(item.id === 'whoop' || item.id === 'strava') && (
+            <>
+              <button type="button" className="btn btn-outline btn-sm" disabled={busy === item.id} onClick={() => sync(item.id as 'whoop' | 'strava')}>
+                Sync now
+              </button>
+              <button type="button" className="btn btn-outline btn-sm" disabled={busy === item.id} onClick={() => disconnect(item.id as 'whoop' | 'strava')}>
+                Disconnect
+              </button>
+            </>
+          )}
+        </div>
+      );
+    }
+
+    if (item.connectType === 'oauth' && item.configured) {
+      return (
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => connectOAuth(item.id as 'whoop' | 'strava')}>
+          Connect
+        </button>
+      );
+    }
+
+    if (item.connectType === 'mobile') {
+      return <span className="integration-status">Connect via iOS app</span>;
+    }
+
+    if (item.available) {
+      return (
+        <button type="button" className="btn btn-outline btn-sm" disabled={busy === item.id} onClick={() => demoImport(item.id)}>
+          Import demo data
+        </button>
+      );
+    }
+
+    return <span className="integration-status integration-unavailable">Coming soon</span>;
   };
 
   return (
-    <>
+    <div className="settings-page">
       <header className="page-header">
         <div>
           <p className="eyebrow">Settings</p>
-          <h1 className="page-title">Profile & targets</h1>
+          <h1 className="page-title">Integrations & app</h1>
+          <p className="page-subtitle">
+            Connect wearables and apps.{' '}
+            <Link to="/profile">Edit profile & goals →</Link>
+          </p>
         </div>
       </header>
 
-      <div className="card">
-        <div className="card-title">WHOOP</div>
-        {!whoop?.configured ? (
-          <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-            WHOOP OAuth is not configured on the server. Add WHOOP_CLIENT_ID and WHOOP_CLIENT_SECRET to backend/.env.
-          </p>
-        ) : whoop.connected ? (
-          <>
-            <p style={{ margin: '0 0 1rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-              Connected{whoop.lastSyncAt ? ` · last sync ${new Date(whoop.lastSyncAt).toLocaleString()}` : ''}.
-              Live refresh on Today (~45s). Server polls every few minutes while API runs.
-            </p>
-            <button type="button" className="btn btn-primary btn-block" onClick={syncWhoop}>Sync now</button>
-            <button type="button" className="btn btn-outline btn-block" style={{ marginTop: '0.5rem' }} onClick={disconnectWhoop}>
-              Disconnect WHOOP
-            </button>
-          </>
-        ) : (
-          <>
-            <p style={{ margin: '0 0 1rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-              Sign in with WHOOP to import recovery, sleep, strain, and body metrics. OAuth only; we never see your password.
-            </p>
-            <button type="button" className="btn btn-primary btn-block" onClick={connectWhoop}>
-              Connect WHOOP
-            </button>
-          </>
-        )}
-      </div>
+      {msg && (
+        <div className={`alert ${msg.includes('failed') || msg.startsWith('Error') ? 'alert-error' : 'alert-success'}`}>
+          {msg}
+        </div>
+      )}
 
-      <div className="card">
-        <div className="card-title">Strava</div>
-        {!strava?.configured ? (
-          <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-            Strava OAuth is not configured on the server. Add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET to backend/.env.
-          </p>
-        ) : strava.connected ? (
-          <>
-            <p style={{ margin: '0 0 1rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-              Connected{strava.lastSyncAt ? ` · last sync ${new Date(strava.lastSyncAt).toLocaleString()}` : ''}.
-              Activities sync in the background while the API runs.
-            </p>
-            <button type="button" className="btn btn-primary btn-block" onClick={syncStrava}>Sync now</button>
-            <button type="button" className="btn btn-outline btn-block" style={{ marginTop: '0.5rem' }} onClick={disconnectStrava}>
-              Disconnect Strava
-            </button>
-          </>
-        ) : (
-          <>
-            <p style={{ margin: '0 0 1rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-              Sign in with Strava to import runs, rides, swims, and strength sessions for training load and calorie context.
-            </p>
-            <button type="button" className="btn btn-primary btn-block" onClick={connectStrava}>
-              Connect Strava
-            </button>
-          </>
-        )}
-      </div>
+      {loading ? (
+        <div className="card"><p style={{ margin: 0 }}>Loading integrations…</p></div>
+      ) : (
+        <>
+          <section className="integrations-section">
+            <h2 className="integrations-section-title">Connected</h2>
+            {connected.length === 0 ? (
+              <div className="card integration-empty">
+                <p>No integrations connected yet. Link WHOOP or Strava below, or import demo data for other providers.</p>
+              </div>
+            ) : (
+              <div className="integration-grid">
+                {connected.map((item) => (
+                  <IntegrationCardView key={item.id} item={item} actions={renderActions(item)} />
+                ))}
+              </div>
+            )}
+          </section>
 
+          <section className="integrations-section">
+            <h2 className="integrations-section-title">Available to connect</h2>
+            <div className="integration-grid">
+              {available.map((item) => (
+                <IntegrationCardView key={item.id} item={item} actions={renderActions(item)} />
+              ))}
+            </div>
+          </section>
+        </>
+      )}
+
+      <div className="settings-footer-grid">
       <div className="card">
-        <div className="card-title">Profile setup</div>
-        <p style={{ margin: '0 0 1rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-          {profile?.user?.onboarding_completed_at
-            ? 'Re-run the setup wizard to connect a wearable or update baseline stats.'
-            : 'Finish setup to unlock personalized targets and recovery.'}
+        <div className="card-title">Account</div>
+        <p className="settings-card-desc">
+          Re-run onboarding to connect a wearable during setup or reset baseline stats.
         </p>
-        <button type="button" className="btn btn-primary btn-block" onClick={runSetup}>
-          {profile?.user?.onboarding_completed_at ? 'Run setup wizard' : 'Complete setup'}
+        <button type="button" className="btn btn-outline btn-block" onClick={() => navigate('/onboarding')}>
+          Run setup wizard
         </button>
-        <button type="button" className="btn btn-outline btn-block" style={{ marginTop: '0.5rem' }} onClick={startFresh}>
+        <button
+          type="button"
+          className="btn btn-outline btn-block"
+          style={{ marginTop: '0.5rem' }}
+          onClick={async () => {
+            await resetSession();
+            navigate('/onboarding');
+          }}
+        >
           Start fresh account
         </button>
       </div>
@@ -197,42 +241,34 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
-        <div className="card-title">Calorie & protein targets</div>
-        {profileLoading ? (
-          <p style={{ margin: 0, color: 'var(--text-secondary)' }}>Loading targets…</p>
-        ) : (
-          <>
-            <label className="field-label">Base calories</label>
-            <input className="input" type="number" value={baseCalories} onChange={(e) => setBaseCalories(e.target.value)} />
-            <label className="field-label">Leg day bump (kcal)</label>
-            <input className="input" type="number" value={legBump} onChange={(e) => setLegBump(e.target.value)} />
-            <label className="field-label">Daily protein (g)</label>
-            <input className="input" type="number" value={protein} onChange={(e) => setProtein(e.target.value)} />
-            <button type="button" className="btn btn-primary" onClick={save}>Save</button>
-          </>
-        )}
-        {msg && <div className="alert alert-success" style={{ marginTop: '1rem', marginBottom: 0 }}>{msg}</div>}
+        <div className="card-title">Privacy</div>
+        <Link to="/privacy" className="dash-empty-link">Privacy policy →</Link>
       </div>
+      </div>
+    </div>
+  );
+}
 
-      <div className="card">
-        <div className="card-title">Injuries & constraints</div>
-        {profile?.injuries?.length ? (
-          profile.injuries.map((i) => (
-            <div key={i.body_area} className="rec-item" style={{ marginBottom: '0.5rem' }}>
-              <span className="rec-label">{i.body_area}: {i.status}</span>
-              <p>{i.description}</p>
-            </div>
-          ))
-        ) : (
-          <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-            No injuries on file. Tell the coach in chat to add or update constraints.
-          </p>
-        )}
+function IntegrationCardView({ item, actions }: { item: IntegrationCard; actions: ReactNode }) {
+  const initial = item.name.slice(0, 1);
+  return (
+    <article className={`integration-card integration-card-${item.category}${item.connected ? ' integration-card-connected' : ''}`}>
+      <div className="integration-card-top">
+        <div className={`integration-logo integration-logo-${item.id}`}>{initial}</div>
+        <div className="integration-card-meta">
+          <div className="integration-card-head">
+            <span className="integration-category">{categoryLabel(item.category)}</span>
+            {item.connected && <span className="integration-badge">Connected</span>}
+          </div>
+          <h3 className="integration-name">{item.name}</h3>
+        </div>
       </div>
-
-      <div className="alert alert-warning">
-        Not medical advice. Consult a physician or physical therapist for injury treatment.
-      </div>
-    </>
+      <p className="integration-desc">{item.description}</p>
+      {item.note && <p className="integration-note">{item.note}</p>}
+      {item.connected && item.lastSyncAt && (
+        <p className="integration-sync">Last sync {formatWhen(item.lastSyncAt)}</p>
+      )}
+      <div className="integration-card-foot">{actions}</div>
+    </article>
   );
 }

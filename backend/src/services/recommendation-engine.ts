@@ -44,6 +44,7 @@ export interface RecommendationInput {
   hrvMs?: number | null;
   whoopConnected?: boolean;
   stravaConnected?: boolean;
+  whoopActiveCalories?: number | null;
   cardio?: CardioSnapshot | null;
   whoopWeek?: WearableDailyMetrics[];
 }

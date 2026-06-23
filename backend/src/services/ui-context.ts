@@ -1,7 +1,6 @@
-import { MUSCLE_GROUPS, ACTIVITY_RISK_MAP } from '@ai-fitness-os/shared';
 import { query } from '../db/client';
 import { getTodayState } from './ledger';
-import { buildRecommendationInputFromState, getWearableCoachingSnapshot } from './wearable-coaching';
+import { buildRecommendationInputFromState } from './wearable-coaching';
 import { buildDailyRecommendation } from './recommendation-engine';
 
 export const WHOOP_SCALES = {
@@ -15,11 +14,28 @@ export interface ChatMessageRow {
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
+  intentType?: string;
+  metadata?: unknown;
+}
+
+/** @deprecated Use buildCoachChatContextForLlm for coaching prompts. */
+export function formatRecentChatForLlm(messages: ChatMessageRow[], maxTurns = 8): string {
+  const slice = messages.slice(-maxTurns * 2);
+  if (!slice.length) return 'No prior chat in this session.';
+  return slice
+    .map((m) => `${m.role === 'user' ? 'User' : 'Coach'}: ${m.content.slice(0, 500)}`)
+    .join('\n');
 }
 
 export async function getChatHistory(userId: string, limit = 50): Promise<ChatMessageRow[]> {
-  const rows = await query<{ id: string; role: string; content: string; created_at: string }>(
-    `SELECT id, role, content, created_at FROM chat_messages
+  const rows = await query<{
+    id: string;
+    role: string;
+    content: string;
+    created_at: string;
+    metadata_json: unknown;
+  }>(
+    `SELECT id, role, content, created_at, metadata_json FROM chat_messages
      WHERE user_id = $1 ORDER BY created_at ASC LIMIT $2`,
     [userId, limit]
   );
@@ -28,7 +44,21 @@ export async function getChatHistory(userId: string, limit = 50): Promise<ChatMe
     role: r.role as 'user' | 'assistant',
     content: r.content,
     createdAt: r.created_at,
+    metadata: r.metadata_json ?? undefined,
+    intentType:
+      r.role === 'assistant' ? intentFromMetadata(r.metadata_json) : undefined,
   }));
+}
+
+function intentFromMetadata(meta: unknown): string | undefined {
+  if (!meta || typeof meta !== 'object') return undefined;
+  const m = meta as Record<string, unknown>;
+  const intent = m.intent;
+  if (intent && typeof intent === 'object' && intent !== null && 'type' in intent) {
+    return String((intent as { type: string }).type);
+  }
+  if (typeof intent === 'string') return intent;
+  return undefined;
 }
 
 export async function buildChatSuggestions(userId: string): Promise<string[]> {
@@ -61,6 +91,8 @@ export async function buildChatSuggestions(userId: string): Promise<string[]> {
 
   if (Object.keys(state.soreness).some((k) => (state.soreness[k] ?? 0) >= 6)) {
     suggestions.push('Which activities are blocked by soreness?');
+  } else if (Object.keys(state.soreness).length === 0) {
+    suggestions.push('Quads are pretty sore today, about 6/10');
   }
 
   return suggestions.slice(0, 4);
@@ -85,50 +117,6 @@ export async function buildChatGreeting(userId: string): Promise<string | null> 
     parts.unshift(`WHOOP recovery ${Math.round(recInput.whoopRecoveryPct)}%.`);
   }
   return parts.join(' ');
-}
-
-export function musclesForSports(sports: string[]): string[] {
-  const set = new Set<string>();
-  for (const sport of sports) {
-    const info = ACTIVITY_RISK_MAP[sport.toLowerCase()];
-    if (info) info.muscles.forEach((m) => set.add(m));
-  }
-  if (set.size === 0) return [...MUSCLE_GROUPS];
-  for (const m of ['chest', 'back', 'shoulders', 'core']) set.add(m);
-  return [...set].sort();
-}
-
-export async function getRecoveryCheckin(userId: string) {
-  const date = new Date().toISOString().split('T')[0];
-  const state = await getTodayState(userId, date);
-  const profile = state.profile as { sports?: string[] } | null;
-  const sports = profile?.sports ?? [];
-  const muscles = musclesForSports(sports);
-  const snapshot = await getWearableCoachingSnapshot(userId, date);
-  const wearable = snapshot.today;
-  const recInput = await buildRecommendationInputFromState(
-    userId,
-    date,
-    state,
-    state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] }
-  );
-
-  return {
-    muscles,
-    scores: state.soreness,
-    recoveryBand: recInput.recoveryBand,
-    wearable: snapshot.whoopConnected
-      ? {
-          recoveryScore: wearable?.recoveryScore != null ? Number(wearable.recoveryScore) : null,
-          strainScore: wearable?.strainScore != null ? Number(wearable.strainScore) : null,
-          sleepScore: wearable?.sleepScore != null ? Number(wearable.sleepScore) : null,
-          hrvMs: wearable?.hrvMs != null ? Number(wearable.hrvMs) : null,
-          restingHr: wearable?.restingHr != null ? Number(wearable.restingHr) : null,
-          lastSyncAt: snapshot.lastSyncAt,
-        }
-      : null,
-    whoopScales: WHOOP_SCALES,
-  };
 }
 
 export async function getRecentFoodExamples(userId: string, limit = 5): Promise<string[]> {

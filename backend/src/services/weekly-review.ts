@@ -7,6 +7,7 @@ import {
   recompPhaseSignal,
 } from './calculations';
 import { generateWeeklyReviewNarrative } from './coach';
+import { syncWeeklyThreadFromReview } from './coach-memory';
 import { getWearableWeek, buildWearableTrainingStats } from './wearable-coaching';
 
 export async function aggregateWeeklyMetrics(
@@ -136,6 +137,8 @@ export async function generateWeeklyReview(userId: string, weekStart?: Date) {
     [userId, metrics.weekStartDate]
   );
 
+  let reviewId: string | undefined;
+
   if (existing) {
     await query(
       `UPDATE weekly_reviews SET metrics_json = $1, summary_text = $2, adjustments_json = $3 WHERE id = $4`,
@@ -151,27 +154,30 @@ export async function generateWeeklyReview(userId: string, weekStart?: Date) {
         existing.id,
       ]
     );
-    return { id: existing.id, metrics: metricsJson, narrative };
+    reviewId = existing.id;
+  } else {
+    const inserted = await query<{ id: string }>(
+      `INSERT INTO weekly_reviews (user_id, week_start_date, metrics_json, summary_text, adjustments_json)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [
+        userId,
+        metrics.weekStartDate,
+        JSON.stringify(metricsJson),
+        narrative.summary,
+        JSON.stringify({
+          proposedCalorieChange: narrative.proposedCalorieChange,
+          wins: narrative.wins,
+          leaks: narrative.leaks,
+          adjustment: narrative.adjustment,
+        }),
+      ]
+    );
+    reviewId = inserted[0]?.id;
   }
 
-  const inserted = await query<{ id: string }>(
-    `INSERT INTO weekly_reviews (user_id, week_start_date, metrics_json, summary_text, adjustments_json)
-     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-    [
-      userId,
-      metrics.weekStartDate,
-      JSON.stringify(metricsJson),
-      narrative.summary,
-      JSON.stringify({
-        proposedCalorieChange: narrative.proposedCalorieChange,
-        wins: narrative.wins,
-        leaks: narrative.leaks,
-        adjustment: narrative.adjustment,
-      }),
-    ]
-  );
+  await syncWeeklyThreadFromReview(userId, metrics.weekStartDate, narrative);
 
-  return { id: inserted[0]?.id, metrics: metricsJson, narrative };
+  return { id: reviewId, metrics: metricsJson, narrative };
 }
 
 export async function approveWeeklyAdjustments(

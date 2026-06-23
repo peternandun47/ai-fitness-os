@@ -1,6 +1,8 @@
 import { query, queryOne } from '../db/client';
 import { parseFoodText, resolveFoodItems, aggregateMealTotals } from './food-parser';
 import { parseWorkoutText, enrichWorkoutSession } from './workout-parser';
+import { parseSorenessText } from './soreness-parser';
+import { linkLoggedWorkoutToWearables, parseDurationMinFromText } from './activity-wearable-sync';
 import type { DayType, MealType } from '@ai-fitness-os/shared';
 
 export async function getOrCreateDailyLog(userId: string, date: string) {
@@ -22,7 +24,7 @@ export async function logMealFromText(
   userId: string,
   text: string,
   mealType: MealType = 'lunch',
-  source: 'chat' | 'voice' = 'chat'
+  source: 'chat' | 'voice' | 'manual' = 'chat'
 ) {
   const today = new Date().toISOString().split('T')[0];
   const dailyLog = await getOrCreateDailyLog(userId, today);
@@ -89,17 +91,22 @@ export async function logMealFromText(
   return { mealId: meal[0].id, totals, parsed, resolved };
 }
 
-export async function logWorkoutFromText(userId: string, text: string, source: 'chat' | 'voice' = 'chat') {
+export async function logWorkoutFromText(
+  userId: string,
+  text: string,
+  source: 'chat' | 'voice' | 'manual' = 'chat'
+) {
   const today = new Date().toISOString().split('T')[0];
   const dailyLog = await getOrCreateDailyLog(userId, today);
 
   const parsed = await parseWorkoutText(text);
   const session = enrichWorkoutSession(parsed);
+  const durationMin = parseDurationMinFromText(text);
 
   const workout = await query<{ id: string }>(
     `INSERT INTO workouts
-      (user_id, daily_log_id, raw_input_text, source, workout_type, total_volume_kg, fatigue_score, muscle_groups_json, rpe_session_avg, tags)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      (user_id, daily_log_id, raw_input_text, source, workout_type, duration_min, total_volume_kg, fatigue_score, muscle_groups_json, rpe_session_avg, tags)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING id`,
     [
       userId,
@@ -107,6 +114,7 @@ export async function logWorkoutFromText(userId: string, text: string, source: '
       text,
       source,
       session.workoutType,
+      durationMin,
       session.totalVolumeKg,
       session.fatigueScore,
       JSON.stringify(session.muscleGroups),
@@ -144,10 +152,16 @@ export async function logWorkoutFromText(userId: string, text: string, source: '
   }
 
   const dayType: DayType =
-    (session.muscleGroups.quads ?? 0) + (session.muscleGroups.glutes ?? 0) > 8 ? 'leg' : 'upper';
+    session.workoutType === 'cardio' || session.workoutType === 'walk' || session.workoutType === 'sport'
+      ? 'cardio'
+      : (session.muscleGroups.quads ?? 0) + (session.muscleGroups.glutes ?? 0) > 8
+        ? 'leg'
+        : 'upper';
   await query('UPDATE daily_logs SET day_type = $1 WHERE id = $2', [dayType, dailyLog.id]);
 
-  return { workoutId: workout[0].id, session };
+  const { whoopLink, stravaLink } = await linkLoggedWorkoutToWearables(userId, workout[0].id, today);
+
+  return { workoutId: workout[0].id, session, whoopLink, stravaLink };
 }
 
 export async function logSoreness(
@@ -164,6 +178,14 @@ export async function logSoreness(
       [userId, dailyLog.id, e.muscleGroup, e.score, e.painVsSoreness ?? 'sore']
     );
   }
+}
+
+export async function logSorenessFromText(userId: string, text: string) {
+  const parsed = parseSorenessText(text);
+  if (parsed.entries.length > 0) {
+    await logSoreness(userId, parsed.entries);
+  }
+  return parsed;
 }
 
 export async function logBodyweight(userId: string, weightKg: number, isFasted = false) {

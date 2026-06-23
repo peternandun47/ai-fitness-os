@@ -5,17 +5,27 @@ import { compareIsoDatesDesc, toIsoDateString } from '../utils/dates';
 export interface ImportedWorkoutRow {
   type: string;
   durationMin: number;
+  elapsedMin?: number;
   calories?: number;
+  kilojoules?: number;
   stravaId?: number;
   name?: string;
+  startTimeLocal?: string;
   distanceKm?: number;
   avgHr?: number;
   maxHr?: number;
+  hasHeartrate?: boolean;
   avgPaceMinPerKm?: number;
   avgSpeedKmh?: number;
+  maxSpeedKmh?: number;
+  avgCadence?: number;
   elevationM?: number;
+  elevHighM?: number;
+  elevLowM?: number;
   relativeEffort?: number;
   avgWatts?: number;
+  indoor?: boolean;
+  commute?: boolean;
 }
 
 interface StravaMetricRow {
@@ -74,17 +84,33 @@ export function toCardioSession(row: ImportedWorkoutRow, date: unknown): CardioS
     name: row.name,
     sport: row.type,
     date: isoDate,
+    startTimeLocal: row.startTimeLocal ?? null,
     durationMin: row.durationMin,
+    elapsedMin: row.elapsedMin ?? null,
     distanceKm: row.distanceKm ?? null,
     calories: row.calories ?? null,
+    kilojoules: row.kilojoules ?? null,
     avgHr: row.avgHr ?? null,
     maxHr: row.maxHr ?? null,
+    hasHeartrate: row.hasHeartrate ?? null,
     avgPaceMinPerKm: row.avgPaceMinPerKm ?? null,
     avgSpeedKmh: row.avgSpeedKmh ?? null,
+    maxSpeedKmh: row.maxSpeedKmh ?? null,
+    avgCadence: row.avgCadence ?? null,
     elevationM: row.elevationM ?? null,
+    elevHighM: row.elevHighM ?? null,
+    elevLowM: row.elevLowM ?? null,
     relativeEffort: row.relativeEffort ?? null,
     avgWatts: row.avgWatts ?? null,
+    indoor: row.indoor ?? null,
+    commute: row.commute ?? null,
   };
+}
+
+function formatPace(paceMinPerKm: number): string {
+  const mins = Math.floor(paceMinPerKm);
+  const secs = Math.round((paceMinPerKm - mins) * 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}/km`;
 }
 
 function dateDaysAgo(isoDate: string, days: number): string {
@@ -115,7 +141,38 @@ export function formatCardioSummary(session: CardioSession): string {
     parts.push(`${session.avgSpeedKmh} km/h`);
   }
   if (session.relativeEffort != null) parts.push(`effort ${Math.round(session.relativeEffort)}`);
+  if (session.avgWatts != null) parts.push(`${Math.round(session.avgWatts)}W avg`);
+  if (session.elevationM != null && session.elevationM > 0) parts.push(`${session.elevationM}m elev`);
   return parts.join(' · ');
+}
+
+/** One-line session description optimized for LLM context. */
+export function formatCardioSessionForLlm(session: CardioSession): string {
+  const label = session.name?.trim() || session.sport.replace(/_/g, ' ');
+  const bits: string[] = [`${session.date}${session.startTimeLocal ? ` ${session.startTimeLocal}` : ''}`, label];
+
+  if (session.distanceKm != null && session.distanceKm > 0) bits.push(`${session.distanceKm} km`);
+  bits.push(`${session.durationMin} min moving`);
+  if (session.elapsedMin != null && session.elapsedMin !== session.durationMin) {
+    bits.push(`${session.elapsedMin} min elapsed`);
+  }
+  if (session.avgPaceMinPerKm != null && isRunSport(session.sport)) {
+    bits.push(`pace ${formatPace(session.avgPaceMinPerKm)}`);
+  }
+  if (session.avgSpeedKmh != null && isRideSport(session.sport)) bits.push(`${session.avgSpeedKmh} km/h avg`);
+  if (session.maxSpeedKmh != null) bits.push(`max ${session.maxSpeedKmh} km/h`);
+  if (session.avgHr != null) bits.push(`HR ${Math.round(session.avgHr)} avg`);
+  if (session.maxHr != null) bits.push(`${Math.round(session.maxHr)} max`);
+  if (session.avgCadence != null) bits.push(`cadence ${Math.round(session.avgCadence)}`);
+  if (session.avgWatts != null) bits.push(`${Math.round(session.avgWatts)}W`);
+  if (session.kilojoules != null) bits.push(`${Math.round(session.kilojoules)} kJ`);
+  if (session.calories != null) bits.push(`${Math.round(session.calories)} kcal`);
+  if (session.elevationM != null && session.elevationM > 0) bits.push(`${session.elevationM}m gain`);
+  if (session.relativeEffort != null) bits.push(`relative effort ${Math.round(session.relativeEffort)}`);
+  if (session.indoor) bits.push('indoor');
+  if (session.commute) bits.push('commute');
+
+  return bits.join(' | ');
 }
 
 export async function getStravaCardioWeek(userId: string, endDate: string, days = 7): Promise<CardioSession[]> {

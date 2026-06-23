@@ -1,6 +1,7 @@
 import type { ContextPacket, PhaseType } from '@ai-fitness-os/shared';
 import { buildDailyRecommendation, type RecommendationInput } from './recommendation-engine';
 import { computeRecoveryBand } from './calculations';
+import { buildCoachBrief } from './llm-coach-context';
 
 export interface ContextPacketInput {
   userQuery: string;
@@ -13,6 +14,8 @@ export interface ContextPacketInput {
   recommendationInput: RecommendationInput;
   foodConfidenceToday: number;
   sorenessConfidence: number;
+  memoryContext?: string;
+  recentChat?: string;
 }
 
 export function buildContextPacket(input: ContextPacketInput): ContextPacket {
@@ -23,6 +26,36 @@ export function buildContextPacket(input: ContextPacketInput): ContextPacket {
     input.foodConfidenceToday,
     input.sorenessConfidence,
     rules.decision === 'allowed' ? 0.9 : 0.85
+  );
+
+  const coachBrief = buildCoachBrief(
+    {
+      userQuery: input.userQuery,
+      requestType: input.requestType,
+      activity: input.activity,
+      recommendationInput: input.recommendationInput,
+      memoryContext: input.memoryContext,
+      recentChat: input.recentChat,
+    },
+    {
+      workoutRecommendation: rec.workoutRecommendation,
+      cardioRecommendation: rec.cardioRecommendation,
+      recoveryRecommendation: rec.recoveryRecommendation,
+      nutrition: {
+        caloriesEaten: nutrition.caloriesEaten,
+        caloriesTarget: nutrition.caloriesTarget,
+        caloriesRemaining: nutrition.caloriesRemaining,
+        proteinEaten: nutrition.proteinEaten,
+        proteinTarget: nutrition.proteinTarget,
+        proteinRemaining: nutrition.proteinRemaining,
+      },
+      rules: {
+        decision: rules.decision,
+        hardBlocks: rules.hardBlocks,
+        softCaps: rules.softCaps,
+        warnings: rules.warnings,
+      },
+    }
   );
 
   return {
@@ -59,7 +92,7 @@ export function buildContextPacket(input: ContextPacketInput): ContextPacket {
       whoopStrain7dAvg: input.recommendationInput.whoopStrain7dAvg ?? null,
       sleepScore: input.recommendationInput.whoopSleepScore ?? null,
       hrvMs: input.recommendationInput.hrvMs ?? null,
-      activeCalories: null,
+      activeCalories: input.recommendationInput.whoopActiveCalories ?? null,
     },
     soreness: input.recommendationInput.soreness,
     training: {
@@ -106,6 +139,9 @@ export function buildContextPacket(input: ContextPacketInput): ContextPacket {
         : {}),
       ...(input.recommendationInput.restingHr != null ? { resting_hr: input.recommendationInput.restingHr } : {}),
       ...(input.recommendationInput.hrvMs != null ? { hrv_ms: input.recommendationInput.hrvMs } : {}),
+      ...(input.recommendationInput.whoopActiveCalories != null
+        ? { active_calories: input.recommendationInput.whoopActiveCalories }
+        : {}),
       weekly_hard_sessions: input.recommendationInput.weeklyHardSessions,
       ...(input.recommendationInput.cardio?.connected
         ? {
@@ -121,6 +157,7 @@ export function buildContextPacket(input: ContextPacketInput): ContextPacket {
       foodToday: input.foodConfidenceToday,
       soreness: input.sorenessConfidence,
     },
+    coachBrief,
   };
 }
 
@@ -143,6 +180,10 @@ export function classifyIntent(query: string): { type: string; activity?: string
     return { type: 'activity_clearance', activity: 'general' };
   }
 
+  if (looksLikeSorenessLog(lower)) {
+    return { type: 'soreness_log' };
+  }
+
   if (/leg day|workout|squat|bench|lift|trained|gym/i.test(lower)) {
     return { type: 'workout_log' };
   }
@@ -160,6 +201,21 @@ export function classifyIntent(query: string): { type: string; activity?: string
   }
 
   return { type: 'daily_plan' };
+}
+
+function looksLikeSorenessLog(lower: string): boolean {
+  if (/\b(log|update|record)\b.*\b(soreness|sore)\b/.test(lower)) return true;
+  if (/\b(soreness|doms)\b/.test(lower)) return true;
+  if (/\b\d+\s*(?:\/\s*10|out of 10)\b/.test(lower) && /\b(quad|hamstring|glute|calf|hip|adductor|achilles|shoulder|leg|bicep|tricep|chest|back|core|muscle)/.test(lower)) {
+    return true;
+  }
+  if (/\b(quads|hamstrings|glutes|calves|adductors|achilles|shoulders|biceps|triceps)\b.*\b\d+\b/.test(lower)) {
+    return true;
+  }
+  if (/\b(legs?|quads|hamstrings|glutes|calves|adductors|achilles)\b/.test(lower) && /\b(sore|tight|tender|wrecked|aching|painful|doms|stiff)\b/.test(lower)) {
+    return true;
+  }
+  return false;
 }
 
 export function buildRecoveryFromWearable(wearable: {

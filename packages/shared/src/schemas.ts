@@ -92,6 +92,32 @@ export const COACH_OUTPUT_SCHEMA = {
       follow_up_questions: { type: 'array', items: { type: 'string' } },
       numbers_cited: { type: 'array', items: { type: 'string' } },
       confidence: { type: 'number' },
+      memory_updates: {
+        type: 'array',
+        maxItems: 6,
+        items: {
+          type: 'object',
+          properties: {
+            store: {
+              type: 'string',
+              enum: [
+                'rolling_summary',
+                'goal_notes',
+                'preference',
+                'weekly_carry_forward',
+                'open_loop',
+                'daily_note',
+                'illness_flag',
+              ],
+            },
+            action: { type: 'string', enum: ['set', 'append', 'resolve'] },
+            key: { type: ['string', 'null'] },
+            value: { type: 'string' },
+          },
+          required: ['store', 'action', 'key', 'value'],
+          additionalProperties: false,
+        },
+      },
     },
     required: [
       'response_type',
@@ -103,6 +129,7 @@ export const COACH_OUTPUT_SCHEMA = {
       'follow_up_questions',
       'numbers_cited',
       'confidence',
+      'memory_updates',
     ],
     additionalProperties: false,
   },
@@ -122,6 +149,35 @@ export const WEEKLY_REVIEW_SCHEMA = {
       numbers_cited: { type: 'array', items: { type: 'string' } },
     },
     required: ['wins', 'leaks', 'adjustment', 'proposed_calorie_change', 'summary', 'numbers_cited'],
+    additionalProperties: false,
+  },
+};
+
+export const TODAY_INSIGHTS_SCHEMA = {
+  name: 'today_insights',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      headline: { type: 'string' },
+      priority_action: { type: 'string' },
+      sections: {
+        type: 'array',
+        maxItems: 4,
+        items: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            summary: { type: 'string' },
+            bullets: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+          },
+          required: ['title', 'summary', 'bullets'],
+          additionalProperties: false,
+        },
+      },
+      numbers_cited: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['headline', 'priority_action', 'sections', 'numbers_cited'],
     additionalProperties: false,
   },
 };

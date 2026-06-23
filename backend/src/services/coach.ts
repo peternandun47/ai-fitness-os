@@ -1,18 +1,34 @@
 import type { ContextPacket, CoachRecommendation } from '@ai-fitness-os/shared';
 import { COACH_OUTPUT_SCHEMA } from '@ai-fitness-os/shared';
+import { WEEKLY_REVIEW_SCHEMA } from '@ai-fitness-os/shared';
 import OpenAI from 'openai';
-import { DAILY_COACH_SYSTEM_PROMPT, WEEKLY_REVIEW_COACH_PROMPT } from '../prompts';
+import { DAILY_COACH_SYSTEM_PROMPT, PROFILE_COACH_SYSTEM_PROMPT, WEEKLY_REVIEW_COACH_PROMPT } from '../prompts';
 import { validateCoachOutput } from '../validators/coach-output';
+import { buildCoachLlmUserMessage, buildWeeklyLlmContext } from './llm-coach-context';
 import { query } from '../db/client';
+import {
+  applyMemoryUpdates,
+  formatMemoryForLlm,
+  loadCoachMemory,
+  type MemoryUpdate,
+} from './coach-memory';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
 
 export async function generateCoachResponse(
   context: ContextPacket,
   userId: string,
-  dailyLogId?: string
-): Promise<{ response: CoachRecommendation; formatted: string; decisionId?: string }> {
+  dailyLogId?: string,
+  logDate?: string
+): Promise<{
+  response: CoachRecommendation;
+  formatted: string;
+  decisionId?: string;
+  memoryUpdates: MemoryUpdate[];
+  memoryApplied: string[];
+}> {
   let coachOutput: CoachRecommendation;
+  let memoryUpdates: MemoryUpdate[] = [];
 
   if (process.env.OPENAI_API_KEY) {
     const response = await openai.chat.completions.create({
@@ -21,22 +37,31 @@ export async function generateCoachResponse(
         { role: 'system', content: DAILY_COACH_SYSTEM_PROMPT },
         {
           role: 'user',
-          content: `Context packet:\n${JSON.stringify(context, null, 2)}\n\nGenerate coaching response.`,
+          content: `${buildCoachLlmUserMessage(context)}\n\nRespond with coaching JSON.`,
         },
       ],
       response_format: { type: 'json_schema', json_schema: COACH_OUTPUT_SCHEMA },
     });
 
     const content = response.choices[0]?.message?.content;
-    coachOutput = content
-      ? mapCoachOutput(JSON.parse(content))
-      : generateDeterministicCoachResponse(context);
+    if (content) {
+      const raw = JSON.parse(content) as Record<string, unknown>;
+      memoryUpdates = mapMemoryUpdates(raw.memory_updates);
+      coachOutput = mapCoachOutput(raw);
+    } else {
+      coachOutput = generateDeterministicCoachResponse(context);
+    }
   } else {
     coachOutput = generateDeterministicCoachResponse(context);
   }
 
   const validated = validateCoachOutput(coachOutput, context);
   const formatted = formatCoachResponse(validated);
+
+  const memoryApplied =
+    memoryUpdates.length && logDate
+      ? await applyMemoryUpdates(userId, memoryUpdates, logDate)
+      : [];
 
   const decision = await query<{ id: string }>(
     `INSERT INTO decisions_recommendations
@@ -58,7 +83,78 @@ export async function generateCoachResponse(
     ]
   );
 
-  return { response: validated, formatted, decisionId: decision[0]?.id };
+  return { response: validated, formatted, decisionId: decision[0]?.id, memoryUpdates, memoryApplied };
+}
+
+export async function generateProfileCoachResponse(
+  context: ContextPacket,
+  profileBlock: string,
+  userId: string,
+  logDate: string
+): Promise<{
+  response: CoachRecommendation;
+  formatted: string;
+  memoryApplied: string[];
+}> {
+  let coachOutput: CoachRecommendation;
+  let memoryUpdates: MemoryUpdate[] = [];
+
+  const userContent = `${profileBlock}\n\n## User message\n${context.request.userQuery}\n\n## Training context (today)\n${buildCoachLlmUserMessage(context)}\n\nRespond with coaching JSON.`;
+
+  if (process.env.OPENAI_API_KEY) {
+    const response = await openai.chat.completions.create({
+      model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+      messages: [
+        { role: 'system', content: PROFILE_COACH_SYSTEM_PROMPT },
+        { role: 'user', content: userContent },
+      ],
+      response_format: { type: 'json_schema', json_schema: COACH_OUTPUT_SCHEMA },
+    });
+
+    const content = response.choices[0]?.message?.content;
+    if (content) {
+      const raw = JSON.parse(content) as Record<string, unknown>;
+      memoryUpdates = mapMemoryUpdates(raw.memory_updates);
+      coachOutput = mapCoachOutput(raw);
+    } else {
+      coachOutput = generateDeterministicCoachResponse(context);
+    }
+  } else {
+    coachOutput = {
+      responseType: 'profile_coach',
+      headline: 'Profile coach',
+      recommendation: {},
+      rationaleBullets: [
+        'Share your goals, strength targets, and schedule — I will help you turn them into saved profile fields.',
+        'Use the form on this page to save calorie and protein targets after we agree on numbers.',
+      ],
+      tradeoffs: [],
+      stopConditions: [],
+      followUpQuestions: ['What is your main goal for the next 8–12 weeks?'],
+      numbersCited: [],
+      confidence: 0.7,
+    };
+  }
+
+  const validated = validateCoachOutput(coachOutput, context);
+  const formatted = formatCoachResponse(validated);
+  const memoryApplied =
+    memoryUpdates.length ? await applyMemoryUpdates(userId, memoryUpdates, logDate) : [];
+
+  return { response: validated, formatted, memoryApplied };
+}
+
+function mapMemoryUpdates(raw: unknown): MemoryUpdate[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((u): u is Record<string, unknown> => Boolean(u && typeof u === 'object'))
+    .map((u) => ({
+      store: u.store as MemoryUpdate['store'],
+      action: u.action as MemoryUpdate['action'],
+      key: (u.key as string | null) ?? null,
+      value: String(u.value ?? ''),
+    }))
+    .filter((u) => u.store && u.action);
 }
 
 function mapCoachOutput(raw: Record<string, unknown>): CoachRecommendation {
@@ -167,16 +263,30 @@ export function generateDeterministicCoachResponse(context: ContextPacket): Coac
 }
 
 function formatCoachResponse(coach: CoachRecommendation): string {
-  const lines = [`**${coach.headline}**`, '', ...coach.rationaleBullets.map((b) => `• ${b}`)];
+  const lines = [`**${coach.headline}**`, ''];
 
-  if (coach.recommendation.verdict === 'allowed_with_limits') {
-    lines.push('', '**Do:** Max 30 min, 60–70% effort');
-    if (coach.stopConditions.length) {
-      lines.push('', '**Stop if:** ' + coach.stopConditions.join('; '));
-    }
+  if (coach.rationaleBullets.length) {
+    lines.push('**Why**');
+    lines.push(...coach.rationaleBullets.map((b) => `• ${b}`));
   }
 
-  if (coach.nutritionNote) lines.push('', coach.nutritionNote);
+  if (coach.recommendation.verdict === 'allowed_with_limits') {
+    lines.push('', '**Do today**', '• Max 30 min at 60–70% effort');
+  }
+
+  if (coach.tradeoffs.length) {
+    lines.push('', '**Tradeoffs**', ...coach.tradeoffs.map((t) => `• ${t}`));
+  }
+
+  if (coach.stopConditions.length) {
+    lines.push('', '**Stop if**', ...coach.stopConditions.map((s) => `• ${s}`));
+  }
+
+  if (coach.nutritionNote) lines.push('', `**Nutrition:** ${coach.nutritionNote}`);
+
+  if (coach.followUpQuestions.length) {
+    lines.push('', '**Ask me**', ...coach.followUpQuestions.map((q) => `• ${q}`));
+  }
 
   return lines.join('\n');
 }
@@ -186,13 +296,19 @@ export async function generateWeeklyReviewNarrative(
   userId: string
 ): Promise<{ summary: string; wins: string[]; leaks: string[]; adjustment: string; proposedCalorieChange: number }> {
   if (process.env.OPENAI_API_KEY) {
+    const brief = buildWeeklyLlmContext(metrics);
+    const memory = await loadCoachMemory(userId);
+    const memoryBlock = formatMemoryForLlm(memory);
     const response = await openai.chat.completions.create({
       model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
       messages: [
         { role: 'system', content: WEEKLY_REVIEW_COACH_PROMPT },
-        { role: 'user', content: JSON.stringify(metrics) },
+        {
+          role: 'user',
+          content: `${brief}\n\n## Athlete memory\n${memoryBlock}\n\nWrite the weekly review.`,
+        },
       ],
-      response_format: { type: 'json_object' },
+      response_format: { type: 'json_schema', json_schema: WEEKLY_REVIEW_SCHEMA },
     });
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
     return {

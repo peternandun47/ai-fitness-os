@@ -17,27 +17,47 @@ export interface WearableImportPayload {
   date: string;
   steps?: number;
   restingHeartRate?: number;
+  /** WHOOP reports RMSSD; legacy field name kept for HealthKit SDNN imports. */
   hrvSdnn?: number;
+  hrvRmssd?: number;
   sleepMinutes?: number;
+  sleepScore?: number;
+  sleepStages?: {
+    remMin: number | null;
+    deepMin: number | null;
+    lightMin: number | null;
+    awakeMin: number | null;
+    inBedMin: number | null;
+  };
   activeCalories?: number;
   bodyMassKg?: number;
   recoveryScore?: number;
   strainScore?: number;
-  sleepScore?: number;
   workouts?: Array<{
     type: string;
     durationMin: number;
+    elapsedMin?: number;
     calories?: number;
+    kilojoules?: number;
+    strain?: number;
+    avgHr?: number;
+    maxHr?: number;
+    startTimeLocal?: string;
     stravaId?: number;
     name?: string;
     distanceKm?: number;
-    avgHr?: number;
-    maxHr?: number;
+    hasHeartrate?: boolean;
     avgPaceMinPerKm?: number;
     avgSpeedKmh?: number;
+    maxSpeedKmh?: number;
+    avgCadence?: number;
     elevationM?: number;
+    elevHighM?: number;
+    elevLowM?: number;
     relativeEffort?: number;
     avgWatts?: number;
+    indoor?: boolean;
+    commute?: boolean;
   }>;
 }
 
@@ -241,7 +261,7 @@ export function normalizeWearablePayload(
     source: dbSource(provider),
     steps: payload.steps,
     restingHr: payload.restingHeartRate,
-    hrvMs: payload.hrvSdnn,
+    hrvMs: payload.hrvRmssd ?? payload.hrvSdnn,
     sleepMin: payload.sleepMinutes,
     sleepScore: payload.sleepScore,
     recoveryScore: payload.recoveryScore,

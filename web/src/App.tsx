@@ -3,10 +3,12 @@ import Layout from './components/Layout';
 import RequireOnboarding from './components/RequireOnboarding';
 import TodayPage from './pages/Today';
 import ChatPage from './pages/Chat';
-import FoodPage from './pages/Food';
+import NutritionDayPage from './pages/NutritionDay';
+import NutritionHistoryPage from './pages/NutritionHistory';
 import WorkoutPage from './pages/Workout';
-import RecoveryPage from './pages/Recovery';
+import TrainingHistoryPage from './pages/TrainingHistory';
 import ProgressPage from './pages/Progress';
+import ProfilePage from './pages/Profile';
 import SettingsPage from './pages/Settings';
 import OnboardingPage from './pages/Onboarding';
 import PrivacyPage from './pages/Privacy';
@@ -20,10 +22,16 @@ export default function App() {
         <Route element={<Layout />}>
           <Route path="/" element={<TodayPage />} />
           <Route path="/chat" element={<ChatPage />} />
-          <Route path="/food" element={<FoodPage />} />
+          <Route path="/food" element={<NutritionDayPage />} />
+          <Route path="/food/history" element={<NutritionHistoryPage />} />
+          <Route path="/food/:date" element={<NutritionDayPage />} />
           <Route path="/workout" element={<WorkoutPage />} />
-          <Route path="/recovery" element={<RecoveryPage />} />
+          <Route path="/workout/history" element={<TrainingHistoryPage />} />
+          <Route path="/training" element={<Navigate to="/workout" replace />} />
+          <Route path="/training/history" element={<Navigate to="/workout/history" replace />} />
+          <Route path="/recovery" element={<Navigate to="/chat" replace />} />
           <Route path="/progress" element={<ProgressPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
       </Route>

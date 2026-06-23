@@ -2,23 +2,35 @@ import '../load-env';
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { query, queryOne } from '../db/client';
-import { logMealFromText, logWorkoutFromText, logSoreness, logBodyweight, getTodayState, completeOnboarding } from '../services/ledger';
+import { logMealFromText, logWorkoutFromText, logBodyweight, getTodayState, completeOnboarding } from '../services/ledger';
 import { buildContextPacket, classifyIntent } from '../services/context-packet';
 import { buildDailyRecommendation } from '../services/recommendation-engine';
-import { generateCoachResponse } from '../services/coach';
+import { generateCoachResponse, generateProfileCoachResponse } from '../services/coach';
 import { generateWeeklyReview, approveWeeklyAdjustments, aggregateWeeklyMetrics } from '../services/weekly-review';
 import { upsertWearableMetrics, normalizeHealthKitPayload, HEALTHKIT_PERMISSIONS } from '../services/healthkit';
 import {
   getChatHistory,
   buildChatSuggestions,
   buildChatGreeting,
-  getRecoveryCheckin,
   getRecentFoodExamples,
   getRecentWorkoutExamples,
 } from '../services/ui-context';
+import { buildCoachChatContextForLlm, getCoachChatContextConfig } from '../services/coach-chat-context';
+import { formatMemoryForLlm, loadCoachMemory } from '../services/coach-memory';
+import {
+  logFoodWithCoachSync,
+  logSorenessTextWithCoachSync,
+  logSorenessEntriesWithCoachSync,
+  logWorkoutWithCoachSync,
+} from '../services/unified-activity-log';
 import { buildRecommendationInputFromState } from '../services/wearable-coaching';
 import { buildTodayDashboard } from '../services/today-dashboard';
+import { getNutritionDay, getNutritionHistory, nutritionHistoryPresetDays } from '../services/nutrition';
+import { buildTrainingDay, buildTrainingHistory } from '../services/training-dashboard';
 import { listWearableProviders, importWearableForSetup, type WearableProviderId } from '../services/wearable-import';
+import { getIntegrationsBoard } from '../services/integrations';
+import { formatProfileForLlm, loadProfileSnapshot, updateUserProfile } from '../services/profile-update';
+import { buildProfileTimeline } from '../services/profile-timeline';
 import {
   getWhoopConfig,
   getWhoopConnectionStatus,
@@ -91,6 +103,29 @@ router.get('/today', async (req, res) => {
   }
 });
 
+router.get('/training/day', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const date = (req.query.date as string) || new Date().toISOString().split('T')[0];
+    res.json(await buildTrainingDay(userId, date.slice(0, 10)));
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.get('/training/history', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const endDate = ((req.query.endDate as string) || new Date().toISOString().split('T')[0]).slice(0, 10);
+    const days = req.query.days != null ? Number(req.query.days) : undefined;
+    const from = req.query.from as string | undefined;
+    const to = req.query.to as string | undefined;
+    res.json(await buildTrainingHistory(userId, endDate, { days, from, to }));
+  } catch (e) {
+    res.status(400).json({ error: String(e) });
+  }
+});
+
 router.get('/chat/bootstrap', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
@@ -105,20 +140,44 @@ router.get('/chat/bootstrap', async (req, res) => {
   }
 });
 
-router.get('/recovery/checkin', async (req, res) => {
-  try {
-    const userId = await resolveUserId(req);
-    res.json(await getRecoveryCheckin(userId));
-  } catch (e) {
-    res.status(500).json({ error: String(e) });
-  }
-});
-
 router.get('/food/recent-examples', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
     const examples = await getRecentFoodExamples(userId);
     res.json({ examples });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.get('/nutrition/day', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const date = (req.query.date as string) || new Date().toISOString().split('T')[0];
+    res.json(await getNutritionDay(userId, date));
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.get('/nutrition/history', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const preset = req.query.preset as string | undefined;
+    let startDate = req.query.start as string | undefined;
+    let endDate = req.query.end as string | undefined;
+
+    if (preset === '7d' || preset === '30d') {
+      const range = nutritionHistoryPresetDays(preset);
+      startDate = range.startDate;
+      endDate = range.endDate;
+    }
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({ error: 'start and end dates required (or preset=7d|30d)' });
+    }
+
+    res.json(await getNutritionHistory(userId, startDate, endDate));
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }
@@ -148,24 +207,39 @@ router.post('/chat', async (req, res) => {
     const intent = classifyIntent(message);
     let responseText = '';
     let metadata: Record<string, unknown> = { intent };
+    let skipAssistantInsert = false;
+    const date = new Date().toISOString().split('T')[0];
 
     if (intent.type === 'food_log') {
-      const result = await logMealFromText(userId, message);
-      responseText = `Logged ${intent.type}: ~${Math.round(result.totals.caloriesBest)} kcal, ${result.totals.proteinBest}g protein (confidence: ${Math.round(result.totals.confidence * 100)}%)`;
-      metadata = { ...metadata, mealId: result.mealId, totals: result.totals };
+      const result = await logFoodWithCoachSync(userId, message, { channel: 'chat' });
+      responseText = result.message;
+      metadata = { ...metadata, mealId: result.mealId, totals: result.totals, channel: 'chat' };
+      skipAssistantInsert = true;
     } else if (intent.type === 'workout_log') {
-      const result = await logWorkoutFromText(userId, message);
-      responseText = `Logged workout. Fatigue ${result.session.fatigueScore}/10, volume ${Math.round(result.session.totalVolumeKg)} kg.`;
-      metadata = { ...metadata, workoutId: result.workoutId, session: result.session };
+      const result = await logWorkoutWithCoachSync(userId, message, { channel: 'chat' });
+      responseText = result.message;
+      metadata = { ...metadata, workoutId: result.workoutId, session: result.session, channel: 'chat' };
+      skipAssistantInsert = true;
+    } else if (intent.type === 'soreness_log') {
+      const result = await logSorenessTextWithCoachSync(userId, message, { channel: 'chat' });
+      responseText = result.message;
+      metadata = { ...metadata, soreness: result.entries, channel: 'chat' };
+      if (!result.logged) {
+        metadata = { ...metadata, needsClarification: result.needsClarification };
+      } else {
+        skipAssistantInsert = true;
+      }
     } else {
-      const date = new Date().toISOString().split('T')[0];
-      const state = await getTodayState(userId, date);
+      const [state, goal, coachMemory, chatHistory] = await Promise.all([
+        getTodayState(userId, date),
+        queryOne<{ phase_type: string; primary_goal_notes: string }>(
+          'SELECT phase_type, primary_goal_notes FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
+          [userId]
+        ),
+        loadCoachMemory(userId),
+        getChatHistory(userId, getCoachChatContextConfig().fetchLimit),
+      ]);
       const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] };
-
-      const goal = await queryOne<{ phase_type: string; primary_goal_notes: string }>(
-        'SELECT phase_type, primary_goal_notes FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
-        [userId]
-      );
 
       const recommendationInput = await buildRecommendationInputFromState(userId, date, state, profile, {
         activity: intent.activity,
@@ -184,17 +258,26 @@ router.post('/chat', async (req, res) => {
           : 0.8,
         sorenessConfidence: Object.keys(state.soreness).length > 0 ? 0.95 : 0.6,
         recommendationInput,
+        memoryContext: formatMemoryForLlm(coachMemory),
+        recentChat: buildCoachChatContextForLlm(chatHistory),
       });
 
-      const coach = await generateCoachResponse(context, userId, state.dailyLog?.id);
+      const coach = await generateCoachResponse(context, userId, state.dailyLog?.id, date);
       responseText = coach.formatted;
-      metadata = { ...metadata, decisionId: coach.decisionId, recommendation: coach.response };
+      metadata = {
+        ...metadata,
+        decisionId: coach.decisionId,
+        recommendation: coach.response,
+        memoryApplied: coach.memoryApplied,
+      };
     }
 
-    await query(
-      'INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, $2, $3, $4)',
-      [userId, 'assistant', responseText, JSON.stringify(metadata)]
-    );
+    if (!skipAssistantInsert) {
+      await query(
+        'INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, $2, $3, $4)',
+        [userId, 'assistant', responseText, JSON.stringify(metadata)]
+      );
+    }
 
     res.json({ response: responseText, metadata });
   } catch (e) {
@@ -206,7 +289,7 @@ router.post('/food/log', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
     const { text, mealType } = req.body;
-    const result = await logMealFromText(userId, text, mealType);
+    const result = await logFoodWithCoachSync(userId, text, { mealType, channel: 'form' });
     res.json(result);
   } catch (e) {
     res.status(500).json({ error: String(e) });
@@ -217,7 +300,7 @@ router.post('/workout/log', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
     const { text } = req.body;
-    const result = await logWorkoutFromText(userId, text);
+    const result = await logWorkoutWithCoachSync(userId, text, { channel: 'form' });
     res.json(result);
   } catch (e) {
     res.status(500).json({ error: String(e) });
@@ -227,8 +310,8 @@ router.post('/workout/log', async (req, res) => {
 router.post('/soreness', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
-    await logSoreness(userId, req.body.entries);
-    res.json({ ok: true });
+    const result = await logSorenessEntriesWithCoachSync(userId, req.body.entries, { channel: 'form' });
+    res.json(result);
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }
@@ -533,14 +616,151 @@ router.delete('/wearables/strava/disconnect', async (req, res) => {
   }
 });
 
+router.get('/integrations', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const integrations = await getIntegrationsBoard(userId);
+    res.json({ integrations });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.get('/profile/timeline', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const timeline = await buildProfileTimeline(userId);
+    res.json(timeline);
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
 router.get('/profile', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
-    const user = await queryOne('SELECT * FROM users WHERE id = $1', [userId]);
-    const profile = await queryOne('SELECT * FROM user_profile_constraints WHERE user_id = $1', [userId]);
-    const injuries = await query('SELECT * FROM injuries_constraints WHERE user_id = $1 AND deleted_at IS NULL', [userId]);
-    const goal = await queryOne('SELECT * FROM goals_phases WHERE user_id = $1 AND is_active = true', [userId]);
-    res.json({ user, profile, injuries, goal });
+    const snapshot = await loadProfileSnapshot(userId);
+    const user = await queryOne('SELECT id, email, onboarding_completed_at FROM users WHERE id = $1', [userId]);
+    res.json({
+      snapshot,
+      user,
+      injuries: snapshot.injuries,
+      profile: {
+        base_calories_kcal: snapshot.targets.baseCalories,
+        base_protein_g: snapshot.targets.baseProtein,
+        leg_day_calorie_bump: snapshot.targets.legDayBump,
+        sports: snapshot.targets.sports,
+      },
+      goal: {
+        phase_type: snapshot.goals.phaseType,
+        target_weight_kg: snapshot.goals.targetWeightKg,
+        primary_goal_notes: snapshot.goals.primaryGoalNotes,
+        strength_goal_notes: snapshot.goals.strengthGoalNotes,
+      },
+    });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.patch('/profile', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const snapshot = await updateUserProfile(userId, req.body);
+    res.json({ ok: true, snapshot });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.get('/profile/chat/history', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const rows = await query<{ id: string; role: string; content: string; created_at: string }>(
+      `SELECT id, role, content, created_at FROM chat_messages
+       WHERE user_id = $1 AND metadata_json->>'channel' = 'profile'
+       ORDER BY created_at ASC LIMIT 40`,
+      [userId]
+    );
+    res.json({
+      messages: rows.map((r) => ({
+        id: r.id,
+        role: r.role,
+        content: r.content,
+        createdAt: r.created_at,
+      })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.post('/profile/chat', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const { message } = req.body as { message: string };
+    if (!message?.trim()) return res.status(400).json({ error: 'message required' });
+
+    const date = new Date().toISOString().split('T')[0];
+
+    await query(
+      `INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, 'user', $2, $3)`,
+      [userId, message.trim(), JSON.stringify({ channel: 'profile', intent: { type: 'profile_coach' } })]
+    );
+
+    const [snapshot, state, coachMemory, chatHistory] = await Promise.all([
+      loadProfileSnapshot(userId),
+      getTodayState(userId, date),
+      loadCoachMemory(userId),
+      query<{ role: string; content: string }>(
+        `SELECT role, content FROM chat_messages
+         WHERE user_id = $1 AND metadata_json->>'channel' = 'profile'
+         ORDER BY created_at DESC LIMIT 12`,
+        [userId]
+      ),
+    ]);
+
+    const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] };
+    const recommendationInput = await buildRecommendationInputFromState(userId, date, state, profile);
+
+    const profileBlock = [
+      formatProfileForLlm(snapshot),
+      '',
+      '## Athlete memory',
+      formatMemoryForLlm(coachMemory),
+      '',
+      '## Recent profile chat',
+      [...chatHistory].reverse().map((m) => `${m.role === 'user' ? 'User' : 'Coach'}: ${m.content.slice(0, 400)}`).join('\n'),
+    ].join('\n');
+
+    const context = buildContextPacket({
+      userQuery: message.trim(),
+      requestType: 'profile_coach',
+      userId,
+      phase: (snapshot.goals.phaseType as 'recomp') ?? 'recomp',
+      goalNotes: snapshot.goals.primaryGoalNotes ?? 'Body recomposition',
+      constraintLabels: state.injuries.map((i) => `${i.body_area}_${i.status}`),
+      foodConfidenceToday: 0.8,
+      sorenessConfidence: 0.7,
+      recommendationInput,
+    });
+
+    const coach = await generateProfileCoachResponse(context, profileBlock, userId, date);
+
+    await query(
+      `INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, 'assistant', $2, $3)`,
+      [
+        userId,
+        coach.formatted,
+        JSON.stringify({
+          channel: 'profile',
+          intent: { type: 'profile_coach' },
+          memoryApplied: coach.memoryApplied,
+        }),
+      ]
+    );
+
+    res.json({ response: coach.formatted, memoryApplied: coach.memoryApplied });
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }

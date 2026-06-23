@@ -38,7 +38,7 @@
 
 **In:**
 - Chat/voice food and workout logging
-- Manual bodyweight, soreness, injury check-ins, body photos
+- Manual bodyweight, injury check-ins via chat, body photos
 - Daily calorie/protein targets (leg vs non-leg day)
 - Structured Postgres ledger
 - Deterministic calculations (macros, gaps, 7-day weight avg, volume trends)

@@ -2,7 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { getStoredTheme, resolveTheme, setTheme, type Theme } from '../lib/theme';
 import {
-  IconToday, IconChat, IconFood, IconWorkout, IconRecovery, IconProgress, IconSettings, IconMoon, IconSun,
+  IconToday, IconChat, IconFood, IconWorkout, IconProgress, IconProfile, IconSettings, IconMoon, IconSun,
 } from './Icons';
 
 const NAV = [
@@ -10,8 +10,8 @@ const NAV = [
   { to: '/chat', label: 'Coach', Icon: IconChat },
   { to: '/food', label: 'Nutrition', Icon: IconFood },
   { to: '/workout', label: 'Training', Icon: IconWorkout },
-  { to: '/recovery', label: 'Recovery', Icon: IconRecovery },
   { to: '/progress', label: 'Progress', Icon: IconProgress },
+  { to: '/profile', label: 'Profile', Icon: IconProfile },
   { to: '/settings', label: 'Settings', Icon: IconSettings },
 ];
 

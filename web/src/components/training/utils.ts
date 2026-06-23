@@ -1,0 +1,133 @@
+import type { TrainingActivityDetail } from '../../lib/api';
+
+export function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function addDays(iso: string, days: number): string {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function formatDateLong(iso: string): string {
+  const d = new Date(iso + 'T12:00:00');
+  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+}
+
+export function formatShortDate(iso: string): string {
+  const d = new Date(iso + 'T12:00:00');
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+export function formatDayLabel(iso: string): string {
+  const d = new Date(iso + 'T12:00:00');
+  const today = todayIso();
+  const yesterday = addDays(today, -1);
+  if (iso === today) return 'Today';
+  if (iso === yesterday) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+export function formatWeekday(iso: string): string {
+  return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' });
+}
+
+export function formatDayNum(iso: string): string {
+  return new Date(iso + 'T12:00:00').getDate().toString();
+}
+
+export function formatPace(paceMinPerKm: number): string {
+  const mins = Math.floor(paceMinPerKm);
+  const secs = Math.round((paceMinPerKm - mins) * 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}/km`;
+}
+
+export function formatActivityTime(raw: string | null | undefined): string | null {
+  if (!raw?.trim()) return null;
+  const s = raw.trim();
+  if (s.includes('T')) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    }
+    const m = s.match(/T(\d{2}):(\d{2})/);
+    if (m) return `${Number(m[1])}:${m[2]}`;
+  }
+  const hm = s.match(/^(\d{1,2}):(\d{2})/);
+  if (hm) return `${Number(hm[1])}:${hm[2]}`;
+  return null;
+}
+
+export function parseHour(raw: string | null | undefined): number | null {
+  if (!raw?.trim()) return null;
+  const s = raw.trim();
+  if (s.includes('T')) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) return d.getHours();
+  }
+  const hm = s.match(/^(\d{1,2}):(\d{2})/);
+  if (hm) return Number(hm[1]);
+  return null;
+}
+
+export type TimeBucket = 'Morning' | 'Afternoon' | 'Evening' | 'Unscheduled';
+
+export function timeBucket(activity: TrainingActivityDetail): TimeBucket {
+  const raw =
+    activity.startTime ??
+    activity.cardio?.startTimeLocal ??
+    activity.whoop?.startTimeLocal ??
+    activity.workout?.startedAt;
+  const hour = parseHour(raw);
+  if (hour == null) return 'Unscheduled';
+  if (hour < 12) return 'Morning';
+  if (hour < 17) return 'Afternoon';
+  return 'Evening';
+}
+
+export function activityStats(activity: TrainingActivityDetail) {
+  const duration =
+    activity.whoop?.durationMin ??
+    activity.cardio?.durationMin ??
+    activity.workout?.durationMin ??
+    null;
+  const strain = activity.whoop?.strain ?? null;
+  const hr = activity.cardio?.avgHr ?? activity.whoop?.avgHr ?? null;
+  const kcal = activity.cardio?.calories ?? activity.whoop?.calories ?? null;
+  const distance = activity.cardio?.distanceKm ?? null;
+  const time =
+    formatActivityTime(activity.startTime) ??
+    formatActivityTime(activity.cardio?.startTimeLocal) ??
+    formatActivityTime(activity.whoop?.startTimeLocal) ??
+    formatActivityTime(activity.workout?.startedAt);
+  return { duration, strain, hr, kcal, distance, time };
+}
+
+export function capitalizeWords(s: string): string {
+  return s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function recoveryBand(pct: number): string {
+  if (pct >= 67) return 'good';
+  if (pct >= 34) return 'moderate';
+  return 'poor';
+}
+
+export function sourceLabel(source: TrainingActivityDetail['sources'][number]): string {
+  if (source === 'logged') return 'Logged';
+  if (source === 'whoop') return 'WHOOP';
+  return 'Strava';
+}
+
+export function groupActivitiesByTime(activities: TrainingActivityDetail[]) {
+  const order: TimeBucket[] = ['Morning', 'Afternoon', 'Evening', 'Unscheduled'];
+  const groups = new Map<TimeBucket, TrainingActivityDetail[]>();
+  for (const b of order) groups.set(b, []);
+  for (const a of activities) {
+    groups.get(timeBucket(a))!.push(a);
+  }
+  return order
+    .map((label) => ({ label, items: groups.get(label)! }))
+    .filter((g) => g.items.length > 0);
+}

@@ -12,8 +12,12 @@ const SPORT_FAMILIES: Record<string, string[]> = {
   run: ['run', 'running', 'virtualrun', 'trailrun', 'jog'],
   ride: ['ride', 'cycling', 'bike', 'virtualride', 'ebikeride', 'gravelride'],
   swim: ['swim', 'swimming'],
-  strength: ['weight', 'strength', 'functional', 'crossfit', 'workout', 'weighttraining'],
   walk: ['walk', 'hike', 'walking'],
+  strength: ['weight', 'strength', 'functional', 'crossfit', 'workout', 'weighttraining'],
+  tennis: ['tennis'],
+  pickleball: ['pickleball'],
+  cricket: ['cricket'],
+  sport: ['sport', 'activity', 'soccer', 'football', 'basketball', 'badminton', 'squash', 'padel', 'other'],
 };
 
 export function sportFamily(sport: string): string | null {
@@ -24,7 +28,7 @@ export function sportFamily(sport: string): string | null {
   return null;
 }
 
-function durationTolerance(aMin: number, bMin: number): number {
+export function durationTolerance(aMin: number, bMin: number): number {
   return Math.max(12, Math.round(Math.max(aMin, bMin) * 0.25));
 }
 
