@@ -110,6 +110,13 @@ export const api = {
       body: JSON.stringify({ maxAgeSeconds }),
     }),
   disconnectStrava: () => request<{ ok: boolean }>('/wearables/strava/disconnect', { method: 'DELETE' }),
+  getRunning: (opts?: { days?: number; date?: string }) => {
+    const params = new URLSearchParams();
+    if (opts?.days != null) params.set('days', String(opts.days));
+    if (opts?.date) params.set('date', opts.date);
+    const q = params.toString();
+    return request<RunningDashboardResponse>(`/running${q ? `?${q}` : ''}`);
+  },
   syncHealthKit: (payload: Record<string, unknown>) =>
     request('/wearables/healthkit/sync', { method: 'POST', body: JSON.stringify(payload) }),
 };
@@ -137,6 +144,7 @@ export interface TodayActivity {
   detail: string;
   meta: string | null;
   startTime: string | null;
+  caloriesKcal: number | null;
 }
 
 export interface TrainingSetDetail {
@@ -269,6 +277,82 @@ export interface TrainingHistoryResponse {
   };
 }
 
+export interface RunningHighlight {
+  date: string;
+  name: string;
+  distanceKm: number;
+  paceMinPerKm: number | null;
+  durationMin: number;
+}
+
+export interface RunningPeriodStats {
+  runs: number;
+  distanceKm: number;
+  movingMin: number;
+  elevationM: number;
+  avgPaceMinPerKm: number | null;
+  avgHr: number | null;
+  bestPace5k: RunningHighlight | null;
+  longestRun: RunningHighlight | null;
+}
+
+export interface RunningWeekBucket {
+  weekStart: string;
+  runs: number;
+  distanceKm: number;
+  movingMin: number;
+  elevationM: number;
+}
+
+export interface StravaRunTotals {
+  count: number;
+  distanceKm: number;
+  movingMin: number;
+  elevationM: number;
+}
+
+export interface RunningDashboardResponse {
+  connected: boolean;
+  configured: boolean;
+  lastSyncAt: string | null;
+  rangeDays: number;
+  endDate: string;
+  period: RunningPeriodStats;
+  thisWeek: RunningPeriodStats;
+  weeklyVolume: RunningWeekBucket[];
+  stravaTotals: {
+    recent4w: StravaRunTotals;
+    ytd: StravaRunTotals;
+    allTime: StravaRunTotals;
+  } | null;
+  runs: Array<{
+    stravaId?: number;
+    name?: string;
+    sport: string;
+    date: string;
+    startTimeLocal?: string | null;
+    durationMin: number;
+    elapsedMin?: number | null;
+    distanceKm?: number | null;
+    calories?: number | null;
+    kilojoules?: number | null;
+    avgHr?: number | null;
+    maxHr?: number | null;
+    hasHeartrate?: boolean | null;
+    avgPaceMinPerKm?: number | null;
+    avgSpeedKmh?: number | null;
+    maxSpeedKmh?: number | null;
+    avgCadence?: number | null;
+    elevationM?: number | null;
+    elevHighM?: number | null;
+    elevLowM?: number | null;
+    relativeEffort?: number | null;
+    avgWatts?: number | null;
+    indoor?: boolean | null;
+    commute?: boolean | null;
+  }>;
+}
+
 export interface TodayCardioSession {
   sport: string;
   date: string;
@@ -339,11 +423,39 @@ export interface EnergyBalanceGoal {
   requiredEnergyDeltaKcal: number;
   burnTargetKcal: number;
   maxEatKcal: number | null;
+  lowBurnDay: boolean;
+  budgetOverKcal: number | null;
   actualEnergyDeltaKcal: number | null;
   gapKcal: number | null;
   onTrack: boolean;
   paceLabel: string;
   detail: string;
+}
+
+export interface CalorieBurnActivity {
+  id: string;
+  title: string;
+  caloriesKcal: number;
+  sources: string[];
+  durationMin: number | null;
+  startTime: string | null;
+}
+
+export interface CalorieBurnSummary {
+  whoopTotalKcal: number | null;
+  whoopConnected: boolean;
+  activities: CalorieBurnActivity[];
+  activitiesTotalKcal: number;
+  baselineKcal: number | null;
+  projection: {
+    dayProgress: number;
+    baselineSoFarKcal: number;
+    baselineProjectedKcal: number;
+    whoopSoFarKcal: number;
+    activitiesTotalKcal: number;
+  } | null;
+  activitiesWithoutCalories: number;
+  note: string | null;
 }
 
 export interface EnergyBalance {
@@ -355,8 +467,18 @@ export interface EnergyBalance {
   scaleMax: number;
   eatenPct: number;
   burnedPct: number | null;
+  burnedProjectedPct: number | null;
   targetPct: number;
   burnTargetPct: number | null;
+  maxEatPct: number | null;
+  lowBurnDay: boolean;
+  caloriesBurnedSoFar: number | null;
+  caloriesBurnedProjected: number | null;
+  baselineBurnProjectedKcal: number | null;
+  activityBurnKcal: number | null;
+  burnedBaselineProjectedPct: number | null;
+  burnedActivityProjectedPct: number | null;
+  usingProjectedBurn: boolean;
   whoopConnected: boolean;
   headline: string;
   detail: string;
@@ -439,13 +561,6 @@ export interface TodayResponse {
     trendKgPerWeek: number | null;
   };
   insights: Array<{ type: 'block' | 'warn' | 'suggest' | 'cap'; text: string }>;
-  rules: {
-    decision: string;
-    hardBlocks: string[];
-    softCaps: string[];
-    warnings: string[];
-    suggestions: string[];
-  };
   recommendations: { workout: string; cardio: string; recovery: string };
   soreness: Record<string, number>;
   topSoreness: Array<[string, number]>;
@@ -479,9 +594,10 @@ export interface TodayResponse {
   whoopScales: WhoopScales;
   coachBrief: {
     headline: string;
+    heroSummary: string;
     priorityAction: string;
     sections: Array<{ title: string; summary: string; bullets: string[] }>;
-    source: 'llm' | 'rules';
+    source: 'llm' | 'fallback';
   };
   whoopDetail: {
     sleepStages: {
@@ -503,6 +619,7 @@ export interface TodayResponse {
     activeCalories: number | null;
   } | null;
   energyBalance: EnergyBalance;
+  calorieBurn: CalorieBurnSummary;
   athleteFacts?: AthleteFacts;
   athleteSnippets?: {
     progression: string | null;
@@ -545,6 +662,7 @@ export interface NutritionMeal {
   id: string;
   mealType: string;
   loggedAt: string;
+  summary: string;
   rawInputText: string | null;
   source: string;
   confidence: number;
@@ -606,6 +724,13 @@ export interface NutritionDayResponse {
     label: string;
     summary: string;
   };
+  insight: {
+    headline: string;
+    summary: string;
+    drivers: Array<{ item: string; meal: string; macro: string; detail: string }>;
+    suggestion: string;
+    source: 'llm' | 'rules';
+  } | null;
   meals: NutritionMeal[];
 }
 

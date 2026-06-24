@@ -528,7 +528,7 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
   for (const [date, list] of Array.from(workoutsByDay.entries())) {
     const existing: WearableImportPayload = dayMap.get(date) ?? { date };
     const prior = existingWorkoutsByDay.get(date) ?? existing.workouts ?? [];
-    existing.workouts = mergeWhoopWorkoutLists(prior, list);
+    existing.workouts = mergeWhoopWorkoutLists(prior, list ?? []);
     dayMap.set(date, existing);
   }
 

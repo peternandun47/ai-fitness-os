@@ -7,17 +7,18 @@ import {
   computeRecoveryBand,
   recompPhaseSignal,
 } from '../services/calculations';
-import { evaluateRules } from '../services/rules-engine';
 import { buildDailyRecommendation } from '../services/recommendation-engine';
-import { classifyIntent, looksLikeOpenChat } from '../services/context-packet';
-import { resolveChatIntent } from '../services/intent-router';
-import { parseSorenessText } from '../services/soreness-parser';
 import { enrichWorkoutSession } from '../services/workout-parser';
 import { formatCoachResponse } from '../services/coach';
-import { buildRulesNarrative } from '../services/coaching-stack';
-import { validateCoachOutput } from '../validators/coach-output';
+import { validateCoachOutput, type CoachValidationContext } from '../validators/coach-output';
 import { isHardCardioSession, formatCardioSummary, formatCardioSessionForLlm } from '../services/cardio-context';
-import { buildCoachLlmUserMessage } from '../services/llm-coach-context';
+import {
+  aggregateRunningStats,
+  buildWeeklyRunningVolume,
+  findBestPaceRun,
+  findLongestRun,
+} from '../services/running-dashboard';
+import { buildWeeklyLlmContext } from '../services/llm-coach-context';
 import {
   countDedupedHardDays,
   dedupeCardioWithWhoop,
@@ -34,13 +35,13 @@ import {
 } from '../services/athlete-context';
 import { buildTodayBriefFingerprint } from '../services/today-brief-cache';
 import { formatRecentDecisionsForLlm } from '../services/coach-decision-history';
-import { parseInjuryUpdate, injuryClarificationMessage } from '../services/injury-update';
+import { parseInjuryUpdateStructured, injuryClarificationMessage } from '../services/injury-update';
 import { compareProgression, formatProgressionNote, compareExerciseProgression, formatExerciseProgressionNotes } from '../services/workout-parser';
 import { formatWeeklyReviewChatResponse, weeklyReviewChatActions } from '../services/weekly-review-chat';
 import { pickDisplayMemoryLine } from '../services/coach-memory';
 import { computeEnergyBalance } from '../services/energy-balance';
 import { computeGoalEnergyPlan } from '../services/goal-energy-plan';
-import type { ContextPacket, CardioSession, CardioSnapshot } from '@ai-fitness-os/shared';
+import type { CardioSession, CardioSnapshot } from '@ai-fitness-os/shared';
 
 describe('calculations', () => {
   it('computes TDEE', () => {
@@ -65,66 +66,6 @@ describe('calculations', () => {
   it('classifies recovery band', () => {
     expect(computeRecoveryBand({ sleepHours: 5, hrvVsBaselinePct: -20, manualEnergy: 4 })).toBe('poor');
     expect(computeRecoveryBand({ sleepHours: 8, hrvVsBaselinePct: 0, manualEnergy: 8 })).toBe('good');
-  });
-});
-
-describe('rules engine', () => {
-  it('blocks running on high leg DOMS', () => {
-    const result = evaluateRules({
-      activity: 'running',
-      soreness: { quads: 7, hip_flexors: 6, adductors: 4, achilles: 2 },
-      injuries: [],
-      recoveryBand: 'good',
-      sleepHours: 7,
-      hrvVsBaselinePct: 0,
-      proteinRemaining: 67,
-      proteinEaten: 98,
-      proteinTarget: 165,
-      fatEaten: 40,
-      fatTarget: 70,
-      caloriesRemaining: 910,
-      weeklyCalorieAvg: 2100,
-      calorieTarget: 2150,
-      weightTrendKgPerWeek: 0,
-      legDomsHigh: true,
-      weeklyLegVolumePercentile: 88,
-      weeklyHardSessions: 2,
-      illnessFlag: false,
-      hourOfDay: 10,
-      achillesPain: 2,
-    });
-
-    expect(result.decision).toBe('blocked');
-    expect(result.rulesFired).toContain('M001');
-    expect(result.hardBlocks).toContain('running');
-  });
-
-  it('blocks running on Achilles pain', () => {
-    const result = evaluateRules({
-      activity: 'running',
-      soreness: { achilles: 5 },
-      injuries: [],
-      recoveryBand: 'moderate',
-      sleepHours: 7,
-      hrvVsBaselinePct: null,
-      proteinRemaining: 50,
-      proteinEaten: 115,
-      proteinTarget: 165,
-      fatEaten: 50,
-      fatTarget: 70,
-      caloriesRemaining: 800,
-      weeklyCalorieAvg: null,
-      calorieTarget: 2150,
-      weightTrendKgPerWeek: null,
-      legDomsHigh: false,
-      weeklyLegVolumePercentile: null,
-      weeklyHardSessions: 0,
-      illnessFlag: false,
-      hourOfDay: 8,
-      achillesPain: 5,
-    });
-
-    expect(result.hardBlocks).toContain('running');
   });
 });
 
@@ -158,7 +99,7 @@ describe('recommendation engine', () => {
     expect(rec.targets.proteinG).toBe(175);
   });
 
-  it('rest day with green WHOOP does not suggest moderate run', () => {
+  it('legacy rest log with green WHOOP coaches as train day', () => {
     const rec = buildDailyRecommendation({
       userId: 'test',
       date: new Date(),
@@ -199,9 +140,54 @@ describe('recommendation engine', () => {
       },
     });
 
+    expect(rec.trainingPosture).toBe('push');
+    expect(rec.signals.readiness).toBe('push');
+    expect(rec.todayCoaching.toLowerCase()).toContain('readiness: push');
+  });
+
+  it('scheduled rest with yellow WHOOP stays active recovery', () => {
+    const rec = buildDailyRecommendation({
+      userId: 'test',
+      date: new Date(),
+      dayType: 'rest',
+      baseCalories: 2150,
+      baseProtein: 165,
+      legDayBump: 200,
+      meals: [],
+      soreness: {},
+      injuries: [],
+      recoveryBand: 'good',
+      sleepHours: 8,
+      hrvVsBaselinePct: 0,
+      manualEnergy: 7,
+      illnessFlag: false,
+      weightHistory: [],
+      weeklyCalorieAvgs: [],
+      calorieTargetBase: 2150,
+      weeklyLegVolumePercentile: null,
+      weeklyHardSessions: 1,
+      legDomsHigh: false,
+      yesterdayWorkoutType: null,
+      whoopRecoveryPct: 52,
+      cardio: {
+        connected: true,
+        lastSyncAt: null,
+        todaySessions: [],
+        yesterdaySessions: [],
+        weekSessions: [],
+        weeklyMinutes: 60,
+        weeklyDistanceKm: { run: 10, ride: 0, swim: 0 },
+        weeklyAvgHr: 140,
+        hardSessionDays7d: 1,
+        hoursSinceLastSession: 30,
+        hoursSinceLastHardCardio: 30,
+        lastSession: null,
+        lastHardSession: null,
+      },
+    });
+
     expect(rec.trainingPosture).toBe('cap');
-    expect(rec.todayCoaching).toMatch(/active recovery/i);
-    expect(rec.todayCoaching).not.toMatch(/45–60|moderate run/i);
+    expect(rec.signals.readiness).toBe('cap');
   });
 
   it('training day with green WHOOP gets push coaching', () => {
@@ -249,77 +235,21 @@ describe('recommendation engine', () => {
     });
 
     expect(rec.trainingPosture).toBe('push');
-    expect(rec.todayCoaching).toMatch(/green light/i);
-    expect(rec.todayCoaching).not.toMatch(/moderate run/i);
+    expect(rec.signals.readiness).toBe('push');
   });
 });
 
-describe('intent classification', () => {
-  it('detects pickleball clearance', () => {
-    expect(classifyIntent('Can I play pickleball today?').type).toBe('activity_clearance');
-    expect(classifyIntent('Can I play pickleball today?').activity).toBe('pickleball');
-  });
-
-  it('detects nutrition status', () => {
-    expect(classifyIntent('How many calories left today?').type).toBe('nutrition_status');
-    expect(classifyIntent('protein remaining?').type).toBe('nutrition_status');
-    expect(classifyIntent('lunch: 2 roti, dal, chicken ~1500 calories').type).toBe('food_log');
-  });
-
-  it('detects soreness logging before workout logging', () => {
-    expect(classifyIntent('Quads are pretty sore today, about 6/10').type).toBe('soreness_log');
-    expect(classifyIntent('Leg day squats 4x8 at 100kg').type).toBe('workout_log');
-    expect(classifyIntent('How did my week go?').type).toBe('weekly_review');
-    expect(classifyIntent('approve adjustment').type).toBe('weekly_review_approve');
-    expect(classifyIntent('My shoulder pain is resolved now').type).toBe('injury_update');
-  });
-
-  it('resolveChatIntent falls back to rules without API key', async () => {
-    const prev = process.env.OPENAI_API_KEY;
-    delete process.env.OPENAI_API_KEY;
-    const intent = await resolveChatIntent('How many calories left today?');
-    expect(intent.type).toBe('nutrition_status');
-    expect(intent.source).toBe('rules');
-    if (prev) process.env.OPENAI_API_KEY = prev;
-  });
-
-  it('resolveChatIntent uses rules fast-path for food_log (no LLM router)', async () => {
-    const prev = process.env.OPENAI_API_KEY;
-    process.env.OPENAI_API_KEY = 'sk-test-should-not-be-called';
-    const intent = await resolveChatIntent('lunch: 2 roti, dal, chicken');
-    expect(intent.type).toBe('food_log');
-    expect(intent.source).toBe('rules');
-    if (prev) process.env.OPENAI_API_KEY = prev;
-    else delete process.env.OPENAI_API_KEY;
-  });
-
-  it('does not mis-route films or casual food mentions as food_log', () => {
-    expect(classifyIntent('The chicken scene in that film was wild').type).toBe('open_chat');
-    expect(classifyIntent('What did you think of Dune 2?').type).toBe('open_chat');
-    expect(classifyIntent('lunch: 2 roti, dal, chicken').type).toBe('food_log');
-  });
-
-  it('routes mental health and cricket theory to open_chat', () => {
-    expect(classifyIntent("I've been feeling really anxious lately").type).toBe('open_chat');
-    expect(classifyIntent('Explain fast bowling biomechanics in cricket').type).toBe('open_chat');
-    expect(looksLikeOpenChat('Recommend a good Netflix series')).toBe(true);
-  });
-
-  it('resolveChatIntent fast-paths open_chat without LLM router', async () => {
-    const prev = process.env.OPENAI_API_KEY;
-    process.env.OPENAI_API_KEY = 'sk-test-should-not-be-called';
-    const intent = await resolveChatIntent('What did you think of Dune 2?');
-    expect(intent.type).toBe('open_chat');
-    expect(intent.source).toBe('rules');
-    if (prev) process.env.OPENAI_API_KEY = prev;
-    else delete process.env.OPENAI_API_KEY;
-  });
-});
-
-describe('soreness parser', () => {
-  it('parses explicit muscle scores', () => {
-    const result = parseSorenessText('Quads 7, adductors 5/10');
-    expect(result.entries).toEqual(
+describe('soreness structured payload', () => {
+  it('parses valid soreness log entries', async () => {
+    const { parseSorenessStructured } = await import('../services/soreness-parser');
+    const result = parseSorenessStructured({
+      entries: [
+        { muscle_group: 'quads', score: 7, pain_vs_soreness: 'sore' },
+        { muscle_group: 'adductors', score: 5, pain_vs_soreness: 'sore' },
+      ],
+      needs_clarification: [],
+    });
+    expect(result?.entries).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ muscleGroup: 'quads', score: 7 }),
         expect.objectContaining({ muscleGroup: 'adductors', score: 5 }),
@@ -327,15 +257,13 @@ describe('soreness parser', () => {
     );
   });
 
-  it('parses qualitative leg soreness', () => {
-    const result = parseSorenessText('Legs are wrecked from yesterday');
-    expect(result.entries.length).toBeGreaterThanOrEqual(3);
-    expect(result.entries.some((e) => e.muscleGroup === 'quads' && e.score >= 7)).toBe(true);
-  });
-
-  it('flags pain vs soreness', () => {
-    const result = parseSorenessText('Achilles pain 5/10');
-    expect(result.entries).toEqual(
+  it('parses pain entries', async () => {
+    const { parseSorenessStructured } = await import('../services/soreness-parser');
+    const result = parseSorenessStructured({
+      entries: [{ muscle_group: 'achilles', score: 5, pain_vs_soreness: 'pain' }],
+      needs_clarification: [],
+    });
+    expect(result?.entries).toEqual(
       expect.arrayContaining([expect.objectContaining({ muscleGroup: 'achilles', score: 5, painVsSoreness: 'pain' })])
     );
   });
@@ -379,37 +307,15 @@ describe('coach output validator', () => {
   });
 
   it('strips invalid number citations', () => {
-    const context: ContextPacket = {
-      request: { type: 'nutrition_status', userQuery: 'test' },
-      user: { phase: 'recomp', goal: 'test', constraints: [] },
-      today: {
-        calories: { eaten: 1240, target: 2150, remaining: 910 },
-        protein: { eaten: 98, target: 165, remaining: 67 },
-      },
-      recovery: { sleepHours: 7, hrvVsBaselinePct: null, manualEnergy: 6, recoveryBand: 'moderate', restingHr: null },
-      soreness: {},
-      training: { yesterdayType: null, hoursSinceLegDay: null, legVolumePercentile: null, last48hHighImpact: false, weeklyHardSessions: 0, weeklyCardioMinutes: null, lastCardioSummary: null, hoursSinceHardCardio: null },
-      injuries: [],
-      rulesResult: { decision: 'allowed', hardBlocks: [], softCaps: [], warnings: [], suggestions: [], rulesFired: [] },
-      computedNumbers: { ONLY_FROM_DB: true },
-      confidence: { overall: 0.9, foodToday: 0.8, soreness: 0.9 },
-      coachBrief: {
-        userQuestion: 'test',
-        requestType: 'nutrition_status',
-        nutrition: 'test',
-        whoop: null,
-        strava: null,
-        trainingLoad: 'test',
-        soreness: 'none',
-        injuries: 'none',
-        rulesVerdict: 'allowed',
-        precomputedAdvice: { workout: 'ok', cardio: 'ok', recovery: 'ok' },
-        citeableNumbers: {
-          calories_remaining: 910,
-          calories_eaten: 1240,
-          calories_target: 2150,
-          protein_remaining: 67,
-        },
+    const context: CoachValidationContext = {
+      calories: { eaten: 1240, target: 2150, remaining: 910 },
+      protein: { eaten: 98, target: 165, remaining: 67 },
+      confidenceOverall: 0.9,
+      citeableNumbers: {
+        calories_remaining: 910,
+        calories_eaten: 1240,
+        calories_target: 2150,
+        protein_remaining: 67,
       },
     };
 
@@ -427,61 +333,6 @@ describe('coach output validator', () => {
 
     expect(validated.numbersCited.some((n) => n.includes('9999'))).toBe(false);
     expect(validated.numbersCited.some((n) => n.includes('910'))).toBe(true);
-  });
-});
-
-describe('rules narrator (coaching stack)', () => {
-  const baseContext: ContextPacket = {
-    request: { type: 'daily_plan', userQuery: 'Should I train legs today?' },
-    user: { phase: 'recomp', goal: 'fat loss', constraints: [] },
-    today: {
-      calories: { eaten: 800, target: 2100, remaining: 1300 },
-      protein: { eaten: 60, target: 150, remaining: 90 },
-    },
-    recovery: { sleepHours: 7, hrvVsBaselinePct: -5, manualEnergy: 6, recoveryBand: 'moderate', restingHr: 58 },
-    soreness: { quads: 6 },
-    training: { yesterdayType: 'legs', hoursSinceLegDay: 20, legVolumePercentile: 80, last48hHighImpact: true, weeklyHardSessions: 3, weeklyCardioMinutes: 90, lastCardioSummary: null, hoursSinceHardCardio: 30 },
-    injuries: [],
-    rulesResult: { decision: 'allowed_with_limits', hardBlocks: [], softCaps: ['cardio_intensity'], warnings: ['Leg soreness elevated'], suggestions: [], rulesFired: ['M001'] },
-    computedNumbers: {
-      workout_recommendation: 'Upper body or light technique work.',
-      cardio_recommendation: 'Easy 30 min spin if you add cardio.',
-      recovery_recommendation: 'Mobility and sleep priority tonight.',
-    },
-    confidence: { overall: 0.85, foodToday: 0.8, soreness: 0.9 },
-    coachBrief: {
-      userQuestion: 'Should I train legs today?',
-      requestType: 'daily_plan',
-      nutrition: 'test',
-      whoop: null,
-      strava: null,
-      trainingLoad: 'test',
-      soreness: 'quads 6',
-      injuries: 'none',
-      rulesVerdict: 'allowed_with_limits',
-      precomputedAdvice: { workout: 'Upper body', cardio: 'Easy spin', recovery: 'Mobility' },
-      citeableNumbers: { calories_remaining: 1300, protein_remaining: 90 },
-    },
-  };
-
-  it('weaves pre-computed recommendations into prose', () => {
-    const out = buildRulesNarrative(baseContext);
-    expect(out.coachMessage).toContain('Upper body or light technique work');
-    expect(out.coachMessage).toContain('1300');
-    expect(out.coachMessage).not.toContain('**Why**');
-  });
-
-  it('nutrition_status explains empty ledger vs estimates', () => {
-    const empty = buildRulesNarrative({
-      ...baseContext,
-      request: { type: 'nutrition_status', userQuery: 'calories left?' },
-      today: {
-        calories: { eaten: 0, target: 2100, remaining: 2100 },
-        protein: { eaten: 0, target: 150, remaining: 150 },
-      },
-    });
-    expect(empty.coachMessage).toMatch(/don't see anything logged/i);
-    expect(empty.coachMessage).toMatch(/plain language/i);
   });
 });
 
@@ -523,63 +374,75 @@ describe('cardio context', () => {
   });
 });
 
-describe('llm coach context', () => {
-  it('builds readable sections for the coach model', () => {
-    const msg = buildCoachLlmUserMessage({
-      request: { type: 'daily_plan', userQuery: 'Can I run today?' },
-      user: { phase: 'recomp', goal: 'cut', constraints: [] },
-      today: {
-        calories: { eaten: 1000, target: 2000, remaining: 1000 },
-        protein: { eaten: 80, target: 160, remaining: 80 },
-      },
-      recovery: {
-        sleepHours: 7,
-        hrvVsBaselinePct: null,
-        manualEnergy: null,
-        recoveryBand: 'good',
-        restingHr: 52,
-        whoopRecoveryPct: 80,
-        whoopStrain: 8,
-        whoopStrain7dAvg: 10,
-        sleepScore: 85,
-        hrvMs: 65,
-        activeCalories: null,
-      },
-      soreness: {},
-      training: {
-        yesterdayType: null,
-        hoursSinceLegDay: null,
-        legVolumePercentile: null,
-        last48hHighImpact: false,
-        weeklyHardSessions: 2,
-        weeklyCardioMinutes: 90,
-        lastCardioSummary: 'run 8km',
-        hoursSinceHardCardio: 30,
-      },
-      injuries: [],
-      rulesResult: { decision: 'allowed', hardBlocks: [], softCaps: [], warnings: [], suggestions: [], rulesFired: [] },
-      computedNumbers: {},
-      confidence: { overall: 0.9, foodToday: 0.9, soreness: 0.9 },
-      coachBrief: {
-        userQuestion: 'Can I run today?',
-        requestType: 'activity_clearance',
-        activity: 'running',
-        nutrition: '1000 kcal left',
-        whoop: 'Recovery: 80%',
-        strava: '7-day unique cardio: 90 min',
-        trainingLoad: 'Recovery band: good',
-        soreness: 'No soreness',
-        injuries: 'None',
-        rulesVerdict: 'Decision: allowed',
-        precomputedAdvice: { workout: 'Go', cardio: 'Easy run OK', recovery: 'Good' },
-        citeableNumbers: { calories_remaining: 1000, whoop_recovery_pct: 80 },
-      },
-    });
+describe('running dashboard', () => {
+  const runs = [
+    {
+      sport: 'run',
+      date: '2026-06-20',
+      durationMin: 50,
+      distanceKm: 10,
+      avgPaceMinPerKm: 5.0,
+      avgHr: 155,
+      elevationM: 80,
+      name: 'Long run',
+    },
+    {
+      sport: 'run',
+      date: '2026-06-22',
+      durationMin: 25,
+      distanceKm: 5.2,
+      avgPaceMinPerKm: 4.8,
+      avgHr: 168,
+      elevationM: 20,
+      name: 'Tempo',
+    },
+    {
+      sport: 'run',
+      date: '2026-06-15',
+      durationMin: 35,
+      distanceKm: 6,
+      avgPaceMinPerKm: 5.8,
+      avgHr: 142,
+      elevationM: 40,
+      name: 'Easy',
+    },
+  ];
 
-    expect(msg).toContain('## User question');
-    expect(msg).toContain('Can I run today?');
-    expect(msg).toContain('## Strava cardio');
-    expect(msg).toContain('whoop_recovery_pct: 80');
+  it('aggregates period stats and highlights', () => {
+    const stats = aggregateRunningStats(runs);
+    expect(stats.runs).toBe(3);
+    expect(stats.distanceKm).toBe(21.2);
+    expect(stats.movingMin).toBe(110);
+    expect(stats.avgPaceMinPerKm).toBeCloseTo(5.2, 1);
+    expect(stats.avgHr).toBe(154);
+    expect(findBestPaceRun(runs)?.name).toBe('Tempo');
+    expect(findLongestRun(runs)?.distanceKm).toBe(10);
+  });
+
+  it('builds weekly volume buckets', () => {
+    const weeks = buildWeeklyRunningVolume(runs, 4, '2026-06-22');
+    expect(weeks).toHaveLength(4);
+    const active = weeks.filter((w) => w.runs > 0);
+    expect(active.length).toBeGreaterThan(0);
+    expect(active.some((w) => w.distanceKm >= 10)).toBe(true);
+  });
+});
+
+describe('llm coach context', () => {
+  it('builds readable weekly metrics brief', () => {
+    const msg = buildWeeklyLlmContext({
+      weightDeltaKg: -0.3,
+      weeklyCalorieAvg: 2100,
+      calorieTargetAvg: 2150,
+      proteinHitRate: 71,
+      proteinHitDays: 5,
+      whoopRecoveryAvg: 64,
+      whoopStrainAvg: 12,
+      phaseSignal: 'on_track',
+    });
+    expect(msg).toContain('## Week metrics');
+    expect(msg).toContain('Protein hit rate: 71%');
+    expect(msg).toContain('protein_hit_rate: 71');
   });
 });
 
@@ -716,7 +579,7 @@ describe('today activities', () => {
     });
 
     expect(activities).toHaveLength(1);
-    expect(activities[0].id).toMatch(/^merged-lift-/);
+    expect(activities[0].id.startsWith('merged-lift-')).toBe(true);
     expect(activities[0].sources).toEqual(['logged', 'whoop']);
     expect(activities[0].detail).toContain('Bench 4x8');
     expect(activities[0].detail).toContain('WHOOP strain 14.2');
@@ -874,7 +737,7 @@ describe('unified activity log', () => {
         confidence: 0.3,
         assumptions: ['Unrecognized items. Generic estimate used.'],
       })
-    ).toContain('placeholder');
+    ).toContain('Logged to your diary');
     expect(formatWorkoutLogMessage({ fatigueScore: 7, totalVolumeKg: 4200 })).toContain('Logged workout.');
     expect(
       formatWorkoutLogMessage(
@@ -916,6 +779,7 @@ describe('nutrition macro status', () => {
         id: '1',
         mealType: 'lunch',
         loggedAt: '',
+        summary: 'Toor dal thick',
         rawInputText: null,
         source: 'chat',
         confidence: 0.9,
@@ -1121,6 +985,7 @@ function mockAthleteContext(): AthleteContext {
         detail: '42 min',
         meta: '42 min',
         startTime: '07:15',
+        caloriesKcal: null,
       },
     ],
     todayWorkouts: [],
@@ -1129,6 +994,8 @@ function mockAthleteContext(): AthleteContext {
     facts: {
       date: '2026-06-23',
       dayType: 'upper',
+      trainingPosture: 'cap',
+      readiness: 'cap',
       illnessFlag: false,
       manualEnergy: 7,
       nutrition: {
@@ -1163,7 +1030,6 @@ function mockAthleteContext(): AthleteContext {
       },
       weight: { latestKg: 80, trendKgPerWeek: -0.2 },
       wearable: { whoopConnected: true, stravaConnected: true, lastSyncAt: null },
-      rules: recommendation.rules,
       recommendations: {
         workout: recommendation.workoutRecommendation,
         cardio: recommendation.cardioRecommendation,
@@ -1181,8 +1047,7 @@ function mockAthleteContext(): AthleteContext {
       trainingLoad: 'Recovery band: moderate',
       soreness: 'quads 5/10',
       injuries: 'achilles (monitor)',
-      rulesVerdict: 'Decision: allowed',
-      recommendations: 'Workout: proceed',
+      signals: 'readiness: cap · schedule: upper · hard_days_7d: 2',
     },
     citeableNumbers: {
       calories_eaten: 1200,
@@ -1218,13 +1083,13 @@ describe('athlete context', () => {
     const ctx = mockAthleteContext();
     const text = formatAthleteContextForToday(ctx, {
       headline: 'Recovery 62%. Easy run OK.',
-      verdict: 'allowed_with_limits',
-      insights: [{ type: 'cap', text: 'Cap run intensity' }],
+      verdict: 'cap',
+      insights: [{ type: 'warn', text: 'quads soreness 7/10' }],
       cardioGoalMinutes: 150,
     });
-    expect(text).toContain('Verdict: allowed_with_limits');
+    expect(text).toContain('Verdict: cap');
     expect(text).toContain('running');
-    expect(text).toContain('Cap run intensity');
+    expect(text).toContain('quads soreness');
   });
 
   it('includes recent decisions and progression in chat prompt', () => {
@@ -1289,23 +1154,27 @@ describe('workout progression', () => {
       compareProgression(
         {
           exercises: [],
-          workoutType: 'leg_day',
+          workoutType: 'lift',
           tags: [],
           totalVolumeKg: 5400,
           fatigueScore: 6,
           muscleGroups: {},
           rpeSessionAvg: null,
           needsClarification: [],
+          durationMin: null,
+          rawSummary: null,
         },
         {
           exercises: [],
-          workoutType: 'leg_day',
+          workoutType: 'lift',
           tags: [],
           totalVolumeKg: 5000,
           fatigueScore: 5,
           muscleGroups: {},
           rpeSessionAvg: null,
           needsClarification: [],
+          durationMin: null,
+          rawSummary: null,
         }
       )
     );
@@ -1330,6 +1199,8 @@ describe('workout progression', () => {
       muscleGroups: {},
       rpeSessionAvg: null,
       needsClarification: [],
+      durationMin: null,
+      rawSummary: null,
     };
     const previous = {
       ...session,
@@ -1348,21 +1219,29 @@ describe('workout progression', () => {
   });
 });
 
-describe('injury update parser', () => {
+describe('injury update payload', () => {
   it('parses resolved shoulder injury', () => {
-    const parsed = parseInjuryUpdate('My shoulder pain is resolved now');
-    expect(parsed?.bodyArea).toBe('shoulder');
+    const parsed = parseInjuryUpdateStructured({
+      body_area: 'shoulder',
+      status: 'resolved',
+      description: 'My shoulder pain is resolved now',
+    });
+    expect(parsed?.body_area).toBe('shoulder');
     expect(parsed?.status).toBe('resolved');
   });
 
   it('parses active achilles flare', () => {
-    const parsed = parseInjuryUpdate('Achilles is flared up badly today');
-    expect(parsed?.bodyArea).toBe('achilles');
+    const parsed = parseInjuryUpdateStructured({
+      body_area: 'achilles',
+      status: 'active',
+      description: 'Achilles is flared up badly today',
+    });
+    expect(parsed?.body_area).toBe('achilles');
     expect(parsed?.status).toBe('active');
   });
 
-  it('returns clarification when body area missing', () => {
-    expect(parseInjuryUpdate('I have some pain today')).toBeNull();
+  it('returns null when payload invalid', () => {
+    expect(parseInjuryUpdateStructured({ body_area: '', status: 'active', description: 'pain' })).toBeNull();
     expect(injuryClarificationMessage()).toContain('shoulder');
   });
 });
@@ -1382,6 +1261,172 @@ describe('weekly review chat', () => {
     const text = formatWeeklyReviewChatResponse(review);
     expect(text).toContain('approve adjustment');
     expect(weeklyReviewChatActions(review)).toHaveLength(1);
+  });
+});
+
+describe('nutrition over-budget insight', () => {
+  it('ranks fat drivers from meal items', async () => {
+    const { buildDeterministicNutritionInsight } = await import('../services/nutrition-insights-llm');
+    const { buildMacroProgress } = await import('../services/nutrition-macro-status');
+
+    const macros = buildMacroProgress({
+      caloriesEaten: 2143,
+      caloriesTarget: 2295,
+      proteinEaten: 163,
+      proteinTarget: 150,
+      fatEaten: 107,
+      carbsEaten: 172,
+      fiberEaten: 20,
+      fatTarget: 64,
+      carbsTarget: 280,
+      fiberTarget: 32,
+      isToday: true,
+      hour: 15,
+    });
+
+    const insight = buildDeterministicNutritionInsight({
+      macros,
+      meals: [
+        {
+          id: 'm1',
+          mealType: 'lunch',
+          loggedAt: new Date().toISOString(),
+          summary: 'Chicken biryani with raita',
+          rawInputText: null,
+          source: 'chat',
+          confidence: 0.82,
+          assumptions: [],
+          calories: 2143,
+          caloriesMin: 0,
+          caloriesMax: 0,
+          protein: 163,
+          proteinMin: 0,
+          proteinMax: 0,
+          fat: 107,
+          carbs: 172,
+          items: [
+            {
+              id: 'i1',
+              displayName: 'chicken biryani',
+              quantityG: 400,
+              prepState: 'cooked',
+              calories: 1600,
+              protein: 90,
+              fat: 72,
+              carbs: 140,
+              confidence: 0.8,
+              caloriesMin: null,
+              caloriesMax: null,
+            },
+            {
+              id: 'i2',
+              displayName: 'raita',
+              quantityG: 150,
+              prepState: 'cooked',
+              calories: 543,
+              protein: 73,
+              fat: 35,
+              carbs: 32,
+              confidence: 0.85,
+              caloriesMin: null,
+              caloriesMax: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(insight).not.toBeNull();
+    expect(insight!.summary).toContain('43');
+    expect(
+      insight!.drivers.some((d) => {
+        const item = d.item.toLowerCase();
+        return item.includes('biryani') || item.includes('raita');
+      })
+    ).toBe(true);
+  });
+});
+
+describe('today hero summary', () => {
+  it('builds narrative hero: changed, win, next — not stat dumps', async () => {
+    const { buildDeterministicHeroSummary, buildHeroInsightSignals } = await import('../services/today-insights-llm');
+    const dashboard = {
+      date: '2026-06-23',
+      headline: 'WHOOP 76%',
+      verdict: 'cap' as const,
+      dayType: 'upper',
+      recoveryBand: 'moderate',
+      calorieAdjustmentReason: null,
+      nutrition: {
+        caloriesEaten: 2143,
+        caloriesTarget: 2295,
+        caloriesRemaining: 152,
+        proteinEaten: 163,
+        proteinTarget: 150,
+        proteinRemaining: 0,
+        fatEaten: 107,
+        carbsEaten: 172,
+        meals: [
+          {
+            mealType: 'lunch',
+            summary: 'Chicken biryani with raita',
+            calories: 2143,
+            protein: 163,
+            fat: 107,
+            carbs: 172,
+          },
+        ],
+      },
+      readiness: { whoopRecoveryPct: 76, whoopSleepScore: 78, sleepHours: 7.2, hrvMs: 68, hrvVsBaselinePct: -5, restingHr: 54 },
+      load: {
+        strainToday: 8.4,
+        strain7dAvg: 11,
+        weeklyHardDays: 2,
+        weeklyCardioMinutes: 95,
+        weeklyCardioGoalMinutes: 180,
+        weeklyRunKm: 12,
+        weeklyRideKm: 0,
+        activeCalories: 420,
+      },
+      training: {
+        todayWorkouts: [],
+        yesterdayType: 'cardio',
+        yesterdayActivities: [{ title: 'Morning run 8km', kind: 'cardio' }],
+      },
+      recommendations: {
+        workout: 'Cap intensity — upper accessories or walk.',
+        cardio: 'Easy 20–30 min if legs feel fresh.',
+        recovery: 'Sleep was OK; HRV slightly below baseline.',
+      },
+      insights: [],
+      activeInjuries: [],
+      topSoreness: [],
+      wearable: { whoopConnected: true },
+    };
+    const signals = buildHeroInsightSignals(
+      {
+        date: '2026-06-23',
+        facts: {
+          recovery: { whoopRecoveryPct: 76, hrvVsBaselinePct: -5 },
+        },
+        activeInjuries: [],
+      } as unknown as Parameters<typeof buildHeroInsightSignals>[0],
+      dashboard,
+      [
+        { date: '2026-06-22', recovery: 82, strain: 14 },
+        { date: '2026-06-23', recovery: 76, strain: 8 },
+      ]
+    );
+    const text = buildDeterministicHeroSummary(dashboard, signals);
+    const lines = text.split('\n');
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    const lower = text.toLowerCase();
+    expect(
+      ['yesterday', 'biryani', 'stacking', 'shapes up'].some((k) => lower.includes(k))
+    ).toBe(true);
+    expect(lower.includes('protein')).toBe(true);
+    expect(['dinner', 'walk', 'rest', 'lean'].some((k) => lower.includes(k))).toBe(true);
+    expect(lower.includes('/ kcal') || lower.includes('/kcal')).toBe(false);
   });
 });
 
@@ -1413,7 +1458,7 @@ describe('energy balance', () => {
     expect(result.netKcal).toBe(-420);
     expect(result.band).toBe('deficit');
     expect(result.burnedPct).toBeGreaterThan(result.eatenPct!);
-    expect(result.detail).toMatch(/fat loss/i);
+    expect(result.detail.toLowerCase()).toContain('fat loss');
   });
 
   it('flags lean-bulk surplus coaching', () => {
@@ -1484,5 +1529,91 @@ describe('goal energy plan', () => {
     });
     expect(plan!.onTrack).toBe(false);
     expect(plan!.gapKcal).toBeGreaterThan(0);
+  });
+
+  it('uses fat-loss cap copy on low-burn day', () => {
+    const plan = computeGoalEnergyPlan({
+      today: '2026-06-21',
+      phase: 'cut',
+      currentWeightKg: 75.1,
+      targetWeightKg: 73,
+      targetDate: '2026-09-01',
+      caloriesTarget: 2295,
+      caloriesEaten: 2143,
+      whoopBurnKcal: 1795,
+    });
+    expect(plan!.lowBurnDay).toBe(true);
+    expect(plan!.maxEatKcal).toBe(1795 - plan!.requiredEnergyDeltaKcal);
+    expect(plan!.budgetOverKcal).toBe(2143 - plan!.maxEatKcal!);
+    expect(plan!.detail.toLowerCase()).toContain("over today's fat-loss cap");
+  });
+
+  it('excludes pace burn from bar scale on low-burn day', () => {
+    const result = computeEnergyBalance({
+      today: '2026-06-21',
+      caloriesEaten: 2143,
+      caloriesTarget: 2295,
+      whoopBurnKcal: 1795,
+      baselineBurnProjectedKcal: 1993,
+      activityBurnKcal: 285,
+      whoopConnected: true,
+      phase: 'cut',
+      proteinEaten: 163,
+      proteinTarget: 150,
+      currentWeightKg: 75.1,
+      targetWeightKg: 73,
+      targetDate: '2026-09-01',
+    });
+    expect(result.usingProjectedBurn).toBe(true);
+    expect(result.baselineBurnProjectedKcal).toBe(1993);
+    expect(result.activityBurnKcal).toBe(285);
+    expect(result.caloriesBurnedProjected).toBe(2278);
+    expect(result.burnTargetPct).toBeNull();
+    expect(result.maxEatPct).not.toBeNull();
+    expect(result.goal?.maxEatKcal).toBe(2278 - result.goal!.requiredEnergyDeltaKcal);
+  });
+});
+
+describe('meal validation', () => {
+  it('applies validator adjustments and lowers confidence when implausible', async () => {
+    const { LOG_MEAL_PAYLOAD_EXAMPLE } = await import('@ai-fitness-os/shared');
+    const { applyMealValidation } = await import('../services/food-llm-validate');
+    const outcome = applyMealValidation(LOG_MEAL_PAYLOAD_EXAMPLE, {
+      plausible: false,
+      calories_kcal: 380,
+      protein_g: 20,
+      carbs_g: 35,
+      fat_g: 16,
+      confidence: 0.7,
+      issues: ['Poha portion may be cooked weight, not raw'],
+      adjusted: true,
+    });
+    expect(outcome.meal.calories_kcal).toBe(380);
+    expect(outcome.adjusted).toBe(true);
+    expect(outcome.meal.confidence).toBeLessThanOrEqual(0.72);
+  });
+});
+
+describe('food-diary payload', () => {
+  it('parses valid log_meal and rejects invalid', async () => {
+    const { parseLogMealPayload, toNormalizedMealLog, macroEstimatesFromDayTotals, LOG_MEAL_PAYLOAD_EXAMPLE } =
+      await import('@ai-fitness-os/shared');
+    const parsed = parseLogMealPayload(LOG_MEAL_PAYLOAD_EXAMPLE);
+    expect(parsed?.calories_kcal).toBe(420);
+    expect(toNormalizedMealLog(parsed!).caloriesKcal).toBe(420);
+    expect(parseLogMealPayload({ description: 'eggs', calories_kcal: 0, protein_g: 10 })).toBeNull();
+    expect(macroEstimatesFromDayTotals({ calories_kcal: 2000, protein_g: 150, carbs_g: 200, fat_g: 70 }).calories).toEqual({
+      best: 2000,
+      min: 2000,
+      max: 2000,
+    });
+  });
+});
+
+describe('meal-display', () => {
+  it('formats meal summary from raw text', async () => {
+    const { formatMealSummary, mealInputForStorage } = await import('../services/meal-display');
+    expect(formatMealSummary('lunch: dal, 2 roti, curd', [])).toBe('lunch: dal, 2 roti, curd');
+    expect(mealInputForStorage('lunch: dal, 2 roti', ['dal', 'roti'])).toBe('lunch: dal, 2 roti');
   });
 });

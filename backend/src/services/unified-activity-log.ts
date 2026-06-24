@@ -1,4 +1,5 @@
-import type { MealType } from '@ai-fitness-os/shared';
+import type { LogMealPayload, MealType } from '@ai-fitness-os/shared';
+import { underscoreToSpace } from '@ai-fitness-os/shared';
 import { query } from '../db/client';
 import {
   logMealFromText,
@@ -7,14 +8,15 @@ import {
   logSorenessFromText,
   getTodayState,
 } from './ledger';
+import { logMealFromStructuredPayload } from './food-diary-execute';
 import { recordLogTurnMemory } from './coach-memory';
 import { invalidateTodayBriefCache } from './today-insights-llm';
+import { resolveAthleteLocalDate } from '../utils/athlete-date';
 import { buildDailyRecommendation } from './recommendation-engine';
 import { buildRecommendationInputFromState } from './wearable-coaching';
 import type { ExerciseProgression } from './workout-parser';
 import { formatExerciseProgressionNotes } from './workout-parser';
 import type { StravaSessionLink, WhoopWorkoutLink } from './activity-wearable-sync';
-import type { ResolvedMealItem } from './food-parser';
 
 export type LogChannel = 'chat' | 'form';
 export type LogIntentType = 'food_log' | 'workout_log' | 'soreness_log';
@@ -67,28 +69,10 @@ export interface FoodLogTotals {
 export function formatFoodLogMessage(
   totals: FoodLogTotals,
   opts?: {
-    resolved?: ResolvedMealItem[];
     needsClarification?: string[];
   }
 ): string {
   const confPct = Math.round(totals.confidence * 100);
-  const isPlaceholder =
-    totals.confidence <= 0.35 &&
-    (totals.assumptions?.some((a) => /generic estimate|unrecognized items/i.test(a)) ?? false);
-
-  if (isPlaceholder) {
-    return [
-      `I couldn't properly parse that meal, so I saved a **placeholder only** (~${Math.round(totals.caloriesBest)} kcal, ${totals.proteinBest}g protein, ${confPct}% confidence).`,
-      '',
-      'That number is **not** a real estimate of what you ate — it means the meal parser did not match your foods (often API offline or billing).',
-      '',
-      'Send again with clear portions, e.g. `lunch: 2 roti, 1 cup dal, chicken curry`. Chat estimates from the coach are **not** saved until logged like this.',
-      opts?.needsClarification?.length ? `\nNeed: ${opts.needsClarification.join('; ')}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-  }
-
   const cal = Math.round(totals.caloriesBest);
   const hasRange =
     totals.caloriesMin != null &&
@@ -106,16 +90,8 @@ export function formatFoodLogMessage(
     `Logged to your diary — ${calLine} · ${macroParts.join(' · ')} (${confPct}% confidence)`,
   ];
 
-  const items = opts?.resolved?.filter((i) => i.displayName);
-  if (items?.length) {
-    lines.push(
-      '',
-      'Items:',
-      ...items.map(
-        (i) =>
-          `• ${i.displayName} (${Math.round(i.quantityG)}g) — ~${Math.round(i.caloriesBest)} kcal, ${Math.round(i.proteinBest * 10) / 10}g protein`
-      )
-    );
+  if (totals.assumptions?.length) {
+    lines.push('', totals.assumptions.map((a) => `• ${a}`).join('\n'));
   }
 
   if (opts?.needsClarification?.length) {
@@ -129,20 +105,16 @@ export async function formatFoodLogMessageWithRemaining(
   userId: string,
   totals: FoodLogTotals,
   opts?: {
-    resolved?: ResolvedMealItem[];
     needsClarification?: string[];
   }
 ): Promise<string> {
   const base = formatFoodLogMessage(totals, opts);
-  const isPlaceholder =
-    totals.confidence <= 0.35 &&
-    (totals.assumptions?.some((a) => /generic estimate|unrecognized items/i.test(a)) ?? false);
-  if (isPlaceholder) return base;
 
   try {
-    const date = new Date().toISOString().split('T')[0];
+    const date = await resolveAthleteLocalDate(userId);
     const state = await getTodayState(userId, date);
-    const recInput = await buildRecommendationInputFromState(userId, date, state);
+    const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] as string[] };
+    const recInput = await buildRecommendationInputFromState(userId, date, state, profile);
     const rec = buildDailyRecommendation(recInput);
     return `${base}\n\n${rec.nutrition.caloriesRemaining} kcal and ${rec.nutrition.proteinRemaining}g protein left today.`;
   } catch {
@@ -195,7 +167,7 @@ export function formatSorenessLogMessage(
   const summary = entries
     .map(
       (e) =>
-        `${e.muscleGroup.replace(/_/g, ' ')} ${e.score}/10${e.painVsSoreness === 'pain' ? ' (pain)' : ''}`
+        `${underscoreToSpace(e.muscleGroup)} ${e.score}/10${e.painVsSoreness === 'pain' ? ' (pain)' : ''}`
     )
     .join(', ');
   return `Logged soreness: ${summary}.`;
@@ -210,8 +182,7 @@ export async function logFoodWithCoachSync(
   const channel = options?.channel ?? 'form';
   const result = await logMealFromText(userId, text, options?.mealType, mealSource(channel));
   const messageOpts = {
-    resolved: result.resolved,
-    needsClarification: result.parsed.needsClarification,
+    needsClarification: result.needsClarification,
   };
   const message =
     channel === 'chat'
@@ -227,6 +198,43 @@ export async function logFoodWithCoachSync(
       channel,
       mealId: result.mealId,
       totals: result.totals,
+    },
+    { includeUserMessage: channel === 'form' }
+  );
+
+  return { ...result, message };
+}
+
+/** Log structured meal payload (LLM/API format) — same DB path as chat log_meal. */
+export async function logStructuredFoodWithCoachSync(
+  userId: string,
+  meal: LogMealPayload,
+  options?: { mealType?: MealType; channel?: LogChannel }
+) {
+  const channel = options?.channel ?? 'form';
+  const date = await resolveAthleteLocalDate(userId);
+  const result = await logMealFromStructuredPayload(
+    userId,
+    date,
+    meal,
+    mealSource(channel),
+    options?.mealType
+  );
+  const message =
+    channel === 'chat'
+      ? await formatFoodLogMessageWithRemaining(userId, result.totals)
+      : formatFoodLogMessage(result.totals);
+
+  await recordLogInCoachContext(
+    userId,
+    meal.description,
+    message,
+    {
+      intent: { type: 'food_log' },
+      channel,
+      mealId: result.mealId,
+      totals: result.totals,
+      structuredMeal: meal,
     },
     { includeUserMessage: channel === 'form' }
   );
@@ -312,7 +320,7 @@ export async function logSorenessEntriesWithCoachSync(
   const userText =
     options?.userText ??
     entries
-      .map((e) => `${e.muscleGroup.replace(/_/g, ' ')} ${e.score}/10`)
+      .map((e) => `${underscoreToSpace(e.muscleGroup)} ${e.score}/10`)
       .join(', ');
   const message = formatSorenessLogMessage(entries);
 

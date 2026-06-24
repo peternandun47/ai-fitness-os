@@ -1,3 +1,4 @@
+import { underscoreToSpace } from '../lib/string-utils';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ProfileTimelineEvent, ProfileTimelineResponse, ProfileTimelineTarget } from '../lib/api';
@@ -90,7 +91,7 @@ export function ProfileTimeline({ data }: { data: ProfileTimelineResponse }) {
           )}
 
           {phaseType && (
-            <span className="ptl-phase">{phaseType.replace(/_/g, ' ')}</span>
+            <span className="ptl-phase">{underscoreToSpace(phaseType)}</span>
           )}
 
           <dl className="ptl-meta">
@@ -318,7 +319,7 @@ function TargetHistory({
           >
             <time dateTime={item.date}>{formatShortDate(item.date)}</time>
             <span className="ptl-target-history-kg">{item.weightKg.toFixed(1)} kg</span>
-            <span className="ptl-target-history-phase">{item.phaseType.replace(/_/g, ' ')}</span>
+            <span className="ptl-target-history-phase">{underscoreToSpace(item.phaseType)}</span>
           </li>
         ))}
       </ol>

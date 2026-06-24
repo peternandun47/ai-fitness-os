@@ -1,3 +1,4 @@
+import { underscoreToSpace } from '../../lib/string-utils';
 import { useState } from 'react';
 import type { AthleteFacts, TodayResponse } from '../../lib/api';
 
@@ -51,14 +52,14 @@ function buildSupplementalSignals(data: TodayResponse): InsightChip[] {
   if (data.topSoreness.length > 0) {
     const sore = data.topSoreness
       .slice(0, 2)
-      .map(([m, s]) => `${m.replace(/_/g, ' ')} ${s}/10`)
+      .map(([m, s]) => `${underscoreToSpace(m)} ${s}/10`)
       .join(', ');
     signals.push({ type: 'warn', text: `Soreness: ${sore}` });
   }
   if (data.activeInjuries.length > 0) {
     signals.push({
       type: 'block',
-      text: `${data.activeInjuries.map((i) => i.body_area.replace(/_/g, ' ')).join(', ')} flagged`,
+      text: `${data.activeInjuries.map((i) => underscoreToSpace(i.body_area)).join(', ')} flagged`,
     });
   }
 
@@ -121,14 +122,14 @@ function buildDataSignals(data: TodayResponse): InsightChip[] {
   if (data.topSoreness.length > 0) {
     const sore = data.topSoreness
       .slice(0, 2)
-      .map(([m, s]) => `${m.replace(/_/g, ' ')} ${s}/10`)
+      .map(([m, s]) => `${underscoreToSpace(m)} ${s}/10`)
       .join(', ');
     signals.push({ type: 'warn', text: `Soreness: ${sore}` });
   }
   if (data.activeInjuries.length > 0) {
     signals.push({
       type: 'block',
-      text: `${data.activeInjuries.map((i) => i.body_area.replace(/_/g, ' ')).join(', ')} flagged`,
+      text: `${data.activeInjuries.map((i) => underscoreToSpace(i.body_area)).join(', ')} flagged`,
     });
   }
 

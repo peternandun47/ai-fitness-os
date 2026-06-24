@@ -192,7 +192,8 @@ export async function applyMemoryUpdates(
       }
       case 'open_loop': {
         if (u.action === 'resolve' && u.key) {
-          openLoops = openLoops.filter((o) => o !== u.key && !o.startsWith(u.key));
+          const key = u.key;
+          openLoops = openLoops.filter((o) => o !== key && !o.startsWith(key));
           applied.push(`Resolved loop: ${u.key}`);
         } else if (u.action === 'append' && !openLoops.includes(val)) {
           openLoops = [...openLoops, val].slice(-MAX_OPEN_LOOPS);

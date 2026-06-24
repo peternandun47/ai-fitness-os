@@ -1,10 +1,21 @@
 import { query, queryOne } from '../db/client';
-import { parseFoodText, resolveFoodItems, aggregateMealTotals } from './food-parser';
-import { parseWorkoutText, enrichWorkoutSession, compareProgression, compareExerciseProgression } from './workout-parser';
+import { mealInputForStorage } from './meal-display';
+import { estimateMealFromText } from './food-llm-estimate';
+import { validateMealPayload } from './food-llm-validate';
+import { toNormalizedMealLog } from '@ai-fitness-os/shared';
+import { parseWorkoutText, enrichWorkoutSession, compareProgression, compareExerciseProgression, parseWorkoutStructured, type ParsedWorkoutSession } from './workout-parser';
 import { getPreviousWorkoutSession } from './workout-progression';
 import { parseSorenessText } from './soreness-parser';
-import { linkLoggedWorkoutToWearables, parseDurationMinFromText } from './activity-wearable-sync';
+import { linkLoggedWorkoutToWearables } from './activity-wearable-sync';
+import { parseDurationMinFromText } from '@ai-fitness-os/shared';
 import type { DayType, MealType } from '@ai-fitness-os/shared';
+import type { ParsedMacroEstimates } from '@ai-fitness-os/shared';
+import { resolveAthleteLocalDate } from '../utils/athlete-date';
+import { addDaysIso } from '../utils/dates';
+
+function macroMid(range: { min: number; max: number }): number {
+  return Math.round((range.min + range.max) / 2);
+}
 
 export async function getOrCreateDailyLog(userId: string, date: string) {
   let log = await queryOne<{ id: string }>(
@@ -13,7 +24,7 @@ export async function getOrCreateDailyLog(userId: string, date: string) {
   );
   if (!log) {
     const inserted = await query<{ id: string }>(
-      `INSERT INTO daily_logs (user_id, log_date) VALUES ($1, $2) RETURNING id`,
+      `INSERT INTO daily_logs (user_id, log_date, day_type) VALUES ($1, $2, 'upper') RETURNING id`,
       [userId, date]
     );
     log = inserted[0];
@@ -27,23 +38,89 @@ export async function logMealFromText(
   mealType: MealType = 'lunch',
   source: 'chat' | 'voice' | 'manual' = 'chat'
 ) {
-  const today = new Date().toISOString().split('T')[0];
-  const dailyLog = await getOrCreateDailyLog(userId, today);
-
-  const profile = await queryOne<{ typical_oil_usage: string }>(
-    'SELECT typical_oil_usage FROM user_profile_constraints WHERE user_id = $1',
-    [userId]
-  );
-
-  const parsed = await parseFoodText(text, userId);
-  const resolved = await resolveFoodItems(
-    parsed.items,
+  const today = await resolveAthleteLocalDate(userId);
+  const estimate = await estimateMealFromText(text, mealType);
+  const validation = await validateMealPayload({
+    description: estimate.description,
+    meal_type: estimate.mealType ?? mealType,
+    calories_kcal: estimate.caloriesKcal,
+    protein_g: estimate.proteinG,
+    carbs_g: estimate.carbsG,
+    fat_g: estimate.fatG,
+    confidence: estimate.confidence,
+  });
+  const normalized = toNormalizedMealLog(validation.meal, mealType);
+  const assumptions = [
+    ...estimate.assumptions,
+    ...validation.validatorNotes.map((n) => `Validator: ${n}`),
+    ...(validation.adjusted ? ['Macros adjusted by validation pass'] : []),
+  ];
+  const result = await logMealFromLlmEstimate(
     userId,
-    (profile?.typical_oil_usage as 'low' | 'medium' | 'high') ?? 'medium'
+    today,
+    {
+      description: normalized.description,
+      mealType: normalized.mealType,
+      caloriesKcal: normalized.caloriesKcal,
+      proteinG: normalized.proteinG,
+      carbsG: normalized.carbsG,
+      fatG: normalized.fatG,
+      confidence: normalized.confidence,
+      assumptions,
+    },
+    source
   );
-  const totals = aggregateMealTotals(resolved);
 
-  const meal = await query<{ id: string }>(
+  return {
+    mealId: result.mealId,
+    totals: result.totals,
+    needsClarification: estimate.needsClarification,
+  };
+}
+
+export interface LlmMealLogInput {
+  description: string;
+  mealType?: MealType;
+  caloriesKcal: number;
+  proteinG: number;
+  carbsG?: number | null;
+  fatG?: number | null;
+  confidence?: number;
+  assumptions?: string[];
+}
+
+/** Save a meal using coach LLM macro estimates (no food-catalog parser). */
+export async function logMealFromLlmEstimate(
+  userId: string,
+  date: string,
+  meal: LlmMealLogInput,
+  source: 'chat' | 'voice' | 'manual' = 'chat'
+) {
+  const dailyLog = await getOrCreateDailyLog(userId, date);
+  const calories = Math.max(0, Math.round(meal.caloriesKcal));
+  const protein = Math.max(0, Math.round(meal.proteinG * 10) / 10);
+  const fat = meal.fatG != null ? Math.max(0, Math.round(meal.fatG)) : 0;
+  const carbs = meal.carbsG != null ? Math.max(0, Math.round(meal.carbsG)) : 0;
+  const confidence = meal.confidence ?? 0.78;
+  const margin = Math.max(40, Math.round(calories * 0.12));
+
+  const totals = {
+    caloriesBest: calories,
+    caloriesMin: Math.max(0, calories - margin),
+    caloriesMax: calories + margin,
+    proteinBest: protein,
+    fatBest: fat,
+    carbsBest: carbs,
+    confidence,
+    assumptions: meal.assumptions?.length
+      ? meal.assumptions
+      : ['Coach LLM estimate from natural language'],
+  };
+
+  const mealType = meal.mealType ?? 'lunch';
+  const storedInput = mealInputForStorage(meal.description.trim(), []);
+
+  const row = await query<{ id: string }>(
     `INSERT INTO meals
       (user_id, daily_log_id, meal_type, raw_input_text, source, confidence, assumptions_json,
        calories_best, calories_min, calories_max, protein_best, protein_min, protein_max, fat_best, carbs_best)
@@ -52,8 +129,8 @@ export async function logMealFromText(
     [
       userId,
       dailyLog.id,
-      parsed.mealType ?? mealType,
-      text,
+      mealType,
+      storedInput,
       source,
       totals.confidence,
       JSON.stringify(totals.assumptions),
@@ -68,41 +145,87 @@ export async function logMealFromText(
     ]
   );
 
-  for (const item of resolved) {
-    await query(
-      `INSERT INTO meal_items
-        (meal_id, food_id, display_name, quantity, unit, prep_state, calories_best, protein_best, fat_best, carbs_best, range_json, confidence)
-       VALUES ($1, $2, $3, $4, 'g', $5, $6, $7, $8, $9, $10, $11)`,
-      [
-        meal[0].id,
-        item.foodId,
-        item.displayName,
-        item.quantityG,
-        item.prepState,
-        item.caloriesBest,
-        item.proteinBest,
-        item.fatBest,
-        item.carbsBest,
-        JSON.stringify({ min: item.caloriesMin, max: item.caloriesMax }),
-        item.confidence,
-      ]
-    );
-  }
-
-  return { mealId: meal[0].id, totals, parsed, resolved };
+  return { mealId: row[0].id, totals };
 }
 
-export async function logWorkoutFromText(
+/** Remove all meals for a calendar day (empty food diary). */
+export async function clearDayMeals(userId: string, date: string) {
+  const dailyLog = await getOrCreateDailyLog(userId, date);
+  const deleted = await query<{ id: string }>(
+    'DELETE FROM meals WHERE daily_log_id = $1 RETURNING id',
+    [dailyLog.id]
+  );
+  return { clearedCount: deleted.length, date };
+}
+
+/** Replace all meals for a day with one macro-estimate day total. */
+export async function replaceDayMealsWithMacroEstimates(
   userId: string,
-  text: string,
+  date: string,
+  estimates: ParsedMacroEstimates
+) {
+  if (!estimates.calories) {
+    throw new Error('Need calorie estimate to set day total');
+  }
+
+  const dailyLog = await getOrCreateDailyLog(userId, date);
+  await query('DELETE FROM meals WHERE daily_log_id = $1', [dailyLog.id]);
+
+  const calMid = macroMid(estimates.calories);
+  const proMid = estimates.protein ? macroMid(estimates.protein) : 0;
+  const fatMid = estimates.fat ? macroMid(estimates.fat) : 0;
+  const carbsMid = estimates.carbs ? macroMid(estimates.carbs) : 0;
+
+  const totals = {
+    caloriesBest: calMid,
+    caloriesMin: estimates.calories.min,
+    caloriesMax: estimates.calories.max,
+    proteinBest: proMid,
+    fatBest: fatMid,
+    carbsBest: carbsMid,
+    confidence: 0.82,
+    assumptions: ['Day total from coach macro estimate — earlier meal logs replaced'],
+  };
+
+  const meal = await query<{ id: string }>(
+    `INSERT INTO meals
+      (user_id, daily_log_id, meal_type, raw_input_text, source, confidence, assumptions_json,
+       calories_best, calories_min, calories_max, protein_best, protein_min, protein_max, fat_best, carbs_best)
+     VALUES ($1, $2, 'dinner', $3, 'chat', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+     RETURNING id`,
+    [
+      userId,
+      dailyLog.id,
+      'Day total (macro estimate)',
+      totals.confidence,
+      JSON.stringify(totals.assumptions),
+      totals.caloriesBest,
+      totals.caloriesMin,
+      totals.caloriesMax,
+      totals.proteinBest,
+      estimates.protein
+        ? Math.round(totals.proteinBest * 0.88 * 10) / 10
+        : totals.proteinBest,
+      estimates.protein
+        ? Math.round(totals.proteinBest * 1.12 * 10) / 10
+        : totals.proteinBest,
+      totals.fatBest,
+      totals.carbsBest,
+    ]
+  );
+
+  return { mealId: meal[0].id, totals };
+}
+
+export async function logWorkoutFromSession(
+  userId: string,
+  session: ParsedWorkoutSession,
+  rawInputText: string,
   source: 'chat' | 'voice' | 'manual' = 'chat'
 ) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = await resolveAthleteLocalDate(userId);
   const dailyLog = await getOrCreateDailyLog(userId, today);
-
-  const parsed = await parseWorkoutText(text);
-  const session = enrichWorkoutSession(parsed);
-  const durationMin = parseDurationMinFromText(text);
+  const durationMin = session.durationMin ?? parseDurationMinFromText(rawInputText);
 
   const workout = await query<{ id: string }>(
     `INSERT INTO workouts
@@ -112,7 +235,7 @@ export async function logWorkoutFromText(
     [
       userId,
       dailyLog.id,
-      text,
+      rawInputText,
       source,
       session.workoutType,
       durationMin,
@@ -154,7 +277,7 @@ export async function logWorkoutFromText(
 
   const dayType: DayType =
     session.workoutType === 'cardio' || session.workoutType === 'walk' || session.workoutType === 'sport'
-      ? 'cardio'
+      ? 'sport'
       : (session.muscleGroups.quads ?? 0) + (session.muscleGroups.glutes ?? 0) > 8
         ? 'leg'
         : 'upper';
@@ -169,11 +292,32 @@ export async function logWorkoutFromText(
   return { workoutId: workout[0].id, session, whoopLink, stravaLink, progression, exerciseProgression };
 }
 
+export async function logWorkoutFromStructured(
+  userId: string,
+  raw: unknown,
+  source: 'chat' | 'voice' | 'manual' = 'chat'
+) {
+  const session = parseWorkoutStructured(raw);
+  if (!session) throw new Error('Invalid workout payload');
+  const rawText = session.rawSummary?.trim() || 'Logged workout';
+  return logWorkoutFromSession(userId, session, rawText, source);
+}
+
+export async function logWorkoutFromText(
+  userId: string,
+  text: string,
+  source: 'chat' | 'voice' | 'manual' = 'chat'
+) {
+  const parsed = await parseWorkoutText(text);
+  const session = enrichWorkoutSession(parsed);
+  return logWorkoutFromSession(userId, session, text, source);
+}
+
 export async function logSoreness(
   userId: string,
   entries: Array<{ muscleGroup: string; score: number; painVsSoreness?: 'sore' | 'pain' }>
 ) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = await resolveAthleteLocalDate(userId);
   const dailyLog = await getOrCreateDailyLog(userId, today);
 
   for (const e of entries) {
@@ -186,7 +330,7 @@ export async function logSoreness(
 }
 
 export async function logSorenessFromText(userId: string, text: string) {
-  const parsed = parseSorenessText(text);
+  const parsed = await parseSorenessText(text);
   if (parsed.entries.length > 0) {
     await logSoreness(userId, parsed.entries);
   }
@@ -194,7 +338,7 @@ export async function logSorenessFromText(userId: string, text: string) {
 }
 
 export async function logBodyweight(userId: string, weightKg: number, isFasted = false) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = await resolveAthleteLocalDate(userId);
   const existing = await queryOne<{ id: string }>(
     `SELECT id FROM bodyweight_logs
      WHERE user_id = $1 AND logged_at::date = $2::date
@@ -276,9 +420,7 @@ export async function getTodayState(userId: string, date: string) {
     [userId]
   );
 
-  const yesterday = new Date(date);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().split('T')[0];
+  const yesterdayStr = addDaysIso(date, -1);
 
   const yesterdayWorkout = await queryOne<{ workout_type: string; muscle_groups_json: Record<string, number> }>(
     `SELECT workout_type, muscle_groups_json FROM workouts w

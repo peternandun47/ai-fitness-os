@@ -21,12 +21,16 @@ export interface NutritionDayScore {
   summary: string;
 }
 
+const HIGH_FIBER_KEYWORDS = [
+  'dal', 'rajma', 'chana', 'bean', 'lentil', 'sabzi', 'palak', 'bhindi', 'gobi',
+  'beans', 'salad', 'fruit', 'apple', 'banana', 'oats', 'vegetable', 'spinach',
+] as const;
+const MED_FIBER_KEYWORDS = ['rice', 'idli', 'dosa', 'roti', 'chapati', 'naan', 'bread', 'paratha'] as const;
+
 function fiberFactorForName(name: string): number {
   const n = name.toLowerCase();
-  if (/dal|rajma|chana|bean|lentil|sabzi|palak|bhindi|gobi|beans|salad|fruit|apple|banana|oats|vegetable|spinach/.test(n)) {
-    return 0.22;
-  }
-  if (/rice|idli|dosa|roti|chapati|naan|bread|paratha/.test(n)) return 0.1;
+  if (HIGH_FIBER_KEYWORDS.some((k) => n.includes(k))) return 0.22;
+  if (MED_FIBER_KEYWORDS.some((k) => n.includes(k))) return 0.1;
   return 0.14;
 }
 

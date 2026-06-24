@@ -49,7 +49,11 @@ describe('whoop detail helpers', () => {
   describe('normalizeLocalTime', () => {
     it('parses ISO timestamps to local HH:mm', () => {
       const result = normalizeLocalTime('2025-06-19T14:30:00.000Z');
-      expect(result).toMatch(/^\d{1,2}:\d{2}$/);
+      expect(result).not.toBeNull();
+      expect(result!.includes(':')).toBe(true);
+      const [h, m] = result!.split(':');
+      expect(Number.isFinite(Number(h))).toBe(true);
+      expect(Number.isFinite(Number(m))).toBe(true);
     });
 
     it('keeps plain HH:mm values', () => {

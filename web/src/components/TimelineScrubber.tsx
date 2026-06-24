@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { underscoreToSpace } from '../lib/string-utils';
 import type {
   ProfileTimelineEvent,
   ProfileTimelinePhaseBand,
@@ -347,7 +348,7 @@ function PhaseLegend({ bands }: { bands: ProfileTimelinePhaseBand[] }) {
     <div className="ptl-scrub-legend">
       {types.map((t) => (
         <span key={t} className={`ptl-scrub-legend-item ptl-scrub-legend--${t}`}>
-          {PHASE_LABELS[t] ?? t.replace(/_/g, ' ')}
+          {PHASE_LABELS[t] ?? underscoreToSpace(t)}
         </span>
       ))}
     </div>

@@ -7,15 +7,23 @@ import routes from './routes';
 import { whoopWebhookHandler } from './routes/whoop-webhook';
 import { startWhoopPolling } from './services/whoop-poll';
 import { startStravaPolling } from './services/strava-poll';
+import { APP_NAME } from './config/brand';
 import { isLlmConfigured, llmModel } from './services/llm-config';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+const appUrl = process.env.APP_URL?.replace(/\/$/, '');
 
 const webDist = path.resolve(__dirname, '../../web/dist');
 const hasWebBuild = fs.existsSync(path.join(webDist, 'index.html'));
 
-app.use(cors());
+app.use(
+  cors(
+    process.env.NODE_ENV === 'production' && appUrl
+      ? { origin: [appUrl, appUrl.replace(/^http:/, 'https:')], credentials: true }
+      : undefined
+  )
+);
 
 // WHOOP webhooks need raw body for HMAC signature verification (before JSON parser)
 app.post(
@@ -49,7 +57,7 @@ if (hasWebBuild) {
 } else {
   app.get('/', (_req, res) => {
     res.json({
-      name: 'AI Fitness OS API',
+      name: `${APP_NAME} API`,
       status: 'running',
       web: 'Run `npm run dev` from project root for browser UI at http://localhost:5173',
       api: '/api',
@@ -60,7 +68,7 @@ if (hasWebBuild) {
 app.listen(PORT, () => {
   const llmConfigured = isLlmConfigured();
   const model = llmModel();
-  console.log(`AI Fitness OS API running on http://localhost:${PORT}`);
+  console.log(`${APP_NAME} API running on http://localhost:${PORT}`);
   console.log(
     llmConfigured
       ? `AI coach enabled (${model}) — food/workout parsing, chat, Today brief, weekly review`

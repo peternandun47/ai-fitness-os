@@ -117,9 +117,7 @@ export function ActivityRow({
           </div>
 
           {expandable && (
-            <span className={`trn-row-chevron${expanded ? ' trn-row-chevron-open' : ''}`} aria-hidden>
-              ›
-            </span>
+            <span className={`trn-row-chevron${expanded ? ' trn-row-chevron-open' : ''}`} aria-hidden />
           )}
         </button>
 

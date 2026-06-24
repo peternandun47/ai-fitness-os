@@ -1,4 +1,5 @@
 import { query, queryOne } from '../db/client';
+import { spacesToUnderscore } from '@ai-fitness-os/shared';
 import {
   compareProgression,
   formatProgressionNote,
@@ -39,7 +40,7 @@ async function loadWorkoutExercises(workoutId: string): Promise<ParsedWorkoutSes
 
     exercises.push({
       name: ex.exercise_name,
-      canonicalId: ex.exercise_canonical_id ?? ex.exercise_name.toLowerCase().replace(/\s+/g, '_'),
+      canonicalId: ex.exercise_canonical_id ?? spacesToUnderscore(ex.exercise_name.toLowerCase()),
       muscleGroups: ex.muscle_groups ?? [],
       fatigueWeight: 1.5,
       sets: setRows.map((s) => ({
@@ -93,6 +94,8 @@ export async function getPreviousWorkoutSession(
     muscleGroups: row.muscle_groups_json ?? {},
     rpeSessionAvg: row.rpe_session_avg != null ? Number(row.rpe_session_avg) : null,
     needsClarification: [],
+    durationMin: null,
+    rawSummary: null,
   };
 }
 
@@ -127,6 +130,8 @@ export async function loadTodayProgressionNote(userId: string, date: string): Pr
     muscleGroups: latest.muscle_groups_json ?? {},
     rpeSessionAvg: latest.rpe_session_avg != null ? Number(latest.rpe_session_avg) : null,
     needsClarification: [],
+    durationMin: null,
+    rawSummary: null,
   };
 
   const previous = await getPreviousWorkoutSession(userId, latest.workout_type, date);

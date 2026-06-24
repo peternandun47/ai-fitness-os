@@ -13,6 +13,23 @@ export function toIsoDateString(value: unknown): string {
   return String(value).slice(0, 10);
 }
 
+/** Calendar date (YYYY-MM-DD) for a moment in the given IANA timezone. */
+export function localDateInTimezone(now: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+/** Add days to a YYYY-MM-DD string (timezone-neutral calendar math). */
+export function addDaysIso(iso: string, days: number): string {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 export function compareIsoDatesDesc(a: unknown, b: unknown): number {
   return toIsoDateString(b).localeCompare(toIsoDateString(a));
 }

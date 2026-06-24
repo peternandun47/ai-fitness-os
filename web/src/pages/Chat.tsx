@@ -7,6 +7,7 @@ import { CoachMessage } from '../components/coach/CoachMessage';
 import { CoachComposer } from '../components/coach/CoachComposer';
 import { TypingIndicator } from '../components/coach/TypingIndicator';
 import { ContextBar } from '../components/ui/ContextBar';
+import { Alert } from '../components/ui/Alert';
 
 interface Msg {
   id: string;
@@ -105,7 +106,7 @@ export default function ChatPage() {
   const composerBusy = loading || typingMessageId != null;
 
   if (bootLoading) return <ChatSkeleton />;
-  if (error) return <div className="alert alert-error">{error}</div>;
+  if (error) return <Alert tone="error">{error}</Alert>;
 
   return (
     <div className="coach-page coach-page-ambient">

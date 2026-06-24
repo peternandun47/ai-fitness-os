@@ -1,4 +1,3 @@
-import { classifyIntent } from './context-packet';
 import type { ChatMessageRow } from './ui-context';
 
 const LOG_INTENTS = new Set(['food_log', 'workout_log', 'soreness_log']);
@@ -98,9 +97,7 @@ function pairChatTurns(messages: ChatMessageRow[]): ChatTurn[] {
     const user = messages[i];
     const assistant = messages[i + 1]?.role === 'assistant' ? messages[i + 1] : undefined;
     const intentType =
-      assistant?.intentType ??
-      intentFromMetadata(assistant?.metadata) ??
-      classifyIntent(user.content).type;
+      assistant?.intentType ?? intentFromMetadata(assistant?.metadata) ?? 'chat';
     const isLog = LOG_INTENTS.has(intentType);
 
     turns.push({ user, assistant, intentType, isLog });
@@ -181,6 +178,19 @@ function trimToCharBudget(text: string, budget: number): string {
 export function intentFromMetadata(meta: unknown): string | undefined {
   if (!meta || typeof meta !== 'object') return undefined;
   const m = meta as Record<string, unknown>;
+
+  const actions = m.actions;
+  if (Array.isArray(actions)) {
+    if (actions.includes('log_meal') || actions.includes('macro_day_total') || actions.includes('clear_day_meals')) {
+      return 'food_log';
+    }
+    if (actions.includes('log_workout')) return 'workout_log';
+    if (actions.includes('log_soreness')) return 'soreness_log';
+    if (actions.includes('weekly_review_approve')) return 'weekly_review_approve';
+    if (actions.includes('weekly_review')) return 'weekly_review';
+    if (actions.includes('injury_update')) return 'injury_update';
+  }
+
   const intent = m.intent;
   if (intent && typeof intent === 'object' && intent !== null && 'type' in intent) {
     return String((intent as { type: string }).type);

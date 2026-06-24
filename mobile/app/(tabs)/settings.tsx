@@ -67,7 +67,7 @@ export default function SettingsScreen() {
 
       <View style={styles.disclaimer}>
         <Text style={styles.disclaimerText}>
-          AI Fitness OS provides fitness and nutrition guidance, not medical advice.
+          Apex provides fitness and nutrition guidance, not medical advice.
           Consult a physician or PT for injury treatment.
         </Text>
       </View>

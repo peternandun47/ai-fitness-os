@@ -1,28 +1,35 @@
-import type { CoachRecommendation, ContextPacket } from '@ai-fitness-os/shared';
+import type { CoachRecommendation } from '@ai-fitness-os/shared';
+import { removeWhitespace, stripUnknownNumberTokens } from '@ai-fitness-os/shared';
+
+export interface CoachValidationContext {
+  citeableNumbers: Record<string, string | number | null>;
+  calories: { eaten: number; target: number; remaining: number };
+  protein: { eaten: number; target: number; remaining: number };
+  confidenceOverall: number;
+}
 
 export function validateCoachOutput(
   output: CoachRecommendation,
-  context: ContextPacket
+  context: CoachValidationContext
 ): CoachRecommendation {
   const allowedValues = new Set<string>();
 
-  for (const [key, val] of Object.entries(context.coachBrief.citeableNumbers)) {
+  for (const [key, val] of Object.entries(context.citeableNumbers)) {
     if (val != null) allowedValues.add(`${key}:${val}`);
   }
 
-  allowedValues.add(`calories_remaining:${context.today.calories.remaining}`);
-  allowedValues.add(`calories_eaten:${context.today.calories.eaten}`);
-  allowedValues.add(`calories_target:${context.today.calories.target}`);
-  allowedValues.add(`protein_remaining:${context.today.protein.remaining}`);
-  allowedValues.add(`protein_eaten:${context.today.protein.eaten}`);
-  allowedValues.add(`protein_target:${context.today.protein.target}`);
+  allowedValues.add(`calories_remaining:${context.calories.remaining}`);
+  allowedValues.add(`calories_eaten:${context.calories.eaten}`);
+  allowedValues.add(`calories_target:${context.calories.target}`);
+  allowedValues.add(`protein_remaining:${context.protein.remaining}`);
+  allowedValues.add(`protein_eaten:${context.protein.eaten}`);
+  allowedValues.add(`protein_target:${context.protein.target}`);
 
   const validatedCited = output.numbersCited.filter((cited) => {
-    const normalized = cited.replace(/\s/g, '');
-    return [...allowedValues].some((a) => normalized.includes(a.replace(/\s/g, '')));
+    const normalized = removeWhitespace(cited);
+    return [...allowedValues].some((a) => normalized.includes(removeWhitespace(a)));
   });
 
-  // Strip hallucinated numbers from rationale (basic guard)
   const safeBullets = output.rationaleBullets.map((b) => stripUnknownNumbers(b, context));
 
   return {
@@ -30,26 +37,30 @@ export function validateCoachOutput(
     coachMessage: output.coachMessage
       ? stripUnknownNumbers(output.coachMessage, context)
       : output.coachMessage,
-    numbersCited: validatedCited.length ? validatedCited : [
-      `calories_remaining:${context.today.calories.remaining}`,
-      `protein_remaining:${context.today.protein.remaining}`,
-    ],
+    numbersCited: validatedCited.length
+      ? validatedCited
+      : [
+          `calories_remaining:${context.calories.remaining}`,
+          `protein_remaining:${context.protein.remaining}`,
+        ],
     rationaleBullets: safeBullets,
-    confidence: Math.min(output.confidence, context.confidence.overall + 0.1),
+    confidence: Math.min(output.confidence, context.confidenceOverall + 0.1),
   };
 }
 
-function stripUnknownNumbers(text: string, context: ContextPacket): string {
-  const known = new Set([
-    context.today.calories.eaten,
-    context.today.calories.target,
-    context.today.calories.remaining,
-    context.today.protein.eaten,
-    context.today.protein.target,
-    context.today.protein.remaining,
-  ].map(String));
+function stripUnknownNumbers(text: string, context: CoachValidationContext): string {
+  const known = new Set(
+    [
+      context.calories.eaten,
+      context.calories.target,
+      context.calories.remaining,
+      context.protein.eaten,
+      context.protein.target,
+      context.protein.remaining,
+    ].map(String)
+  );
 
-  return text.replace(/\b\d+\.?\d*\b/g, (match) => (known.has(match) ? match : '[computed]'));
+  return stripUnknownNumberTokens(text, known);
 }
 
 export function validateWeeklyNumbersCited(

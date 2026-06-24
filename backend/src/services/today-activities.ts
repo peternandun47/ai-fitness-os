@@ -1,12 +1,14 @@
 import type { CardioSession } from '@ai-fitness-os/shared';
+import { parseMergedCardioId, underscoreToSpace } from '@ai-fitness-os/shared';
 
 import { formatCardioSummary } from './cardio-context';
+import { type WhoopWorkoutDetail } from './whoop-detail';
 
 import { sessionOverlapsWhoopWorkout } from './wearable-dedup';
 
 import type { ImportedWorkoutRow } from './cardio-context';
 
-import { formatWhoopWorkoutLine, normalizeLocalTime, type WhoopWorkoutDetail } from './whoop-detail';
+import { pickActivityCalories } from './calorie-burn';
 
 import {
 
@@ -33,8 +35,7 @@ import {
   parseDurationMinFromText,
 
 } from './activity-wearable-sync';
-
-
+import { formatWhoopWorkoutLine, normalizeLocalTime } from './whoop-detail';
 
 export type TodayActivitySource = 'logged' | 'whoop' | 'strava';
 
@@ -55,6 +56,8 @@ export interface TodayActivity {
   meta: string | null;
 
   startTime: string | null;
+
+  caloriesKcal: number | null;
 
 }
 
@@ -120,7 +123,7 @@ function whoopToImported(w: WhoopWorkoutDetail): ImportedWorkoutRow {
 
 function formatTitle(sport: string): string {
 
-  return sport.replace(/_/g, ' ');
+  return underscoreToSpace(sport);
 
 }
 
@@ -268,6 +271,8 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
           startTime: whoop.startTimeLocal ?? startTimeFromLogged(w.started_at),
 
+          caloriesKcal: pickActivityCalories(whoop.calories, null),
+
         });
 
         continue;
@@ -282,7 +287,7 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
         .slice(0, 3)
 
-        .map(([k]) => k.replace(/_/g, ' '));
+        .map(([k]) => underscoreToSpace(k));
 
 
 
@@ -301,6 +306,8 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
         meta: `${Math.round(Number(w.total_volume_kg))} kg · fatigue ${Number(w.fatigue_score)}/10`,
 
         startTime: startTimeFromLogged(w.started_at),
+
+        caloriesKcal: null,
 
       });
 
@@ -362,6 +369,8 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
       startTime,
 
+      caloriesKcal: pickActivityCalories(whoop?.calories, strava?.calories ?? null),
+
     });
 
   }
@@ -406,6 +415,8 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
         startTime: session.startTimeLocal ?? whoop.startTimeLocal,
 
+        caloriesKcal: pickActivityCalories(whoop.calories, session.calories),
+
       });
 
       continue;
@@ -442,6 +453,8 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
       startTime: whoop.startTimeLocal,
 
+      caloriesKcal: pickActivityCalories(whoop.calories, null),
+
     });
 
   }
@@ -466,9 +479,11 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
       detail: formatCardioSummary(session),
 
-      meta: activityMeta(session.durationMin, session.startTimeLocal),
+      meta: activityMeta(session.durationMin, session.startTimeLocal ?? null),
 
-      startTime: session.startTimeLocal,
+      startTime: session.startTimeLocal ?? null,
+
+      caloriesKcal: pickActivityCalories(null, session.calories),
 
     });
 
@@ -496,22 +511,8 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
 
 
-export function parseMergedCardioId(id: string): { loggedIdx: number; whoopIdx: number; stravaIdx: number } | null {
-
-  const m = id.match(/^merged-cardio-(\d+)-w(-?\d+)-s(-?\d+)$/);
-
-  if (!m) return null;
-
-  return {
-
-    loggedIdx: Number(m[1]),
-
-    whoopIdx: Number(m[2]),
-
-    stravaIdx: Number(m[3]),
-
-  };
-
+export function parseMergedCardioIdFromActivityId(id: string) {
+  return parseMergedCardioId(id);
 }
 
 

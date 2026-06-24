@@ -1,3 +1,9 @@
+import {
+  firstWord,
+  spacesToUnderscore,
+  stringIncludesAny,
+  underscoreToSpace,
+} from '@ai-fitness-os/shared';
 import { query } from '../db/client';
 import { getTodayState } from './ledger';
 import { buildRecommendationInputFromState } from './wearable-coaching';
@@ -27,7 +33,20 @@ export function formatRecentChatForLlm(messages: ChatMessageRow[], maxTurns = 8)
     .join('\n');
 }
 
-export async function getChatHistory(userId: string, limit = 50): Promise<ChatMessageRow[]> {
+export interface GetChatHistoryOptions {
+  /** Omit profile-coach messages from main coach thread. */
+  excludeProfile?: boolean;
+}
+
+export async function getChatHistory(
+  userId: string,
+  limit = 100,
+  opts?: GetChatHistoryOptions
+): Promise<ChatMessageRow[]> {
+  const channelFilter = opts?.excludeProfile
+    ? `AND (metadata_json IS NULL OR COALESCE(metadata_json->>'channel', '') <> 'profile')`
+    : '';
+
   const rows = await query<{
     id: string;
     role: string;
@@ -35,8 +54,14 @@ export async function getChatHistory(userId: string, limit = 50): Promise<ChatMe
     created_at: string;
     metadata_json: unknown;
   }>(
-    `SELECT id, role, content, created_at, metadata_json FROM chat_messages
-     WHERE user_id = $1 ORDER BY created_at ASC LIMIT $2`,
+    `SELECT id, role, content, created_at, metadata_json FROM (
+       SELECT id, role, content, created_at, metadata_json
+       FROM chat_messages
+       WHERE user_id = $1 ${channelFilter}
+       ORDER BY created_at DESC
+       LIMIT $2
+     ) recent
+     ORDER BY created_at ASC`,
     [userId, limit]
   );
   return rows.map((r) => ({
@@ -53,6 +78,19 @@ export async function getChatHistory(userId: string, limit = 50): Promise<ChatMe
 function intentFromMetadata(meta: unknown): string | undefined {
   if (!meta || typeof meta !== 'object') return undefined;
   const m = meta as Record<string, unknown>;
+
+  const actions = m.actions;
+  if (Array.isArray(actions)) {
+    if (actions.includes('log_meal') || actions.includes('macro_day_total') || actions.includes('clear_day_meals')) {
+      return 'food_log';
+    }
+    if (actions.includes('log_workout')) return 'workout_log';
+    if (actions.includes('log_soreness')) return 'soreness_log';
+    if (actions.includes('weekly_review_approve')) return 'weekly_review_approve';
+    if (actions.includes('weekly_review')) return 'weekly_review';
+    if (actions.includes('injury_update')) return 'injury_update';
+  }
+
   const intent = m.intent;
   if (intent && typeof intent === 'object' && intent !== null && 'type' in intent) {
     return String((intent as { type: string }).type);
@@ -78,15 +116,15 @@ export async function buildChatSuggestions(userId: string): Promise<string[]> {
 
   const sports = profile.sports ?? [];
   for (const sport of sports.slice(0, 2)) {
-    suggestions.push(`Can I do ${sport.replace(/_/g, ' ')} today?`);
+    suggestions.push(`Can I do ${underscoreToSpace(sport)} today?`);
   }
 
   if (recInput.whoopRecoveryPct != null && recInput.whoopRecoveryPct < 50) {
     suggestions.push(`WHOOP recovery is ${Math.round(recInput.whoopRecoveryPct)}%. Should I train?`);
   } else if (recInput.cardio?.lastSession) {
     suggestions.push(`I did ${recInput.cardio.lastSession.sport} recently. What cardio today?`);
-  } else if (rec.rules.decision === 'allowed_with_limits') {
-    suggestions.push('What are my training limits today?');
+  } else if (rec.readiness === 'cap') {
+    suggestions.push('How should I train smart today?');
   }
 
   if (Object.keys(state.soreness).some((k) => (state.soreness[k] ?? 0) >= 6)) {
@@ -104,7 +142,7 @@ export async function buildChatSuggestions(userId: string): Promise<string[]> {
 }
 
 export async function buildChatGreeting(userId: string): Promise<string | null> {
-  const history = await getChatHistory(userId, 1);
+  const history = await getChatHistory(userId, 1, { excludeProfile: true });
   if (history.length > 0) return null;
 
   const date = new Date().toISOString().split('T')[0];
@@ -153,14 +191,17 @@ export async function getRecentWorkoutExamples(userId: string, limit = 5): Promi
 export function buildTimeGreeting(userName: string | null, at = new Date()): string {
   const hour = at.getHours();
   const period = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const first = userName?.trim().split(/\s+/)[0];
+  const first = userName?.trim() ? firstWord(userName.trim()) : undefined;
   return first ? `${period}, ${first}` : period;
 }
 
+const RUN_SPORT_KEYS = ['run', 'trail', 'jog', 'marathon'] as const;
+const ENDURANCE_SPORT_KEYS = ['ride', 'cycl', 'bike', 'swim'] as const;
+
 export function weeklyCardioGoalMinutes(sports: string[]): number {
-  const normalized = sports.map((s) => s.toLowerCase().replace(/\s+/g, '_'));
-  if (normalized.some((s) => /run|trail|jog|marathon/.test(s))) return 300;
-  if (normalized.some((s) => /ride|cycl|bike|swim/.test(s))) return 240;
+  const normalized = sports.map((s) => spacesToUnderscore(s.toLowerCase()));
+  if (normalized.some((s) => stringIncludesAny(s, RUN_SPORT_KEYS))) return 300;
+  if (normalized.some((s) => stringIncludesAny(s, ENDURANCE_SPORT_KEYS))) return 240;
   if (normalized.length > 0) return 180;
   return 120;
 }

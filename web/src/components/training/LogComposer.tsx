@@ -46,9 +46,9 @@ export function LogComposer({
         </button>
       </div>
       {logResult && (
-        <div className={`alert ${logResult.startsWith('Error') ? 'alert-error' : 'alert-success'}`}>
+        <p className={`trn-log-result${logResult.startsWith('Error') ? ' trn-log-result-error' : ''}`}>
           {logResult}
-        </div>
+        </p>
       )}
       {examples.length > 0 && (
         <div className="trn-composer-chips">

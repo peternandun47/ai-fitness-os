@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { TrainingHistoryDay } from '../../lib/api';
-import { formatDayLabel, formatDayNum, formatWeekday } from './utils';
+import { formatDayLabel, formatDayNum, formatDayType, formatWeekday } from './utils';
 import { MetaChip } from './PageHeader';
 
 export function HistoryDayCard({ day }: { day: TrainingHistoryDay }) {
@@ -20,7 +20,7 @@ export function HistoryDayCard({ day }: { day: TrainingHistoryDay }) {
           <div className="trn-history-head">
             <span className="trn-history-title">{formatDayLabel(day.date)}</span>
             <MetaChip tone={day.dayType === 'leg' ? 'leg' : 'neutral'}>
-              {day.dayType.replace(/_/g, ' ')}
+              {formatDayType(day.dayType)}
             </MetaChip>
           </div>
 
@@ -64,7 +64,7 @@ export function HistoryDayCard({ day }: { day: TrainingHistoryDay }) {
           )}
         </div>
 
-        <span className="trn-history-arrow" aria-hidden>›</span>
+        <span className="trn-history-arrow" aria-hidden />
       </Link>
     </li>
   );

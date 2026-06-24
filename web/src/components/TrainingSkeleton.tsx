@@ -1,6 +1,6 @@
 export function TrainingSkeleton({ variant = 'daily' }: { variant?: 'daily' | 'history' }) {
   return (
-    <div className="trn-page">
+    <div className="ui-page trn-page">
       <div className="trn-skeleton-header">
         <div style={{ flex: 1 }}>
           <div className="skeleton skeleton-eyebrow" />

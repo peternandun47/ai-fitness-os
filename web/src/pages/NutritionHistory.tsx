@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, NutritionHistoryResponse } from '../lib/api';
 import { StatTile } from '../components/StatTile';
 import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
+import { Alert } from '../components/ui/Alert';
 import { Panel } from '../components/ui/Panel';
 
 type Preset = '7d' | '30d' | 'custom';
@@ -65,7 +66,7 @@ export default function NutritionHistoryPage() {
   }, [load]);
 
   return (
-    <div className="ui-page ui-page-utility nutrition-page">
+    <div className="ui-page nut-page nut-page-history">
       <PageHeader
         eyebrow="Nutrition"
         title="History"
@@ -73,8 +74,8 @@ export default function NutritionHistoryPage() {
         actions={<HeaderLink to="/food">Today</HeaderLink>}
       />
 
-      <Panel title="Range">
-        <div className="segmented nutrition-preset-tabs">
+      <Panel title="Date range" className="nut-history-range-panel">
+        <div className="segmented nut-segmented nut-history-tabs">
           {(['7d', '30d', 'custom'] as const).map((p) => (
             <button
               key={p}
@@ -88,31 +89,31 @@ export default function NutritionHistoryPage() {
         </div>
 
         {preset === 'custom' && (
-          <div className="nutrition-custom-range">
-            <label>
-              From
+          <div className="nut-history-custom">
+            <label className="nut-history-date-field">
+              <span>From</span>
               <input type="date" value={customStart} max={customEnd} onChange={(e) => setCustomStart(e.target.value)} />
             </label>
-            <label>
-              To
+            <label className="nut-history-date-field">
+              <span>To</span>
               <input type="date" value={customEnd} min={customStart} max={todayIso()} onChange={(e) => setCustomEnd(e.target.value)} />
             </label>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void load()} disabled={loading}>
+            <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => void load()} disabled={loading}>
               Apply
             </button>
           </div>
         )}
       </Panel>
 
-      {error && <div className="alert alert-error">{error}</div>}
+      {error && <Alert tone="error">{error}</Alert>}
 
       {data && (
         <>
-          <section className="card nutrition-history-summary">
-            <h2 className="card-title">
+          <section className="nut-history-hero">
+            <p className="nut-history-range-label">
               {data.startDate} → {data.endDate}
-            </h2>
-            <div className="stat-grid stat-grid-4">
+            </p>
+            <div className="nut-history-stats">
               <StatTile label="Days logged" value={`${data.summary.daysLogged} / ${data.summary.daysInRange}`} />
               <StatTile
                 label="Avg calories"
@@ -126,17 +127,16 @@ export default function NutritionHistoryPage() {
               />
               <StatTile label="Protein hit rate" value={String(data.summary.proteinHitRate)} unit="%" />
             </div>
-            <p className="nutrition-history-totals">
-              Period total: {data.summary.totalCaloriesEaten.toLocaleString()} kcal · {data.summary.totalProteinEaten}g protein
+            <p className="nut-history-totals">
+              Period total: {data.summary.totalCaloriesEaten.toLocaleString()} kcal ·{' '}
+              {data.summary.totalProteinEaten}g protein
             </p>
           </section>
 
-          <section className="card">
-            <h2 className="card-title">Daily breakdown</h2>
-            <p className="card-subtitle">Tap a day to see full meal detail.</p>
-
-            <div className="nutrition-history-table-wrap">
-              <table className="nutrition-history-table">
+          <Panel title="Daily breakdown" className="nut-history-table-panel">
+            <p className="nut-history-table-hint">Tap a day to see full meal detail.</p>
+            <div className="nut-history-table-wrap">
+              <table className="nut-history-table">
                 <thead>
                   <tr>
                     <th>Date</th>
@@ -149,40 +149,51 @@ export default function NutritionHistoryPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.days.map((day) => (
-                    <tr key={day.date} className={day.mealCount === 0 ? 'nutrition-history-row-empty' : ''}>
-                      <td>
-                        <Link to={`/food/${day.date}`} className="nutrition-history-day-link">
-                          {formatDayLabel(day.date)}
-                          <span className="nutrition-history-iso">{day.date}</span>
-                        </Link>
-                      </td>
-                      <td>{day.mealCount || '—'}</td>
-                      <td>{day.mealCount ? day.caloriesEaten : '—'}</td>
-                      <td>{day.mealCount ? `${day.proteinEaten}g` : '—'}</td>
-                      <td className="nutrition-history-muted">
-                        {day.caloriesTarget} kcal · {day.proteinTarget}g
-                      </td>
-                      <td>{day.mealCount ? day.caloriesRemaining : '—'}</td>
-                      <td>
-                        {day.mealCount > 0 ? (
-                          <span className={`nutrition-hit-badge${day.proteinHit ? ' hit' : ''}`}>
-                            {day.proteinHit ? '✓' : '—'}
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {data.days.map((day) => {
+                    const calPct =
+                      day.mealCount > 0 && day.caloriesTarget > 0
+                        ? Math.min(100, Math.round((day.caloriesEaten / day.caloriesTarget) * 100))
+                        : 0;
+                    return (
+                      <tr key={day.date} className={day.mealCount === 0 ? 'nut-history-row-empty' : ''}>
+                        <td>
+                          <Link to={`/food/${day.date}`} className="nut-history-day-link">
+                            <span className="nut-history-day-label">{formatDayLabel(day.date)}</span>
+                            <span className="nut-history-day-iso">{day.date}</span>
+                            {day.mealCount > 0 && (
+                              <span className="nut-history-day-bar" aria-hidden>
+                                <span className="nut-history-day-bar-fill" style={{ width: `${calPct}%` }} />
+                              </span>
+                            )}
+                          </Link>
+                        </td>
+                        <td>{day.mealCount || '—'}</td>
+                        <td>{day.mealCount ? day.caloriesEaten.toLocaleString() : '—'}</td>
+                        <td>{day.mealCount ? `${day.proteinEaten}g` : '—'}</td>
+                        <td className="nut-history-muted">
+                          {day.caloriesTarget.toLocaleString()} kcal · {day.proteinTarget}g
+                        </td>
+                        <td>{day.mealCount ? day.caloriesRemaining.toLocaleString() : '—'}</td>
+                        <td>
+                          {day.mealCount > 0 ? (
+                            <span className={`nut-hit-badge${day.proteinHit ? ' nut-hit-badge-yes' : ''}`}>
+                              {day.proteinHit ? '✓' : '—'}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-          </section>
+          </Panel>
         </>
       )}
 
-      {loading && !data && <div className="nutrition-skeleton" aria-hidden />}
+      {loading && !data && <div className="nut-skeleton" aria-hidden />}
     </div>
   );
 }

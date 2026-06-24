@@ -1,4 +1,5 @@
 import type { WearableDailyMetrics } from '@ai-fitness-os/shared';
+import { parseTimezoneOffsetMinutes } from '@ai-fitness-os/shared';
 import type { WhoopWorkoutDetail } from './whoop-detail';
 
 /** Calendar date in the member's WHOOP timezone (YYYY-MM-DD). */
@@ -6,13 +7,11 @@ export function whoopMetricDate(iso: string, timezoneOffset?: string | null): st
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.split('T')[0];
 
-  const m = timezoneOffset?.match(/^([+-])(\d{2}):(\d{2})$/);
-  if (!m) {
+  const offsetMin = parseTimezoneOffsetMinutes(timezoneOffset);
+  if (offsetMin == null) {
     return iso.split('T')[0];
   }
 
-  const sign = m[1] === '+' ? 1 : -1;
-  const offsetMin = sign * (Number(m[2]) * 60 + Number(m[3]));
   const local = new Date(d.getTime() + offsetMin * 60_000);
   const y = local.getUTCFullYear();
   const mo = String(local.getUTCMonth() + 1).padStart(2, '0');

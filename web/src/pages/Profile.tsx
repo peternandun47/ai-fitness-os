@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { api, type ProfileSnapshot, type ProfileUpdatePayload, type ProfileTimelineResponse } from '../lib/api';
 import { ProfileChatPanel } from '../components/ProfileChatPanel';
 import { ProfileTimeline } from '../components/ProfileTimeline';
+import { Alert } from '../components/ui/Alert';
 import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
+import { Panel } from '../components/ui/Panel';
 
 const PHASES = [
   { value: 'recomp', label: 'Body recomposition' },
@@ -103,11 +105,9 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <div className="profile-page">
-        <header className="page-header">
-          <p className="eyebrow">Profile</p>
-          <h1 className="page-title">Loading…</h1>
-        </header>
+      <div className="ui-page ui-page-utility profile-page">
+        <PageHeader eyebrow="Profile" title="Loading…" />
+        <div className="ui-skeleton" style={{ height: '12rem' }} aria-hidden />
       </div>
     );
   }
@@ -128,55 +128,51 @@ export default function ProfilePage() {
         }
       />
 
-      {msg && (
-        <div className={`alert ${msg === 'Profile saved.' ? 'alert-success' : 'alert-error'}`}>{msg}</div>
-      )}
+      {msg && <Alert tone={msg === 'Profile saved.' ? 'success' : 'error'}>{msg}</Alert>}
 
       {timeline && <ProfileTimeline data={timeline} />}
 
       <div className="profile-layout">
         <div className="profile-form-column">
-          <section className="card">
-            <h2 className="card-title">Basics</h2>
+          <Panel title="Basics">
             <div className="profile-fields profile-fields-2">
               <Field label="Name">
-                <input className="input" value={form.name} onChange={(e) => setField('name', e.target.value)} />
+                <input className="ui-input input" value={form.name} onChange={(e) => setField('name', e.target.value)} />
               </Field>
               <Field label="Sex">
-                <select className="input" value={form.sex} onChange={(e) => setField('sex', e.target.value)}>
+                <select className="ui-input input" value={form.sex} onChange={(e) => setField('sex', e.target.value)}>
                   <option value="male">Male</option>
                   <option value="female">Female</option>
                   <option value="other">Other</option>
                 </select>
               </Field>
               <Field label="Birth date">
-                <input className="input" type="date" value={form.birthDate} onChange={(e) => setField('birthDate', e.target.value)} />
+                <input className="ui-input input" type="date" value={form.birthDate} onChange={(e) => setField('birthDate', e.target.value)} />
               </Field>
               <Field label="Height (cm)">
-                <input className="input" type="number" value={form.heightCm} onChange={(e) => setField('heightCm', e.target.value)} />
+                <input className="ui-input input" type="number" value={form.heightCm} onChange={(e) => setField('heightCm', e.target.value)} />
               </Field>
               <Field label="Weight (kg)">
-                <input className="input" type="number" step="0.1" value={form.weightKg} onChange={(e) => setField('weightKg', e.target.value)} />
+                <input className="ui-input input" type="number" step="0.1" value={form.weightKg} onChange={(e) => setField('weightKg', e.target.value)} />
               </Field>
             </div>
-          </section>
+          </Panel>
 
-          <section className="card">
-            <h2 className="card-title">Goals</h2>
+          <Panel title="Goals">
             <div className="profile-fields profile-fields-2">
               <Field label="Phase">
-                <select className="input" value={form.phaseType} onChange={(e) => setField('phaseType', e.target.value)}>
+                <select className="ui-input input" value={form.phaseType} onChange={(e) => setField('phaseType', e.target.value)}>
                   {PHASES.map((p) => (
                     <option key={p.value} value={p.value}>{p.label}</option>
                   ))}
                 </select>
               </Field>
               <Field label="Target weight (kg)">
-                <input className="input" type="number" step="0.1" value={form.targetWeightKg} onChange={(e) => setField('targetWeightKg', e.target.value)} />
+                <input className="ui-input input" type="number" step="0.1" value={form.targetWeightKg} onChange={(e) => setField('targetWeightKg', e.target.value)} />
               </Field>
               <Field label="Target date" wide>
                 <input
-                  className="input"
+                  className="ui-input input"
                   type="date"
                   value={form.targetDate}
                   onChange={(e) => setField('targetDate', e.target.value)}
@@ -203,33 +199,31 @@ export default function ProfilePage() {
               </Field>
               <Field label="Sports & activities" wide>
                 <input
-                  className="input"
+                  className="ui-input input"
                   value={form.sports}
                   onChange={(e) => setField('sports', e.target.value)}
                   placeholder="running, strength, pickleball"
                 />
               </Field>
             </div>
-          </section>
+          </Panel>
 
-          <section className="card">
-            <h2 className="card-title">Calorie plan</h2>
+          <Panel title="Calorie plan">
             <div className="profile-fields profile-fields-3">
               <Field label="Base calories (kcal)">
-                <input className="input" type="number" value={form.baseCalories} onChange={(e) => setField('baseCalories', e.target.value)} />
+                <input className="ui-input input" type="number" value={form.baseCalories} onChange={(e) => setField('baseCalories', e.target.value)} />
               </Field>
               <Field label="Daily protein (g)">
-                <input className="input" type="number" value={form.baseProtein} onChange={(e) => setField('baseProtein', e.target.value)} />
+                <input className="ui-input input" type="number" value={form.baseProtein} onChange={(e) => setField('baseProtein', e.target.value)} />
               </Field>
               <Field label="Leg day bump (kcal)">
-                <input className="input" type="number" value={form.legDayBump} onChange={(e) => setField('legDayBump', e.target.value)} />
+                <input className="ui-input input" type="number" value={form.legDayBump} onChange={(e) => setField('legDayBump', e.target.value)} />
               </Field>
             </div>
-          </section>
+          </Panel>
 
           {injuries.length > 0 && (
-            <section className="card">
-              <h2 className="card-title">Injuries & constraints</h2>
+            <Panel title="Injuries & constraints">
               <ul className="profile-injury-list">
                 {injuries.map((i) => (
                   <li key={i.body_area}>
@@ -239,7 +233,7 @@ export default function ProfilePage() {
                 ))}
               </ul>
               <p className="profile-injury-hint">Update injuries in the main Coach chat.</p>
-            </section>
+            </Panel>
           )}
         </div>
 

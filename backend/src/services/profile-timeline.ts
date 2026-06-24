@@ -1,3 +1,4 @@
+import { titleCaseWords, underscoreToSpace } from '@ai-fitness-os/shared';
 import { query, queryOne } from '../db/client';
 import { toIsoDateString } from '../utils/dates';
 
@@ -392,7 +393,7 @@ export async function buildProfileTimeline(
 }
 
 function formatPhase(phase: string): string {
-  return phase.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return titleCaseWords(underscoreToSpace(phase));
 }
 
 function formatWeekLabel(dateStr: unknown): string {

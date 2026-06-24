@@ -79,7 +79,7 @@ export function applyTargets(
 export function computeMacrosForQuantity(
   per100g: { calories: number; protein: number; fat: number; carbs: number },
   quantityG: number
-): MacroRange & { fat: number; carbs: number } {
+): MacroRange & { protein: number; fat: number; carbs: number } {
   const factor = quantityG / 100;
   const uncertainty = 0.12;
   const best = {

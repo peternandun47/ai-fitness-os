@@ -43,7 +43,7 @@ export default function OnboardingScreen() {
 
   const steps = [
     <View key="0">
-      <Text style={styles.title}>Welcome to AI Fitness OS</Text>
+      <Text style={styles.title}>Welcome to Apex</Text>
       <Text style={styles.body}>Chat logs your food and workouts. The ledger computes. The coach explains with numbers you can trust.</Text>
     </View>,
     <View key="1">

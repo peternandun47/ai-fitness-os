@@ -1,13 +1,15 @@
-import type { EnergyBalance } from '../../lib/api';
+import type { CalorieBurnSummary, EnergyBalance } from '../../lib/api';
 import { ProgressRing } from '../ProgressRing';
 import { HeroSurface, RingCell, RingDock } from '../ui/HeroSurface';
-import { useRingSize } from '../ui/useRingSize';
+import { useHeroRingSize } from '../ui/useRingSize';
+import { CalorieBurnBreakdown } from './CalorieBurnBreakdown';
 import { EnergyBalanceBar } from './EnergyBalanceBar';
 
 export function TodayHero({
   verdict,
   headline,
   energyBalance,
+  calorieBurn,
   nutrition,
   readiness,
   recoveryScore,
@@ -19,6 +21,7 @@ export function TodayHero({
   verdict: string;
   headline: string;
   energyBalance: EnergyBalance;
+  calorieBurn: CalorieBurnSummary;
   nutrition: {
     caloriesEaten: number;
     caloriesTarget: number;
@@ -34,7 +37,7 @@ export function TodayHero({
   strainMax: number;
   whoopConnected?: boolean;
 }) {
-  const ringSize = useRingSize();
+  const ringSize = useHeroRingSize();
   const recovery = readiness.whoopRecoveryPct ?? recoveryScore ?? null;
   const strain = strainToday ?? strainScore ?? null;
 
@@ -47,7 +50,10 @@ export function TodayHero({
       unit: 'kcal',
       color: 'var(--metric-calories)',
       centerMode: 'remaining' as const,
-      detail: `${nutrition.caloriesRemaining} left`,
+      detail:
+        nutrition.caloriesEaten > 0
+          ? `${nutrition.caloriesEaten} eaten`
+          : `${nutrition.caloriesTarget} budget`,
       centerText: undefined as string | undefined,
     },
     {
@@ -58,7 +64,10 @@ export function TodayHero({
       unit: 'g',
       color: 'var(--metric-protein)',
       centerMode: 'remaining' as const,
-      detail: `${nutrition.proteinRemaining}g left`,
+      detail:
+        nutrition.proteinEaten > 0
+          ? `${nutrition.proteinEaten}g eaten`
+          : `${nutrition.proteinTarget}g target`,
       centerText: undefined,
     },
     {
@@ -69,8 +78,8 @@ export function TodayHero({
       unit: '%',
       color: 'var(--metric-recovery)',
       centerMode: 'current' as const,
-      centerText: recovery != null ? undefined : 'n/a',
-      detail: recovery == null && whoopConnected ? 'syncing' : undefined,
+      centerText: recovery != null ? undefined : '—',
+      detail: recovery != null ? 'WHOOP' : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
     },
     {
       key: 'strain' as const,
@@ -80,8 +89,8 @@ export function TodayHero({
       unit: '',
       color: 'var(--metric-strain)',
       centerMode: 'current' as const,
-      centerText: strain != null ? undefined : 'n/a',
-      detail: strain != null ? `of ${strainMax}` : whoopConnected ? 'syncing' : 'connect WHOOP',
+      centerText: strain != null ? undefined : '—',
+      detail: strain != null ? `of ${strainMax}` : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
     },
   ];
 
@@ -91,7 +100,7 @@ export function TodayHero({
       headline={headline}
       belowHeadline={<EnergyBalanceBar balance={energyBalance} />}
     >
-      <RingDock>
+      <RingDock footer={<CalorieBurnBreakdown burn={calorieBurn} energyBalance={energyBalance} />}>
         {rings.map((ring, i) => (
           <RingCell key={ring.key} metric={ring.key} stagger={i as 0 | 1 | 2 | 3}>
             <ProgressRing
@@ -104,6 +113,7 @@ export function TodayHero({
               centerMode={ring.centerMode}
               centerText={ring.centerText}
               detail={ring.detail}
+              variant="hero"
             />
           </RingCell>
         ))}

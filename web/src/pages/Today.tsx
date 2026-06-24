@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, TodayActivity, TodayResponse } from '../lib/api';
-import { MacroBar } from '../components/MacroBar';
-import { StatTile } from '../components/StatTile';
-import { TodaySkeleton } from '../components/TodaySkeleton';
+import { api, TodayResponse } from '../lib/api';
+import { TodayNutritionCard } from '../components/today/TodayNutritionCard';
+import { TodayReadinessCard } from '../components/today/TodayReadinessCard';
+import { TodayTrainingCard } from '../components/today/TodayTrainingCard';
 import { TodayHero } from '../components/today/TodayHero';
 import { TodayBrief } from '../components/today/TodayBrief';
-import { WhoopWeekChart } from '../components/today/WhoopWeekChart';
-import { SleepStagesBar } from '../components/today/SleepStagesBar';
+import { TodaySkeleton } from '../components/TodaySkeleton';
 import { resolveWhoopDayView } from '../lib/whoop-sleep';
-import { formatDecimal, formatStrain, toNum } from '../lib/format';
+import { formatStrain } from '../lib/format';
 import { Panel } from '../components/ui/Panel';
+import { Alert } from '../components/ui/Alert';
 import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+import { underscoreToSpace } from '../lib/string-utils';
+import { formatDayType } from '../components/training/utils';
 const LIVE_REFRESH_MS = 45_000;
 const WHOOP_MIN_AGE_SEC = 40;
 const STRAVA_MIN_AGE_SEC = 280;
@@ -59,7 +61,7 @@ export default function TodayPage() {
     }
   }, [data?.date, data?.wearable.trend, selectedWhoopDay]);
 
-  if (error) return <div className="alert alert-error">{error}</div>;
+  if (error) return <Alert tone="error">{error}</Alert>;
   if (!data) return <TodaySkeleton />;
 
   const strainMax = data.whoopScales.strainMax;
@@ -73,9 +75,12 @@ export default function TodayPage() {
     todaySleepStages: data.whoopDetail?.sleepStages,
     todayWorkouts: data.whoopDetail?.workouts,
   });
-  const { activeDate: activeWhoopDay, sleepStages: selectedSleepStages, workouts: selectedWhoopWorkouts, showSleepEmpty } =
+  const { activeDate: activeWhoopDay, sleepStages: selectedSleepStages, showSleepEmpty } =
     whoopDayView;
-  const sleepDateLabel = String(activeWhoopDay).slice(5).replace('-', '/');
+  const sleepDateLabel = (() => {
+    const s = String(activeWhoopDay);
+    return `${s.slice(5, 7)}/${s.slice(8, 10)}`;
+  })();
   const footerSleepHours =
     whoopDayView.footerSleepHours ??
     data.readiness.sleepHours ??
@@ -90,10 +95,10 @@ export default function TodayPage() {
         chips={
           <>
             {data.user.phase && (
-              <MetaChip>{data.user.phase.replace(/_/g, ' ')}</MetaChip>
+              <MetaChip>{underscoreToSpace(data.user.phase)}</MetaChip>
             )}
             <MetaChip tone={data.dayType === 'leg' ? 'leg' : 'neutral'}>
-              {data.dayType.replace(/_/g, ' ')}
+              {formatDayType(data.dayType)}
             </MetaChip>
             <MetaChip tone={recoveryChipTone(data.recoveryBand)}>
               {data.recoveryBand} recovery
@@ -118,8 +123,9 @@ export default function TodayPage() {
       <div className="tod-above-fold">
         <TodayHero
           verdict={data.verdict}
-          headline={data.coachBrief?.headline ?? data.headline}
+          headline={data.coachBrief?.heroSummary ?? data.coachBrief?.headline ?? data.headline}
           energyBalance={data.energyBalance}
+          calorieBurn={data.calorieBurn}
           nutrition={data.nutrition}
           readiness={data.readiness}
           recoveryScore={data.wearable.recoveryScore}
@@ -132,207 +138,25 @@ export default function TodayPage() {
 
       <div className="tod-bleed">
         <div className="tod-tri-grid">
-          <Panel title="Nutrition" action="/food" actionLabel="View all" accent="calories" className="tod-tri-nutrition">
-          <MacroBar
-            label="Calories"
-            current={data.nutrition.caloriesEaten}
-            target={data.nutrition.caloriesTarget}
-            unit=" kcal"
-            color="var(--metric-calories)"
-            remaining={data.nutrition.caloriesRemaining}
+          <TodayNutritionCard nutrition={data.nutrition} calorieTarget={data.targets.caloriesKcal} />
+          <TodayReadinessCard
+            data={data}
+            strainMax={strainMax}
+            activeWhoopDay={activeWhoopDay}
+            onSelectWhoopDay={setSelectedWhoopDay}
+            selectedSleepStages={selectedSleepStages}
+            showSleepEmpty={showSleepEmpty}
+            sleepDateLabel={sleepDateLabel}
+            footerSleepHours={footerSleepHours}
           />
-          <MacroBar
-            label="Protein"
-            current={data.nutrition.proteinEaten}
-            target={data.nutrition.proteinTarget}
-            unit="g"
-            color="var(--metric-protein)"
-            remaining={data.nutrition.proteinRemaining}
+          <TodayTrainingCard
+            training={data.training}
+            load={data.load}
+            workoutRecommendation={data.recommendations.workout}
+            strainMax={strainMax}
+            whoopConnected={data.wearable.whoopConnected}
+            stravaConnected={Boolean(data.cardio?.connected)}
           />
-          <div className="macro-secondary">
-            <span>Fat <strong>{data.nutrition.fatEaten}g</strong></span>
-            <span>Carbs <strong>{data.nutrition.carbsEaten}g</strong></span>
-            <span>Target <strong>{data.targets.caloriesKcal}</strong> kcal</span>
-          </div>
-          {data.nutrition.meals.length > 0 ? (
-            <>
-              <ul className="meal-timeline">
-                {data.nutrition.meals.map((m, i) => (
-                  <li key={i} className="meal-item">
-                    <div className="meal-item-time">{formatMealTime(m.loggedAt)}</div>
-                    <div className="meal-item-body">
-                      <span className="meal-item-type">{m.mealType}</span>
-                      <p className="meal-item-text">{m.summary ?? 'Logged meal'}</p>
-                      <span className="meal-item-macros">{m.calories} kcal · {m.protein}g protein</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <Link to="/food/history" className="ui-inline-link">Nutrition history →</Link>
-            </>
-          ) : (
-            <div className="ui-empty">
-              <p>No meals logged yet today.</p>
-              <Link to="/food" className="ui-inline-link ui-empty-cta">Log your first meal →</Link>
-            </div>
-          )}
-        </Panel>
-
-        <Panel title="Readiness" accent="recovery" className="tod-tri-readiness">
-          {!data.wearable.whoopConnected ? (
-            <div className="ui-empty ui-empty-compact">
-              <p>Connect WHOOP for recovery, sleep, HRV, and strain.</p>
-              <Link to="/settings" className="ui-inline-link ui-empty-cta">Connect in settings →</Link>
-            </div>
-          ) : (
-            <>
-              <div className="readiness-activity-pair">
-                <StatTile
-                  label="Recovery"
-                  value={fmt(data.wearable.recoveryScore ?? data.readiness.whoopRecoveryPct)}
-                  unit="%"
-                  tone={recoveryTone(data.wearable.recoveryScore ?? data.readiness.whoopRecoveryPct)}
-                />
-                <StatTile
-                  label="Strain"
-                  value={data.load.strainToday != null ? formatStrain(data.load.strainToday) : 'n/a'}
-                  unit={data.load.strainToday != null ? `/ ${strainMax}` : undefined}
-                  tone={strainTone(data.load.strainToday, strainMax)}
-                  hint={strainHint(data)}
-                />
-              </div>
-              <div className="stat-grid stat-grid-2">
-                <StatTile
-                  label="Sleep"
-                  value={fmt(data.wearable.sleepScore)}
-                  unit="%"
-                  tone="neutral"
-                />
-                <StatTile
-                  label="HRV"
-                  value={fmt(data.wearable.hrvMs)}
-                  unit="ms"
-                  hint={data.readiness.hrvVsBaselinePct != null ? `${data.readiness.hrvVsBaselinePct}% vs baseline` : undefined}
-                />
-                <StatTile
-                  label="Resting HR"
-                  value={fmt(data.wearable.restingHr)}
-                  unit="bpm"
-                />
-                {data.load.activeCalories != null && (
-                  <StatTile
-                    label="Active burn"
-                    value={String(Math.round(data.load.activeCalories))}
-                    unit="kcal"
-                    hint="WHOOP activity"
-                  />
-                )}
-              </div>
-              {data.wearable.trend && data.wearable.trend.length > 1 && (
-                <WhoopWeekChart
-                  trend={data.wearable.trend}
-                  maxRecovery={data.whoopScales.recoveryMax}
-                  strainMax={strainMax}
-                  selectedDate={activeWhoopDay}
-                  onSelectDate={setSelectedWhoopDay}
-                />
-              )}
-              {selectedSleepStages ? (
-                <SleepStagesBar stages={selectedSleepStages} dateLabel={sleepDateLabel} />
-              ) : showSleepEmpty ? (
-                <p className="tod-sleep-empty">No WHOOP sleep data for {sleepDateLabel}</p>
-              ) : null}
-              {selectedWhoopWorkouts.length > 0 && (
-                <ul className="session-list session-list-compact">
-                  {selectedWhoopWorkouts.map((w, i) => (
-                    <li key={i} className="session-item session-item-compact">
-                      {w.type.replace(/_/g, ' ')} · {w.durationMin} min
-                      {w.strain != null ? ` · strain ${formatStrain(w.strain)}` : ''}
-                      {w.avgHr != null ? ` · ${Math.round(w.avgHr)} bpm` : ''}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="readiness-footer">
-                {footerSleepHours != null && (
-                  <span>
-                    Sleep {footerSleepHours}h
-                    {activeWhoopDay !== data.date ? ` · ${sleepDateLabel}` : ''}
-                  </span>
-                )}
-                {data.readiness.manualEnergy != null && <span>Energy {data.readiness.manualEnergy}/10</span>}
-                {data.weight.latestKg != null && (
-                  <span>
-                    {data.weight.latestKg} kg
-                    {data.weight.trendKgPerWeek != null && (
-                      <> · {data.weight.trendKgPerWeek > 0 ? '+' : ''}{data.weight.trendKgPerWeek}/wk</>
-                    )}
-                  </span>
-                )}
-              </div>
-            </>
-          )}
-        </Panel>
-
-        <Panel title="Training" action="/workout" actionLabel="Log session" accent="strain" className="tod-tri-training">
-          <div className="stat-grid stat-grid-4">
-            <StatTile
-              label="Strain"
-              value={data.load.strainToday != null ? String(data.load.strainToday) : 'n/a'}
-              hint={data.load.strain7dAvg != null ? `7d avg ${data.load.strain7dAvg}` : undefined}
-              tone="warn"
-            />
-            <StatTile
-              label="Hard days"
-              value={String(data.load.weeklyHardDays)}
-              hint={`of 7, deduped load`}
-            />
-            <StatTile
-              label="Cardio"
-              value={String(data.load.weeklyCardioMinutes)}
-              unit="min"
-              hint={`${data.load.weeklyRunKm} km run · goal ${data.load.weeklyCardioGoalMinutes} min`}
-            />
-            <StatTile
-              label="Active burn"
-              value={data.load.activeCalories != null ? String(data.load.activeCalories) : 'n/a'}
-              unit="kcal"
-              hint={
-                data.load.activeCalorieReference != null
-                  ? `vs ~${data.load.activeCalorieReference} kcal expected`
-                  : undefined
-              }
-            />
-          </div>
-
-          {data.training.todayActivities.length > 0 ? (
-            <ul className="session-list">
-              {data.training.todayActivities.map((a) => (
-                <ActivityRow key={a.id} activity={a} />
-              ))}
-            </ul>
-          ) : data.training.yesterdayActivities.length > 0 ? (
-            <>
-              <p className="tod-activity-day-label">Yesterday</p>
-              <ul className="session-list">
-                {data.training.yesterdayActivities.map((a) => (
-                  <ActivityRow key={a.id} activity={a} />
-                ))}
-              </ul>
-            </>
-          ) : (
-            <div className="ui-empty ui-empty-compact">
-              <p>
-                No recent activities.
-                {data.wearable.whoopConnected || data.cardio?.connected
-                  ? ' Wearables are connected. Sync if you trained recently.'
-                  : ' Log a session or connect WHOOP / Strava in Settings.'}
-              </p>
-            </div>
-          )}
-
-          <CoachBlock label="Training plan" text={data.recommendations.workout} />
-        </Panel>
         </div>
       </div>
 
@@ -354,7 +178,7 @@ export default function TodayPage() {
               <ul className="constraint-tags">
                 {data.activeInjuries.map((i) => (
                   <li key={i.body_area} className="constraint-tag constraint-tag-injury">
-                    {i.body_area.replace(/_/g, ' ')} · {i.status}
+                    {underscoreToSpace(i.body_area)} · {i.status}
                   </li>
                 ))}
               </ul>
@@ -363,7 +187,7 @@ export default function TodayPage() {
               <div className="soreness-row">
                 {data.topSoreness.map(([mg, score]) => (
                   <div key={mg} className="soreness-pill">
-                    <span>{mg.replace(/_/g, ' ')}</span>
+                    <span>{underscoreToSpace(mg)}</span>
                     <strong>{score}</strong>
                   </div>
                 ))}
@@ -413,62 +237,13 @@ function strainChipTone(strain: unknown, max: number): 'good' | 'moderate' | 'po
   return 'good';
 }
 
-function fmt(value: unknown): string {
-  return formatDecimal(value);
-}
-
-function recoveryTone(score: unknown): 'neutral' | 'good' | 'warn' | 'danger' {
-  const n = toNum(score);
-  if (n == null) return 'neutral';
-  if (n >= 67) return 'good';
-  if (n < 34) return 'danger';
-  return 'warn';
-}
-
-function strainTone(strain: unknown, max: number): 'neutral' | 'good' | 'warn' | 'danger' {
-  const n = toNum(strain);
-  if (n == null) return 'neutral';
-  const ratio = n / max;
-  if (ratio >= 0.85) return 'warn';
-  if (ratio >= 0.55) return 'neutral';
-  return 'good';
-}
-
 function strainToneKey(strain: unknown, max: number): string {
-  const n = toNum(strain);
-  if (n == null) return 'low';
+  const n = typeof strain === 'number' ? strain : Number(strain);
+  if (!Number.isFinite(n)) return 'low';
   const ratio = n / max;
   if (ratio >= 0.85) return 'high';
   if (ratio >= 0.55) return 'moderate';
   return 'low';
-}
-
-function ActivityRow({ activity: a }: { activity: TodayActivity }) {
-  return (
-    <li className="session-item">
-      <div className="session-item-head">
-        <strong>{a.title}</strong>
-        {a.meta && <span>{a.meta}</span>}
-      </div>
-      <p className="session-item-sub">{a.detail}</p>
-      {a.sources.length > 0 && (
-        <div className="activity-sources">
-          {a.sources.map((s) => (
-            <span key={s} className={`activity-source activity-source-${s}`}>
-              {s === 'logged' ? 'Logged' : s === 'whoop' ? 'WHOOP' : 'Strava'}
-            </span>
-          ))}
-        </div>
-      )}
-    </li>
-  );
-}
-
-function strainHint(data: TodayResponse): string | undefined {
-  const parts: string[] = [];
-  if (data.load.strain7dAvg != null) parts.push(`7d avg ${formatStrain(data.load.strain7dAvg)}`);
-  if (data.load.activeCalories != null) parts.push(`${Math.round(data.load.activeCalories)} active kcal`);
-  return parts.length ? parts.join(' · ') : undefined;
 }
 
 function formatDate(iso: string) {
@@ -477,10 +252,6 @@ function formatDate(iso: string) {
     month: 'long',
     day: 'numeric',
   });
-}
-
-function formatMealTime(iso: string) {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
 function formatSyncTime(iso: string) {

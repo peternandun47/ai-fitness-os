@@ -5,9 +5,15 @@ import { ActivityFeed } from '../components/training/ActivityFeed';
 import { LoadHero, LoadStatGrid, StatTile } from '../components/training/LoadHero';
 import { LogComposer } from '../components/training/LogComposer';
 import { TrainingSkeleton } from '../components/TrainingSkeleton';
-import { addDays, formatDateLong, recoveryBand, todayIso } from '../components/training/utils';
+import { addDays, formatDateLong, formatDayType, recoveryBand, todayIso } from '../components/training/utils';
 import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+import { Alert } from '../components/ui/Alert';
 import { Panel } from '../components/ui/Panel';
+
+function formatPageTitle(iso: string, isToday: boolean): string {
+  if (isToday) return 'Today';
+  return formatDateLong(iso);
+}
 
 export default function WorkoutPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -21,6 +27,7 @@ export default function WorkoutPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const isToday = date === todayIso();
+  const tomorrow = addDays(date, 1);
 
   const load = useCallback(async () => {
     try {
@@ -77,7 +84,7 @@ export default function WorkoutPage() {
     }
   };
 
-  if (error) return <div className="alert alert-error">{error}</div>;
+  if (error) return <Alert tone="error">{error}</Alert>;
   if (!data) return <TrainingSkeleton variant="daily" />;
 
   const heroTone = data.summary.activityCount === 0 ? 'rest' : data.dayType === 'leg' ? 'leg' : 'active';
@@ -87,46 +94,78 @@ export default function WorkoutPage() {
       : undefined;
 
   return (
-    <div className="ui-page ui-page-utility trn-page">
+    <div className="ui-page trn-page">
       <PageHeader
         eyebrow="Training"
-        title={formatDateLong(data.date)}
+        title={formatPageTitle(data.date, isToday)}
+        subtitle={
+          data.summary.activityCount > 0
+            ? `${data.summary.cardioMinutes} min cardio${data.summary.cardioDistanceKm > 0 ? ` · ${data.summary.cardioDistanceKm} km` : ''}${data.summary.avgFatigue != null ? ` · fatigue ${data.summary.avgFatigue}/10` : ''}`
+            : 'No sessions logged yet — describe your workout below or use Coach.'
+        }
         chips={
           <>
             <MetaChip tone={data.dayType === 'leg' ? 'leg' : 'neutral'}>
-              {data.dayType.replace(/_/g, ' ')}
+              {formatDayType(data.dayType)}
             </MetaChip>
             {data.load.recovery != null && (
               <MetaChip tone={recoveryBand(data.load.recovery) as 'good' | 'moderate' | 'poor'}>
                 {Math.round(data.load.recovery)}% recovery
               </MetaChip>
             )}
-            {data.load.strain != null && (
-              <MetaChip>Strain {data.load.strain.toFixed(1)}</MetaChip>
-            )}
+            {data.load.strain != null && <MetaChip>Strain {data.load.strain.toFixed(1)}</MetaChip>}
             {isToday && <MetaChip tone="sync">Live</MetaChip>}
           </>
         }
         actions={
-          <>
+          <div className="trn-header-actions">
+            <div className="ui-date-nav" role="group" aria-label="Change day">
+              <button
+                type="button"
+                className="ui-btn ui-btn-sm ui-date-btn"
+                onClick={() => setDate(addDays(date, -1))}
+                aria-label="Previous day"
+              >
+                ←
+              </button>
+              {!isToday && (
+                <button type="button" className="ui-btn ui-btn-sm ui-date-btn" onClick={() => setDate(todayIso())}>
+                  Today
+                </button>
+              )}
+              <button
+                type="button"
+                className="ui-btn ui-btn-sm ui-date-btn"
+                onClick={() => setDate(tomorrow)}
+                disabled={tomorrow > todayIso()}
+                aria-label="Next day"
+              >
+                →
+              </button>
+            </div>
             <HeaderLink to="/workout/history">History</HeaderLink>
-            <HeaderLink to="/chat" primary>Log with Coach</HeaderLink>
-          </>
+            <HeaderLink to="/chat" primary>
+              Log with Coach
+            </HeaderLink>
+          </div>
         }
       />
 
-      <div className="ui-coach-cta">
-        <p>Describe your session in plain language — Coach logs sets, load, and fatigue.</p>
-        <HeaderLink to="/chat" primary>Open Coach</HeaderLink>
-      </div>
+      <section className="ui-coach-strip ui-coach-strip--strain">
+        <div className="ui-coach-strip-copy">
+          <span className="ui-coach-strip-label">Fastest log</span>
+          <p>Describe your session in plain language — Coach logs sets, load, and fatigue.</p>
+        </div>
+        <HeaderLink to="/chat" primary>
+          Open Coach
+        </HeaderLink>
+      </section>
 
       <LoadHero
         tone={heroTone}
         date={date}
         isToday={isToday}
-        onPrev={() => setDate(addDays(date, -1))}
-        onNext={() => setDate(addDays(date, 1))}
-        onToday={() => setDate(todayIso())}
+        showDateRail={false}
         recovery={data.load.recovery}
         strain={data.load.strain}
         headline={loadHeadline}
@@ -146,7 +185,7 @@ export default function WorkoutPage() {
               hint={data.summary.cardioDistanceKm > 0 ? `${data.summary.cardioDistanceKm} km` : undefined}
             />
             {data.load.activeCalories != null ? (
-              <StatTile label="Active burn" value={String(Math.round(data.load.activeCalories))} unit="kcal" />
+              <StatTile label="WHOOP burn" value={String(Math.round(data.load.activeCalories))} unit="kcal" />
             ) : data.load.hrvMs != null ? (
               <StatTile label="HRV" value={String(Math.round(data.load.hrvMs))} unit="ms" />
             ) : (
@@ -160,36 +199,31 @@ export default function WorkoutPage() {
         }
       />
 
-      <div className="trn-layout">
+      <div className="trn-grid">
         <Panel
-          title="Activities"
+          title={`Activities · ${data.activities.length}`}
           action={data.activities.length > 0 ? '/workout/history' : undefined}
           actionLabel={data.activities.length > 0 ? 'View history' : undefined}
           accent="strain"
+          className="trn-panel-activities"
         >
-          <ActivityFeed
-            activities={data.activities}
-            expanded={expanded}
-            onToggle={toggleExpanded}
-          />
+          <ActivityFeed activities={data.activities} expanded={expanded} onToggle={toggleExpanded} />
         </Panel>
 
-        <aside className="trn-aside">
-          <Panel title="Log session" accent="recovery">
-            <LogComposer
-              text={text}
-              onChange={setText}
-              onSubmit={log}
-              logging={logging}
-              logResult={logResult}
-              examples={examples}
-              onExample={setText}
-            />
-            <p className="trn-composer-alt">
-              Or <Link to="/chat">log via Coach</Link> for natural-language entry.
-            </p>
-          </Panel>
-        </aside>
+        <Panel title="Log session" accent="coach" className="trn-panel-log">
+          <LogComposer
+            text={text}
+            onChange={setText}
+            onSubmit={log}
+            logging={logging}
+            logResult={logResult}
+            examples={examples}
+            onExample={setText}
+          />
+          <p className="trn-composer-alt">
+            Or <Link to="/chat">log via Coach</Link> for natural-language entry.
+          </p>
+        </Panel>
       </div>
     </div>
   );

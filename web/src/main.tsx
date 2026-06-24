@@ -1,9 +1,12 @@
 import './styles/tokens.css';
 import './styles/ui.css';
+import './styles/shell.css';
 import './index.css';
+import './styles/settings.css';
 import './styles/hero.css';
 import './styles/coach.css';
 import './styles/training.css';
+import './styles/running.css';
 import './styles/today.css';
 import './styles/nutrition.css';
 import './styles/progress.css';

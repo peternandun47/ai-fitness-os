@@ -11,6 +11,8 @@ import {
   type MacroProgress,
   type NutritionDayScore,
 } from './nutrition-macro-status';
+import { generateNutritionDayInsight, type NutritionDayInsight } from './nutrition-insights-llm';
+import { formatMealSummary } from './meal-display';
 
 export type { MacroProgress, MacroStatus, NutritionDayScore } from './nutrition-macro-status';
 
@@ -32,6 +34,7 @@ export interface NutritionMeal {
   id: string;
   mealType: string;
   loggedAt: string;
+  summary: string;
   rawInputText: string | null;
   source: string;
   confidence: number;
@@ -79,6 +82,7 @@ export interface NutritionDaySummary {
   macros: MacroProgress[];
   dayScore: NutritionDayScore;
   meals: NutritionMeal[];
+  insight: NutritionDayInsight | null;
 }
 
 export interface NutritionHistoryDay {
@@ -217,10 +221,13 @@ export async function getNutritionDay(userId: string, date: string): Promise<Nut
     itemsByMeal.set(item.meal_id, list);
   }
 
-  const meals: NutritionMeal[] = mealRows.map((m) => ({
+  const meals: NutritionMeal[] = mealRows.map((m) => {
+    const items = itemsByMeal.get(m.id) ?? [];
+    return {
     id: m.id,
     mealType: m.meal_type,
     loggedAt: m.logged_at,
+    summary: formatMealSummary(m.raw_input_text, items.map((i) => i.displayName)),
     rawInputText: m.raw_input_text,
     source: m.source,
     confidence: Math.round(num(m.confidence) * 100) / 100,
@@ -233,8 +240,9 @@ export async function getNutritionDay(userId: string, date: string): Promise<Nut
     proteinMax: Math.round(num(m.protein_max) * 10) / 10,
     fat: Math.round(num(m.fat_best) * 10) / 10,
     carbs: Math.round(num(m.carbs_best) * 10) / 10,
-    items: itemsByMeal.get(m.id) ?? [],
-  }));
+    items: items,
+    };
+  });
 
   const confidences = meals.map((m) => m.confidence).filter((c) => c > 0);
   const today = new Date().toISOString().split('T')[0];
@@ -259,6 +267,20 @@ export async function getNutritionDay(userId: string, date: string): Promise<Nut
   });
 
   const dayScore = buildNutritionDayScore(macros, isToday);
+
+  const insight = await generateNutritionDayInsight(userId, date, {
+    isToday,
+    hour,
+    macros,
+    dayScore,
+    meals,
+    targets: {
+      caloriesKcal: rec.targets.caloriesKcal,
+      proteinG: rec.targets.proteinG,
+      fatG: macroTargets.fatG,
+      carbsG: macroTargets.carbsG,
+    },
+  });
 
   return {
     date,
@@ -294,6 +316,7 @@ export async function getNutritionDay(userId: string, date: string): Promise<Nut
     macros,
     dayScore,
     meals,
+    insight,
   };
 }
 

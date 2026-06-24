@@ -9,6 +9,8 @@ import {
 import { upsertWearableMetrics } from './healthkit';
 import { compareIsoDatesDesc } from '../utils/dates';
 import { invalidateTodayBriefCache } from './today-insights-llm';
+import type { CardioSession } from '@ai-fitness-os/shared';
+import { isRunSport, toCardioSession } from './cardio-context';
 
 const STRAVA_API = 'https://www.strava.com/api/v3';
 const AUTH_URL = 'https://www.strava.com/oauth/authorize';
@@ -284,7 +286,7 @@ function activitySportLabel(activity: StravaActivity): string {
   return (activity.sport_type ?? activity.type ?? 'workout').toLowerCase();
 }
 
-function mapStravaActivity(activity: StravaActivity): WearableImportPayload['workouts'][number] {
+function mapStravaActivity(activity: StravaActivity): NonNullable<WearableImportPayload['workouts']>[number] {
   const sport = activitySportLabel(activity);
   const durationMin = Math.max(1, Math.round((activity.moving_time || activity.elapsed_time) / 60));
   const elapsedMin = Math.max(1, Math.round(activity.elapsed_time / 60));
@@ -443,4 +445,91 @@ export async function disconnectStrava(userId: string): Promise<void> {
     }
     await query(`DELETE FROM wearable_connections WHERE user_id = $1 AND provider = 'strava'`, [userId]);
   }
+}
+
+export interface StravaRunTotals {
+  count: number;
+  distanceKm: number;
+  movingMin: number;
+  elevationM: number;
+}
+
+export interface StravaAthleteRunStats {
+  recent4w: StravaRunTotals;
+  ytd: StravaRunTotals;
+  allTime: StravaRunTotals;
+}
+
+interface StravaStatsResponse {
+  recent_run_totals?: { count: number; distance: number; moving_time: number; elevation_gain?: number };
+  ytd_run_totals?: { count: number; distance: number; moving_time: number; elevation_gain?: number };
+  all_run_totals?: { count: number; distance: number; moving_time: number; elevation_gain?: number };
+}
+
+function mapStravaRunTotals(
+  raw?: { count: number; distance: number; moving_time: number; elevation_gain?: number }
+): StravaRunTotals {
+  if (!raw) return { count: 0, distanceKm: 0, movingMin: 0, elevationM: 0 };
+  return {
+    count: raw.count ?? 0,
+    distanceKm: Math.round(((raw.distance ?? 0) / 1000) * 10) / 10,
+    movingMin: Math.round((raw.moving_time ?? 0) / 60),
+    elevationM: Math.round(raw.elevation_gain ?? 0),
+  };
+}
+
+/** Paginated Strava activities for the last N days (live API). */
+export async function listStravaActivities(userId: string, daysBack: number): Promise<StravaActivity[]> {
+  const accessToken = await getValidAccessToken(userId);
+  const after = unixDaysAgo(daysBack);
+  const all: StravaActivity[] = [];
+  const maxPages = 10;
+
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = await stravaFetch<StravaActivity[]>('/athlete/activities', accessToken, {
+      after,
+      per_page: '100',
+      page: String(page),
+    });
+    if (!batch?.length) break;
+    all.push(...batch);
+    if (batch.length < 100) break;
+  }
+
+  return all;
+}
+
+export function stravaActivityToSession(activity: StravaActivity): CardioSession {
+  const mapped = mapStravaActivity(activity);
+  return toCardioSession(mapped, dateFromLocalIso(activity.start_date_local));
+}
+
+/** Strava athlete run totals (recent 4 weeks, YTD, all-time). */
+export async function fetchStravaAthleteRunStats(userId: string): Promise<StravaAthleteRunStats | null> {
+  const row = await queryOne<WearableConnectionRow>(
+    `SELECT external_user_id FROM wearable_connections WHERE user_id = $1 AND provider = 'strava'`,
+    [userId]
+  );
+  if (!row?.external_user_id) return null;
+
+  const accessToken = await getValidAccessToken(userId);
+  const stats = await stravaFetch<StravaStatsResponse>(
+    `/athletes/${row.external_user_id}/stats`,
+    accessToken
+  );
+
+  return {
+    recent4w: mapStravaRunTotals(stats.recent_run_totals),
+    ytd: mapStravaRunTotals(stats.ytd_run_totals),
+    allTime: mapStravaRunTotals(stats.all_run_totals),
+  };
+}
+
+/** Running activities from Strava for the last N days. */
+export async function listStravaRuns(userId: string, daysBack: number): Promise<CardioSession[]> {
+  const activities = await listStravaActivities(userId, daysBack);
+  return activities
+    .filter((a) => isRunSport(activitySportLabel(a)))
+    .map(stravaActivityToSession)
+    .sort((a, b) => compareIsoDatesDesc(a.date, b.date) || (b.startTimeLocal ?? '').localeCompare(a.startTimeLocal ?? ''));
 }

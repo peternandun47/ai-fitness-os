@@ -1,4 +1,5 @@
-import type { DayType, PhaseType, RuleResult } from '@ai-fitness-os/shared';
+import type { DayType, PhaseType, CardioSession } from '@ai-fitness-os/shared';
+import { underscoreToSpace } from '@ai-fitness-os/shared';
 import { query, queryOne } from '../db/client';
 import { getTodayState } from './ledger';
 import { buildAthleteContext } from './athlete-context';
@@ -6,12 +7,14 @@ import { pickDisplayMemoryLine, loadCoachMemory } from './coach-memory';
 import { getWearableWeek } from './wearable-coaching';
 import { buildDailyRecommendation } from './recommendation-engine';
 import { buildChatSuggestions } from './ui-context';
-import { formatCardioSummary, type CardioSession } from './cardio-context';
+import { formatCardioSummary } from './cardio-context';
 import { WHOOP_SCALES, buildTimeGreeting, weeklyCardioGoalMinutes } from './ui-context';
 import { toIsoDateString } from '../utils/dates';
+import { formatMealSummary } from './meal-display';
 import { getWhoopTrendExtrasByDates } from './whoop-detail';
 import { generateTodayCoachBrief } from './today-insights-llm';
 import { computeEnergyBalance } from './energy-balance';
+import { buildCalorieBurnSummary } from './calorie-burn';
 
 function numOrNull(value: unknown): number | null {
   if (value == null || value === '') return null;
@@ -19,49 +22,35 @@ function numOrNull(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-const BLOCK_LABELS: Record<string, string> = {
-  all_training: 'All training blocked',
-  running: 'No running',
-  sprints: 'No sprints',
-  jumping: 'No jumping',
-  pickleball: 'No pickleball',
-  high_volume_legs: 'No heavy leg volume',
-  high_intensity_cardio: 'No high-intensity cardio',
-  heavy_grip: 'No heavy gripping',
-  heavy_deadlift: 'No heavy deadlifts',
-  pullups: 'No pull-ups',
-};
-
-function rulesToInsights(rules: RuleResult): Array<{ type: 'block' | 'warn' | 'suggest' | 'cap'; text: string }> {
+function buildContextInsights(input: {
+  illnessFlag: boolean;
+  activeInjuries: Array<{ body_area: string }>;
+  topSoreness: Array<{ muscle: string; score: number }>;
+}): Array<{ type: 'block' | 'warn' | 'suggest' | 'cap'; text: string }> {
   const insights: Array<{ type: 'block' | 'warn' | 'suggest' | 'cap'; text: string }> = [];
-
-  for (const b of rules.hardBlocks) {
-    insights.push({ type: 'block', text: BLOCK_LABELS[b] ?? b.replace(/_/g, ' ') });
+  if (input.illnessFlag) {
+    insights.push({ type: 'warn', text: 'Illness flagged — back off training today' });
   }
-  for (const c of rules.softCaps) {
-    insights.push({ type: 'cap', text: c.replace(/_/g, ' ') });
+  for (const injury of input.activeInjuries) {
+    insights.push({
+      type: 'block',
+      text: `${underscoreToSpace(injury.body_area)} injury active`,
+    });
   }
-  for (const w of rules.warnings) {
-    insights.push({ type: 'warn', text: w });
+  for (const s of input.topSoreness.filter((x) => x.score >= 7)) {
+    insights.push({ type: 'warn', text: `${underscoreToSpace(s.muscle)} soreness ${s.score}/10` });
   }
-  for (const s of rules.suggestions) {
-    insights.push({ type: 'suggest', text: s });
-  }
-
   return insights;
 }
 
 function buildHeadline(
   rec: ReturnType<typeof buildDailyRecommendation>,
-  recInput: { illnessFlag: boolean; whoopRecoveryPct?: number | null },
-  userName: string | null,
-  proteinRemaining: number
+  userName: string | null
 ): string {
   const name = userName ? `${userName.split(' ')[0]}, ` : '';
-  if (recInput.illnessFlag || rec.readiness === 'recover') {
-    return `${name}${rec.todayCoaching.split('.')[0]}.`;
-  }
-  return `${name}${rec.todayCoaching.split('.')[0]}.`;
+  const whoop = rec.signals.whoopRecoveryPct;
+  const whoopBit = whoop != null ? `WHOOP ${Math.round(whoop)}%` : '';
+  return `${name}${whoopBit ? `${whoopBit} · ` : ''}${rec.signals.readiness} day`.trim();
 }
 
 export async function buildTodayDashboard(userId: string, date: string) {
@@ -69,8 +58,8 @@ export async function buildTodayDashboard(userId: string, date: string) {
   const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] };
 
   const [user, goal, mealRows, workoutRows, chatSuggestions, whoopWeek, athleteCtx, coachMemory] = await Promise.all([
-    queryOne<{ name: string; onboarding_completed_at: string | null }>(
-      'SELECT name, onboarding_completed_at FROM users WHERE id = $1',
+    queryOne<{ name: string; onboarding_completed_at: string | null; timezone: string }>(
+      'SELECT name, onboarding_completed_at, timezone FROM users WHERE id = $1',
       [userId]
     ),
     queryOne<{
@@ -83,6 +72,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
       [userId]
     ),
     query<{
+      id: string;
       meal_type: string;
       raw_input_text: string | null;
       calories_best: number;
@@ -92,7 +82,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
       confidence: number;
       created_at: string;
     }>(
-      `SELECT m.meal_type, m.raw_input_text, m.calories_best, m.protein_best, m.fat_best, m.carbs_best, m.confidence, m.created_at
+      `SELECT m.id, m.meal_type, m.raw_input_text, m.calories_best, m.protein_best, m.fat_best, m.carbs_best, m.confidence, m.created_at
        FROM meals m JOIN daily_logs dl ON dl.id = m.daily_log_id
        WHERE dl.user_id = $1 AND dl.log_date = $2 ORDER BY m.created_at ASC`,
       [userId, date]
@@ -139,8 +129,12 @@ export async function buildTodayDashboard(userId: string, date: string) {
   const topSoreness = athleteCtx.topSoreness;
   const activeInjuries = athleteCtx.activeInjuries;
 
-  const insights = rulesToInsights(rec.rules);
-  const headline = buildHeadline(rec, recInput, user?.name ?? null, rec.nutrition.proteinRemaining);
+  const insights = buildContextInsights({
+    illnessFlag: recInput.illnessFlag ?? false,
+    activeInjuries,
+    topSoreness: topSoreness.map(([muscle, score]) => ({ muscle, score })),
+  });
+  const headline = buildHeadline(rec, user?.name ?? null);
 
   const whoopWeekReversed = [...whoopWeek].reverse();
   const whoopTrendExtras = await getWhoopTrendExtrasByDates(
@@ -162,7 +156,30 @@ export async function buildTodayDashboard(userId: string, date: string) {
   const sports = profile.sports ?? [];
   const cardioGoalMinutes = weeklyCardioGoalMinutes(sports);
   athleteCtx.profile.phase = (goal?.phase_type as PhaseType) ?? athleteCtx.profile.phase;
+
+  const mealItemRows =
+    mealRows.length > 0
+      ? await query<{ meal_id: string; display_name: string }>(
+          `SELECT meal_id, display_name FROM meal_items WHERE meal_id = ANY($1::uuid[]) ORDER BY created_at ASC`,
+          [mealRows.map((m) => m.id)]
+        )
+      : [];
+  const itemNamesByMeal = new Map<string, string[]>();
+  for (const row of mealItemRows) {
+    const list = itemNamesByMeal.get(row.meal_id) ?? [];
+    list.push(row.display_name);
+    itemNamesByMeal.set(row.meal_id, list);
+  }
   athleteCtx.profile.goalNotes = goal?.primary_goal_notes ?? athleteCtx.profile.goalNotes;
+
+  const whoopBurnSoFar = numOrNull(wearable?.activeCalories);
+  const calorieBurn = buildCalorieBurnSummary({
+    whoopTotalKcal: whoopBurnSoFar,
+    whoopConnected: wearableSnapshot.whoopConnected,
+    activities: todayActivities,
+    logDate: date,
+    timezone: user?.timezone ?? 'UTC',
+  });
 
   const partial = {
     date,
@@ -175,7 +192,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
       sports,
     },
     headline,
-    verdict: rec.rules.decision,
+    verdict: rec.readiness,
     dayType: (state.dailyLog?.day_type ?? 'upper') as DayType,
     recoveryBand: recInput.recoveryBand,
     targets: rec.targets,
@@ -186,7 +203,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
       carbsEaten: rec.nutrition.carbsEaten,
       meals: mealRows.map((m) => ({
         mealType: m.meal_type,
-        summary: m.raw_input_text,
+        summary: formatMealSummary(m.raw_input_text, itemNamesByMeal.get(m.id) ?? []),
         calories: Math.round(Number(m.calories_best)),
         protein: Math.round(Number(m.protein_best) * 10) / 10,
         confidence: Math.round(Number(m.confidence) * 100),
@@ -226,7 +243,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
         topMuscles: Object.entries(w.muscle_groups_json ?? {})
           .sort((a, b) => Number(b[1]) - Number(a[1]))
           .slice(0, 3)
-          .map(([k]) => k.replace(/_/g, ' ')),
+          .map(([k]) => underscoreToSpace(k)),
       })),
       todayActivities,
       yesterdayActivities,
@@ -237,7 +254,6 @@ export async function buildTodayDashboard(userId: string, date: string) {
       trendKgPerWeek: weightTrend,
     },
     insights,
-    rules: rec.rules,
     recommendations: {
       workout: rec.workoutRecommendation,
       cardio: rec.cardioRecommendation,
@@ -295,7 +311,9 @@ export async function buildTodayDashboard(userId: string, date: string) {
       today: date,
       caloriesEaten: rec.nutrition.caloriesEaten,
       caloriesTarget: rec.nutrition.caloriesTarget,
-      whoopBurnKcal: numOrNull(wearable?.activeCalories),
+      whoopBurnKcal: whoopBurnSoFar,
+      baselineBurnProjectedKcal: calorieBurn.projection?.baselineProjectedKcal ?? null,
+      activityBurnKcal: calorieBurn.activitiesTotalKcal > 0 ? calorieBurn.activitiesTotalKcal : null,
       whoopConnected: wearableSnapshot.whoopConnected,
       phase: goal?.phase_type ?? null,
       proteinEaten: rec.nutrition.proteinEaten,
@@ -304,14 +322,24 @@ export async function buildTodayDashboard(userId: string, date: string) {
       targetWeightKg: goal?.target_weight_kg != null ? Number(goal.target_weight_kg) : null,
       targetDate: goal?.end_date != null ? toIsoDateString(goal.end_date) : null,
     }),
+    calorieBurn,
   };
 
   const coachBrief = await generateTodayCoachBrief(userId, athleteCtx, {
     headline,
-    verdict: rec.rules.decision,
+    verdict: rec.readiness,
     insights,
     cardioGoalMinutes,
     whoopTrend,
+    userName: user?.name ?? null,
+    meals: mealRows.map((m) => ({
+      mealType: m.meal_type,
+      summary: formatMealSummary(m.raw_input_text, itemNamesByMeal.get(m.id)),
+      calories: Math.round(Number(m.calories_best)),
+      protein: Math.round(Number(m.protein_best) * 10) / 10,
+      fat: Math.round(Number(m.fat_best) * 10) / 10,
+      carbs: Math.round(Number(m.carbs_best) * 10) / 10,
+    })),
   });
   return {
     ...partial,

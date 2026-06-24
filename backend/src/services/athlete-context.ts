@@ -3,15 +3,17 @@ import type {
   CoachBrief,
   DayType,
   PhaseType,
-  RuleResult,
   SorenessMap,
 } from '@ai-fitness-os/shared';
+import { underscoreToSpace } from '@ai-fitness-os/shared';
 import { query, queryOne } from '../db/client';
 import { weightTrendKgPerWeek } from './calculations';
 import { formatCardioSessionForLlm } from './cardio-context';
 import { getTodayState } from './ledger';
 import {
   buildDailyRecommendation,
+  effectiveTrainingDay,
+  formatSignalsForLlm,
   type DailyRecommendation,
   type RecommendationInput,
 } from './recommendation-engine';
@@ -96,7 +98,6 @@ export interface AthleteContextFacts {
     stravaConnected: boolean;
     lastSyncAt: string | null;
   };
-  rules: RuleResult;
   recommendations: {
     workout: string;
     cardio: string;
@@ -119,8 +120,7 @@ export interface AthleteContextNarrative {
   trainingLoad: string;
   soreness: string;
   injuries: string;
-  rulesVerdict: string;
-  recommendations: string;
+  signals: string;
   memory?: string;
   recentChat?: string;
   recentDecisions?: string;
@@ -157,7 +157,7 @@ function dateDaysAgo(isoDate: string, days: number): string {
 function formatSoreness(map: SorenessMap): string {
   const entries = Object.entries(map).filter(([, v]) => v > 0);
   if (!entries.length) return 'No soreness logged today.';
-  return entries.map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}/10`).join(', ');
+  return entries.map(([k, v]) => `${underscoreToSpace(k)} ${v}/10`).join(', ');
 }
 
 function formatStravaBrief(cardio: CardioSnapshot | null | undefined): string | null {
@@ -271,7 +271,15 @@ function formatAthleteProfile(profile: AthleteContextProfile, input: Recommendat
   if (profile.phase) lines.push(`Phase: ${profile.phase}`);
   if (profile.goalNotes) lines.push(`Goal: ${profile.goalNotes}`);
   if (profile.constraintLabels.length) lines.push(`Constraints: ${profile.constraintLabels.join(', ')}`);
-  lines.push(`Day type: ${input.dayType}`);
+  lines.push(
+    input.dayType === 'rest'
+      ? 'Schedule today: active recovery (no heavy lifting)'
+      : `Schedule today: ${input.dayType}`
+  );
+  const trainingDay = effectiveTrainingDay(input);
+  if (trainingDay !== input.dayType) {
+    lines.push(`Coaching as: ${trainingDay} (green WHOOP — not a sedentary rest day)`);
+  }
   if (input.illnessFlag) lines.push('Illness flagged today.');
   if (input.manualEnergy != null) lines.push(`Manual energy: ${input.manualEnergy}/10`);
   return lines.join('\n');
@@ -331,14 +339,10 @@ function buildFacts(
   latestWeight: number | null,
   overlays: AthleteContextOverlays
 ): AthleteContextFacts {
-  const { nutrition, rules } = rec;
+  const { nutrition } = rec;
   const foodConfidence = overlays.foodConfidenceToday ?? 0.8;
   const sorenessConfidence = overlays.sorenessConfidence ?? (Object.keys(input.soreness).length > 0 ? 0.95 : 0.6);
-  const overallConfidence = Math.min(
-    foodConfidence,
-    sorenessConfidence,
-    rules.decision === 'allowed' ? 0.9 : 0.85
-  );
+  const overallConfidence = Math.min(foodConfidence, sorenessConfidence, 0.9);
 
   return {
     date: input.date.toISOString().split('T')[0],
@@ -386,11 +390,10 @@ function buildFacts(
       stravaConnected: snapshot.stravaConnected,
       lastSyncAt: snapshot.lastSyncAt,
     },
-    rules,
     recommendations: {
-      workout: rec.todayCoaching,
-      cardio: rec.todayCoaching,
-      recovery: rec.todayCoaching,
+      workout: rec.signals.readiness,
+      cardio: rec.signals.readiness,
+      recovery: rec.signals.readiness,
     },
     calorieAdjustmentReason: rec.calorieAdjustmentReason ?? null,
     confidence: {
@@ -413,7 +416,7 @@ function buildNarrative(
   latestWeight: number | null,
   overlays: AthleteContextOverlays
 ): AthleteContextNarrative {
-  const { nutrition, rules } = rec;
+  const { nutrition } = rec;
   const cardio = input.cardio;
 
   const nutritionLines = [
@@ -450,11 +453,7 @@ function buildNarrative(
     trainingLoad: trainingBits.join('\n'),
     soreness: formatSoreness(input.soreness),
     injuries: formatInjuriesBrief(input),
-    rulesVerdict:
-      rec.hardStops.length > 0
-        ? `Readiness: ${rec.readiness}. Hard stops: ${rec.hardStops.join('; ')}`
-        : `Readiness: ${rec.readiness}. No hard stops.`,
-    recommendations: `Today: ${rec.todayCoaching}`,
+    signals: formatSignalsForLlm(rec.signals, effectiveTrainingDay(input)),
     memory: overlays.memoryContext,
     recentChat: overlays.recentChat,
     recentDecisions: overlays.recentDecisions,
@@ -643,10 +642,9 @@ export async function buildAthleteContext(
   return result;
 }
 
-/** Map unified context to legacy CoachBrief for ContextPacket compatibility. */
+/** Map unified context to legacy CoachBrief (tests / validators). */
 export function athleteContextToCoachBrief(ctx: AthleteContext): CoachBrief {
   const n = ctx.narrative;
-  const rec = ctx.recommendation;
   return {
     userQuestion: ctx.overlays.userQuery ?? '',
     requestType: ctx.overlays.requestType ?? 'daily_plan',
@@ -657,16 +655,43 @@ export function athleteContextToCoachBrief(ctx: AthleteContext): CoachBrief {
     trainingLoad: `${n.trainingLoad}\n\n${n.activities}`,
     soreness: n.soreness,
     injuries: n.injuries,
-    rulesVerdict: n.rulesVerdict,
-    precomputedAdvice: {
-      workout: rec.workoutRecommendation,
-      cardio: rec.cardioRecommendation,
-      recovery: rec.recoveryRecommendation,
-    },
+    signals: n.signals,
     citeableNumbers: ctx.citeableNumbers,
     memoryContext: n.memory,
     recentChat: n.recentChat,
   };
+}
+
+export type AthleteSnapshotMode = 'chat' | 'today' | 'profile';
+
+/** Single formatter for all LLM surfaces — chat, Today brief, profile. */
+export function formatAthleteSnapshotForLlm(
+  ctx: AthleteContext,
+  mode: AthleteSnapshotMode,
+  opts?: {
+    skipUserQuestion?: boolean;
+    skipRecentChat?: boolean;
+    contextPrefix?: string;
+    todayExtras?: {
+      headline: string;
+      verdict: string;
+      insights: Array<{ type: string; text: string }>;
+      cardioGoalMinutes: number;
+      whoopTrend?: Array<{ date: string; recovery: number | null; strain: number | null }>;
+    };
+  }
+): string {
+  if (mode === 'today' && opts?.todayExtras) {
+    return formatAthleteContextForToday(ctx, opts.todayExtras);
+  }
+  const base = formatAthleteContextForChat(ctx, {
+    skipUserQuestion: opts?.skipUserQuestion,
+    skipRecentChat: opts?.skipRecentChat,
+  });
+  if (opts?.contextPrefix) {
+    return `${opts.contextPrefix}\n\n${base}`;
+  }
+  return base;
 }
 
 /** Readable coach chat prompt from unified context. */
@@ -712,13 +737,10 @@ export function formatAthleteContextForChat(
     '## Injuries',
     n.injuries,
     '',
-    '## Readiness & hard stops',
-    n.rulesVerdict,
+    '## Signals (computed facts — you judge training from these + data above)',
+    n.signals,
     '',
-    '## Today coaching line (lead with this)',
-    n.recommendations,
-    '',
-    '## Citeable numbers (numbers_cited must use ONLY these key:value pairs)',
+    '## Citeable numbers (cite ONLY these key:value pairs)',
     ...Object.entries(ctx.citeableNumbers).map(([k, v]) => `${k}: ${v}`),
   );
 
@@ -753,8 +775,7 @@ export function formatAthleteContextCompact(
     `Profile: ${n.athleteProfile.split('\n')[0]}`,
     `Phase ${ctx.profile.phase} · ${f.dayType} · readiness ${f.readiness}`,
     n.nutrition,
-    n.recommendations.replace(/\n/g, ' · '),
-    n.rulesVerdict.length > 220 ? `${n.rulesVerdict.slice(0, 217)}…` : n.rulesVerdict,
+    n.signals,
   ];
   if (n.whoop) lines.push(`WHOOP: ${n.whoop.split('\n')[0]}`);
   if (n.soreness !== 'No soreness logged today.') lines.push(`Soreness: ${n.soreness}`);
@@ -816,7 +837,7 @@ export function formatAthleteContextForToday(
     `Verdict: ${extras.verdict}`,
     `Day type: ${f.dayType}`,
     `Recovery band: ${f.recovery.band}`,
-    `Headline (rules): ${extras.headline}`,
+    `Readiness posture: ${extras.verdict}`,
     '',
     '## Athlete profile',
     n.athleteProfile,
@@ -840,10 +861,10 @@ export function formatAthleteContextForToday(
     `Cardio minutes (7d): ${f.load.weeklyCardioMinutes} (goal ${extras.cardioGoalMinutes})`,
     `${f.load.weeklyRunKm} km run · ${f.load.weeklyRideKm} km ride`,
     '',
-    '## Coach recommendations (pre-computed — prefer these)',
-    n.recommendations,
+    '## Signals',
+    n.signals,
     '',
-    '## Rules insights',
+    '## Context flags',
     extras.insights.length
       ? extras.insights.map((i) => `[${i.type}] ${i.text}`).join('\n')
       : 'None',
@@ -909,8 +930,8 @@ export function formatAthleteContextForWeekly(
     n.injuries,
     n.soreness,
     '',
-    '## Rules engine',
-    n.rulesVerdict,
+    '## Readiness',
+    n.signals,
     '',
     buildWeeklyLlmContext(metrics),
   ];

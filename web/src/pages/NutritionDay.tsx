@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, NutritionDayResponse } from '../lib/api';
 import { MacroBar } from '../components/MacroBar';
-import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
+import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+import { Alert } from '../components/ui/Alert';
 import { Panel } from '../components/ui/Panel';
+import { formatDayType } from '../components/training/utils';
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'] as const;
 
@@ -21,6 +23,46 @@ function shiftDate(iso: string, delta: number): string {
   const d = new Date(iso + 'T12:00:00');
   d.setDate(d.getDate() + delta);
   return d.toISOString().split('T')[0];
+}
+
+function dayTypeLabel(dayType: string): string {
+  return formatDayType(dayType);
+}
+
+function dayTypeTone(dayType: string): 'neutral' | 'leg' | 'good' | 'moderate' {
+  if (dayType.includes('leg')) return 'leg';
+  if (dayType.includes('rest')) return 'neutral';
+  if (dayType.includes('train')) return 'moderate';
+  return 'good';
+}
+
+function mealTypeLabel(mealType: string): string {
+  return mealType.charAt(0).toUpperCase() + mealType.slice(1);
+}
+
+function NutHeroMetric({
+  label,
+  value,
+  unit,
+  sub,
+  accent,
+}: {
+  label: string;
+  value: number;
+  unit: string;
+  sub: string;
+  accent: 'calories' | 'protein';
+}) {
+  return (
+    <div className={`nut-hero-metric nut-hero-metric-${accent}`}>
+      <span className="nut-hero-metric-label">{label}</span>
+      <div className="nut-hero-metric-value-row">
+        <span className="nut-hero-metric-value">{value.toLocaleString()}</span>
+        <span className="nut-hero-metric-unit">{unit}</span>
+      </div>
+      <span className="nut-hero-metric-sub">{sub}</span>
+    </div>
+  );
 }
 
 export default function NutritionDayPage() {
@@ -86,186 +128,263 @@ export default function NutritionDayPage() {
     });
   };
 
-  if (error) return <div className="alert alert-error">{error}</div>;
+  if (error) return <Alert tone="error">{error}</Alert>;
   if (!data) {
     return (
-      <div className="ui-page ui-page-utility nutrition-page">
-        <div className="nutrition-skeleton" aria-hidden />
+      <div className="ui-page nut-page">
+        <div className="nut-skeleton" aria-hidden />
       </div>
     );
   }
 
+  const tomorrow = shiftDate(date, 1);
+  const todayIso = new Date().toISOString().split('T')[0];
+
   return (
-    <div className="ui-page ui-page-utility nutrition-page">
+    <div className="ui-page nut-page">
       <PageHeader
         eyebrow="Nutrition"
         title={formatDateLabel(data.date, data.isToday)}
-        subtitle={`${data.dayType.replace(/_/g, ' ')} day · target ${data.targets.caloriesKcal} kcal · ${data.targets.proteinG}g protein${data.targets.adjustmentReason ? ` · ${data.targets.adjustmentReason}` : ''}`}
+        subtitle={
+          <>
+            {data.targets.caloriesKcal.toLocaleString()} kcal budget · {data.targets.proteinG}g protein target
+            {data.targets.adjustmentReason ? ` · ${data.targets.adjustmentReason}` : ''}
+          </>
+        }
+        chips={
+          <>
+            <MetaChip tone={dayTypeTone(data.dayType)}>{dayTypeLabel(data.dayType)}</MetaChip>
+            {data.totals.mealCount > 0 && (
+              <MetaChip tone="neutral">{data.totals.mealCount} meals logged</MetaChip>
+            )}
+          </>
+        }
         actions={
-          <div className="nutrition-header-actions">
-            <div className="date-nav">
-              <button type="button" className="ui-btn ui-btn-sm" onClick={() => navigate(`/food/${shiftDate(date, -1)}`)} aria-label="Previous day">
+          <div className="nut-header-actions">
+            <div className="ui-date-nav" role="group" aria-label="Change day">
+              <button
+                type="button"
+                className="ui-btn ui-btn-sm ui-date-btn"
+                onClick={() => navigate(`/food/${shiftDate(date, -1)}`)}
+                aria-label="Previous day"
+              >
                 ←
               </button>
               {!data.isToday && (
-                <button type="button" className="ui-btn ui-btn-sm" onClick={() => navigate('/food')}>
+                <button type="button" className="ui-btn ui-btn-sm ui-date-btn" onClick={() => navigate('/food')}>
                   Today
                 </button>
               )}
               <button
                 type="button"
-                className="ui-btn ui-btn-sm"
-                onClick={() => navigate(`/food/${shiftDate(date, 1)}`)}
-                disabled={shiftDate(date, 1) > new Date().toISOString().split('T')[0]}
+                className="ui-btn ui-btn-sm ui-date-btn"
+                onClick={() => navigate(`/food/${tomorrow}`)}
+                disabled={tomorrow > todayIso}
                 aria-label="Next day"
               >
                 →
               </button>
             </div>
             <HeaderLink to="/food/history">History</HeaderLink>
-            <HeaderLink to="/chat" primary>Log with Coach</HeaderLink>
+            <HeaderLink to="/chat" primary>
+              Log with Coach
+            </HeaderLink>
           </div>
         }
       />
 
-      <div className="ui-coach-cta">
-        <p>Fastest way to log meals — tell Coach what you ate.</p>
-        <HeaderLink to="/chat" primary>Open Coach</HeaderLink>
-      </div>
+      {data.isToday && (
+        <section className="ui-coach-strip">
+          <div className="ui-coach-strip-copy">
+            <span className="ui-coach-strip-label">Fastest log</span>
+            <p>Tell Coach what you ate — it parses meals and macros for you.</p>
+          </div>
+          <HeaderLink to="/chat" primary>
+            Open Coach
+          </HeaderLink>
+        </section>
+      )}
 
-      <Panel title="Day summary" accent="calories" className="nutrition-summary-panel">
-        <div className={`nutrition-day-score nutrition-day-score-${data.dayScore.status}`}>
-          <span className="nutrition-day-score-label">{data.dayScore.label}</span>
-          <p className="nutrition-day-score-summary">{data.dayScore.summary}</p>
+      <section className="nut-hero">
+        <div className="nut-hero-metrics">
+          <NutHeroMetric
+            label="Calories left"
+            value={data.totals.caloriesRemaining}
+            unit="kcal"
+            sub={`${data.totals.caloriesEaten.toLocaleString()} of ${data.targets.caloriesKcal.toLocaleString()} eaten`}
+            accent="calories"
+          />
+          <NutHeroMetric
+            label="Protein left"
+            value={data.totals.proteinRemaining}
+            unit="g"
+            sub={`${data.totals.proteinEaten}g of ${data.targets.proteinG}g eaten`}
+            accent="protein"
+          />
         </div>
-
-        <div className="nutrition-macro-grid">
-          {data.macros.map((m) => (
-            <MacroBar
-              key={m.key}
-              macroKey={m.key}
-              label={m.label}
-              current={m.eaten}
-              target={m.target}
-              unit={m.unit}
-              remaining={m.remaining}
-              status={m.status}
-              statusLabel={m.statusLabel}
-            />
-          ))}
+        <div className={`nut-day-score nut-day-score-${data.dayScore.status}`}>
+          <span className="nut-day-score-badge">{data.dayScore.label}</span>
+          <p className="nut-day-score-summary">{data.dayScore.summary}</p>
         </div>
+      </section>
 
-        <div className="macro-secondary">
-          <span>Meals <strong>{data.totals.mealCount}</strong></span>
-          {data.totals.avgConfidence != null && (
-            <span>Avg confidence <strong>{Math.round(data.totals.avgConfidence * 100)}%</strong></span>
+      {data.insight && (
+        <section className={`nut-insight nut-insight-${data.insight.source}`}>
+          <div className="nut-insight-head">
+            <h2 className="nut-insight-title">{data.insight.headline}</h2>
+            <span className="nut-insight-source">
+              {data.insight.source === 'llm' ? 'AI coach' : 'Analysis'}
+            </span>
+          </div>
+          <p className="nut-insight-summary">{data.insight.summary}</p>
+          {data.insight.drivers.length > 0 && (
+            <ul className="nut-insight-drivers">
+              {data.insight.drivers.map((d, i) => (
+                <li key={`${d.item}-${i}`}>
+                  <strong>{d.item}</strong>
+                  <span>
+                    {d.meal} · {d.macro} · {d.detail}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
-          <span className="nutrition-fiber-note">Fiber estimated from logged items</span>
-        </div>
-        {data.targets.calorieRangeMin != null && data.targets.calorieRangeMax != null && (
-          <p className="nutrition-range-note">
-            Calorie range {data.targets.calorieRangeMin}–{data.targets.calorieRangeMax} kcal
-          </p>
-        )}
-      </Panel>
+          <p className="nut-insight-suggestion">{data.insight.suggestion}</p>
+        </section>
+      )}
 
-      <Panel title={`Meals · ${data.meals.length} logged`}>
-        {data.meals.length > 0 ? (
-          <ul className="nutrition-meal-list">
-            {data.meals.map((meal) => {
-              const open = expandedMeals.has(meal.id);
-              return (
-                <li key={meal.id} className="nutrition-meal-card">
-                  <button type="button" className="nutrition-meal-head" onClick={() => toggleMeal(meal.id)}>
-                    <div className="nutrition-meal-head-main">
-                      <span className="meal-type">{meal.mealType}</span>
-                      <span className="nutrition-meal-time">{formatTime(meal.loggedAt)}</span>
-                      <p className="nutrition-meal-text">{meal.rawInputText ?? 'Logged meal'}</p>
-                    </div>
-                    <div className="nutrition-meal-head-side">
-                      <span className="meal-macros">
-                        {meal.calories} kcal · {meal.protein}g P
-                      </span>
-                      <span className="nutrition-expand">{open ? '▾' : '▸'}</span>
-                    </div>
-                  </button>
+      <div className="nut-grid">
+        <Panel title="Macros" accent="calories" className="nut-panel-macros">
+          <div className="nut-macro-grid">
+            {data.macros.map((m) => (
+              <MacroBar
+                key={m.key}
+                macroKey={m.key}
+                label={m.label}
+                current={m.eaten}
+                target={m.target}
+                unit={m.unit}
+                remaining={m.remaining}
+                status={m.status}
+                statusLabel={m.statusLabel}
+              />
+            ))}
+          </div>
 
-                  {open && (
-                    <div className="nutrition-meal-detail">
-                      <div className="nutrition-meal-stats">
-                        <span>{meal.fat}g fat</span>
-                        <span>{meal.carbs}g carbs</span>
-                        <span>{Math.round(meal.confidence * 100)}% confidence</span>
-                        <span>via {meal.source}</span>
-                        {meal.caloriesMin > 0 && meal.caloriesMax > 0 && (
-                          <span>range {meal.caloriesMin}–{meal.caloriesMax} kcal</span>
+          <div className="nut-meta-chips">
+            <span className="nut-meta-chip">
+              Fat <strong>{data.totals.fatEaten}g</strong>
+            </span>
+            <span className="nut-meta-chip">
+              Carbs <strong>{data.totals.carbsEaten}g</strong>
+            </span>
+            <span className="nut-meta-chip">
+              Fiber <strong>{data.totals.fiberEaten}g</strong>
+            </span>
+            {data.totals.avgConfidence != null && (
+              <span className="nut-meta-chip nut-meta-chip-muted">
+                Avg confidence <strong>{Math.round(data.totals.avgConfidence * 100)}%</strong>
+              </span>
+            )}
+          </div>
+
+          {data.targets.calorieRangeMin != null && data.targets.calorieRangeMax != null && (
+            <p className="nut-footnote">
+              Calorie range {data.targets.calorieRangeMin}–{data.targets.calorieRangeMax} kcal
+            </p>
+          )}
+        </Panel>
+
+        <Panel title={`Meals · ${data.meals.length}`} className="nut-panel-meals">
+          {data.meals.length > 0 ? (
+            <ul className="nut-meal-list">
+              {data.meals.map((meal) => {
+                const open = expandedMeals.has(meal.id);
+                return (
+                  <li key={meal.id} className={`nut-meal-card${open ? ' nut-meal-card-open' : ''}`}>
+                    <button type="button" className="nut-meal-head" onClick={() => toggleMeal(meal.id)}>
+                      <div className="nut-meal-head-main">
+                        <div className="nut-meal-head-top">
+                          <span className="nut-meal-type">{mealTypeLabel(meal.mealType)}</span>
+                          <time className="nut-meal-time" dateTime={meal.loggedAt}>
+                            {formatTime(meal.loggedAt)}
+                          </time>
+                        </div>
+                        <p className="nut-meal-summary">{meal.summary}</p>
+                        <div className="nut-meal-macros-inline">
+                          <span>{meal.calories} kcal</span>
+                          <span>{meal.protein}g protein</span>
+                          <span>{meal.fat}g fat</span>
+                          <span>{meal.carbs}g carbs</span>
+                        </div>
+                      </div>
+                      <span className="nut-meal-chevron" aria-hidden />
+                    </button>
+
+                    {open && (
+                      <div className="nut-meal-detail">
+                        <div className="nut-meal-meta">
+                          <span>{Math.round(meal.confidence * 100)}% confidence</span>
+                          <span>via {meal.source}</span>
+                          {meal.caloriesMin > 0 && meal.caloriesMax > 0 && (
+                            <span>
+                              range {meal.caloriesMin}–{meal.caloriesMax} kcal
+                            </span>
+                          )}
+                        </div>
+
+                        {meal.assumptions.length > 0 && (
+                          <p className="nut-meal-assumptions">
+                            Assumptions: {meal.assumptions.join('; ')}
+                          </p>
+                        )}
+
+                        {meal.items.length > 0 && (
+                          <ul className="nut-item-list">
+                            {meal.items.map((item) => (
+                              <li key={item.id} className="nut-item-row">
+                                <div className="nut-item-main">
+                                  <strong>{item.displayName}</strong>
+                                  <span>
+                                    {item.quantityG}g · {item.prepState}
+                                  </span>
+                                </div>
+                                <div className="nut-item-macros">
+                                  <span className="nut-item-kcal">{item.calories} kcal</span>
+                                  <span>P {item.protein}g</span>
+                                  <span>F {item.fat}g</span>
+                                  <span>C {item.carbs}g</span>
+                                  <span className="nut-item-conf">{Math.round((item.confidence ?? 0) * 100)}%</span>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
                         )}
                       </div>
-
-                      {meal.assumptions.length > 0 && (
-                        <p className="nutrition-assumptions">
-                          Assumptions: {meal.assumptions.join('; ')}
-                        </p>
-                      )}
-
-                      {meal.items.length > 0 ? (
-                        <table className="nutrition-items-table">
-                          <thead>
-                            <tr>
-                              <th>Item</th>
-                              <th>Qty</th>
-                              <th>Cal</th>
-                              <th>P</th>
-                              <th>F</th>
-                              <th>C</th>
-                              <th>Conf</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {meal.items.map((item) => (
-                              <tr key={item.id}>
-                                <td>
-                                  <span className="nutrition-item-name">{item.displayName}</span>
-                                  <span className="nutrition-item-prep">{item.prepState}</span>
-                                </td>
-                                <td>{item.quantityG}g</td>
-                                <td>
-                                  {item.calories}
-                                  {item.caloriesMin != null && item.caloriesMax != null && (
-                                    <span className="nutrition-item-range"> ({item.caloriesMin}–{item.caloriesMax})</span>
-                                  )}
-                                </td>
-                                <td>{item.protein}</td>
-                                <td>{item.fat}</td>
-                                <td>{item.carbs}</td>
-                                <td>{Math.round((item.confidence ?? 0) * 100)}%</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      ) : null}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <div className="ui-empty">
-            No meals logged yet.
-            <HeaderLink to="/chat" className="ui-empty-cta">Log with Coach</HeaderLink>
-          </div>
-        )}
-      </Panel>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className="ui-empty ui-empty-compact">
+              No meals logged yet.
+              <HeaderLink to="/chat" className="ui-empty-cta">
+                Log with Coach
+              </HeaderLink>
+            </div>
+          )}
+        </Panel>
+      </div>
 
       {data.isToday && (
-        <Panel title="Quick log">
-          <div className="segmented">
+        <Panel title="Quick log" accent="coach" className="nut-panel-log">
+          <div className="nut-log-meals segmented nut-segmented">
             {MEALS.map((m) => (
               <button
                 key={m}
                 type="button"
-                className={mealType === m ? 'active' : ''}
+                className={`segment${mealType === m ? ' active' : ''}`}
                 onClick={() => setMealType(m)}
               >
                 {m}
@@ -273,26 +392,26 @@ export default function NutritionDayPage() {
             ))}
           </div>
           <textarea
-            className="input"
+            className="nut-log-input input"
             rows={3}
             placeholder="e.g. Lunch: chicken rice bowl, greek yogurt"
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
+          <div className="nut-log-actions">
             <button type="button" className="ui-btn ui-btn-primary" onClick={log} disabled={logging || !text.trim()}>
               {logging ? 'Logging…' : 'Log meal'}
             </button>
             <HeaderLink to="/chat">Use Coach instead</HeaderLink>
           </div>
-          {logResult && <p className="nutrition-range-note" style={{ marginTop: '0.75rem' }}>{logResult}</p>}
+          {logResult && <p className={`nut-log-result${logResult.startsWith('Error') ? ' nut-log-result-error' : ''}`}>{logResult}</p>}
           {examples.length > 0 && (
-            <div style={{ marginTop: '0.75rem' }}>
-              <p className="nutrition-range-note">Recent examples</p>
-              <div className="coach-quick-actions" style={{ marginTop: '0.35rem' }}>
+            <div className="nut-log-examples">
+              <span className="nut-log-examples-label">Recent examples</span>
+              <div className="nut-example-chips">
                 {examples.slice(0, 4).map((ex) => (
-                  <button key={ex} type="button" className="coach-quick-btn" onClick={() => setText(ex)}>
-                    {ex.length > 40 ? `${ex.slice(0, 40)}…` : ex}
+                  <button key={ex} type="button" className="nut-example-chip" onClick={() => setText(ex)}>
+                    {ex.length > 48 ? `${ex.slice(0, 48)}…` : ex}
                   </button>
                 ))}
               </div>

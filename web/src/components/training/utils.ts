@@ -1,4 +1,5 @@
 import type { TrainingActivityDetail } from '../../lib/api';
+import { parseLocalTimeFragment, titleCaseWords, underscoreToSpace } from '../../lib/string-utils';
 
 export function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -51,12 +52,10 @@ export function formatActivityTime(raw: string | null | undefined): string | nul
     if (!Number.isNaN(d.getTime())) {
       return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     }
-    const m = s.match(/T(\d{2}):(\d{2})/);
-    if (m) return `${Number(m[1])}:${m[2]}`;
+    const fragment = parseLocalTimeFragment(s);
+    if (fragment) return fragment;
   }
-  const hm = s.match(/^(\d{1,2}):(\d{2})/);
-  if (hm) return `${Number(hm[1])}:${hm[2]}`;
-  return null;
+  return parseLocalTimeFragment(s);
 }
 
 export function parseHour(raw: string | null | undefined): number | null {
@@ -65,9 +64,11 @@ export function parseHour(raw: string | null | undefined): number | null {
   if (s.includes('T')) {
     const d = new Date(s);
     if (!Number.isNaN(d.getTime())) return d.getHours();
+    const fragment = parseLocalTimeFragment(s);
+    if (fragment) return Number(fragment.split(':')[0]);
   }
-  const hm = s.match(/^(\d{1,2}):(\d{2})/);
-  if (hm) return Number(hm[1]);
+  const fragment = parseLocalTimeFragment(s);
+  if (fragment) return Number(fragment.split(':')[0]);
   return null;
 }
 
@@ -105,7 +106,11 @@ export function activityStats(activity: TrainingActivityDetail) {
 }
 
 export function capitalizeWords(s: string): string {
-  return s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return titleCaseWords(underscoreToSpace(s));
+}
+
+export function formatDayType(dayType: string): string {
+  return titleCaseWords(underscoreToSpace(dayType));
 }
 
 export function recoveryBand(pct: number): string {

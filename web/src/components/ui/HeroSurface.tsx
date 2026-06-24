@@ -1,11 +1,10 @@
-import { Link } from 'react-router-dom';
+import { hyphenToUnderscore, underscoreToSpace } from '../../lib/string-utils';
 import type { ReactNode } from 'react';
 
 const VERDICT_LABELS: Record<string, string> = {
-  allowed: 'Clear to train',
-  allowed_with_limits: 'Train with limits',
-  blocked: 'Activity blocked',
-  rest_only: 'Rest only',
+  push: 'Push',
+  cap: 'Train smart',
+  recover: 'Recover',
 };
 
 export function VerdictBadge({
@@ -15,8 +14,8 @@ export function VerdictBadge({
   verdict: string;
   small?: boolean;
 }) {
-  const key = verdict.replace(/-/g, '_');
-  const label = VERDICT_LABELS[key] ?? verdict.replace(/_/g, ' ');
+  const key = hyphenToUnderscore(verdict);
+  const label = VERDICT_LABELS[key] ?? underscoreToSpace(verdict);
   return (
     <span className={`ui-verdict ui-verdict-${key}${small ? ' ui-verdict-sm' : ''}`}>
       {label}
@@ -37,7 +36,7 @@ export function HeroSurface({
   children: ReactNode;
   className?: string;
 }) {
-  const key = verdict.replace(/-/g, '_');
+  const key = hyphenToUnderscore(verdict);
   return (
     <section className={`ui-hero-surface ui-hero-surface-${key} ${className}`.trim()}>
       <div className="ui-hero-ambient" aria-hidden />
@@ -55,10 +54,21 @@ export function HeroSurface({
   );
 }
 
-export function RingDock({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function RingDock({
+  children,
+  footer,
+  className = '',
+}: {
+  children: ReactNode;
+  footer?: ReactNode;
+  className?: string;
+}) {
   return (
-    <div className={`ui-ring-dock ${className}`.trim()}>
-      <div className="ui-ring-grid ui-ring-grid-hero">{children}</div>
+    <div className={`ui-ring-dock ui-ring-dock-hero ${className}`.trim()}>
+      <div className="ui-hero-right-col">
+        <div className="ui-ring-grid ui-ring-grid-hero">{children}</div>
+        {footer}
+      </div>
     </div>
   );
 }

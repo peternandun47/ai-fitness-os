@@ -1,4 +1,4 @@
-import type { CardioSession } from '@ai-fitness-os/shared';
+import { parseDurationMinFromText, underscoreToSpace, type CardioSession } from '@ai-fitness-os/shared';
 import { query, queryOne } from '../db/client';
 import { formatCardioSummary, normalizeSport } from './cardio-context';
 import { sessionOverlapsWhoopWorkout } from './wearable-dedup';
@@ -101,14 +101,8 @@ export function isWhoopCardioSport(type: string): boolean {
   return family != null && CARDIO_WHOOP_FAMILIES.has(family);
 }
 
-export function parseDurationMinFromText(text: string | null | undefined): number | null {
-  if (!text?.trim()) return null;
-  const minMatch = text.match(/(\d+)\s*(?:min|mins|minutes)\b/i);
-  if (minMatch) return parseInt(minMatch[1], 10);
-  const hourMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/i);
-  if (hourMatch) return Math.round(parseFloat(hourMatch[1]) * 60);
-  return null;
-}
+
+export { parseDurationMinFromText } from '@ai-fitness-os/shared';
 
 export function inferLoggedSport(logged: LoggedWorkoutForMatch): string {
   const text = normalizeSport(logged.raw_input_text ?? '');
@@ -375,7 +369,7 @@ export function formatMergedStrengthDetail(
 ): string {
   const parts: string[] = [];
   if (logged.raw_input_text?.trim()) parts.push(logged.raw_input_text.trim());
-  else parts.push(logged.workout_type.replace(/_/g, ' '));
+  else parts.push(underscoreToSpace(logged.workout_type));
 
   const whoopBits: string[] = [];
   if (whoop.strain != null) whoopBits.push(`WHOOP strain ${whoop.strain.toFixed(1)}`);
@@ -407,7 +401,7 @@ export function formatMergedCardioDetail(
   }
 
   if (!parts.length) {
-    parts.push(inferLoggedSport(logged).replace(/_/g, ' '));
+    parts.push(underscoreToSpace(inferLoggedSport(logged)));
   }
 
   return parts.join(' · ');
@@ -420,7 +414,7 @@ export function cardioActivityTitle(
 ): string {
   if (strava?.name?.trim()) return strava.name.trim();
   const sport = strava?.sport ?? whoop?.type ?? inferLoggedSport(logged);
-  return sport.replace(/_/g, ' ');
+  return underscoreToSpace(sport);
 }
 
 function isLoggedStrengthSession(logged: LoggedWorkoutForMatch): boolean {

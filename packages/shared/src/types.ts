@@ -2,8 +2,6 @@ export type PhaseType = 'recomp' | 'cut' | 'lean_bulk' | 'maintain';
 export type DayType = 'leg' | 'upper' | 'rest' | 'sport' | 'full';
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export type RecoveryBand = 'poor' | 'moderate' | 'good';
-export type RuleAction = 'BLOCK' | 'CAP' | 'WARN' | 'SUGGEST' | 'ALLOW';
-export type ActivityVerdict = 'allowed' | 'allowed_with_limits' | 'blocked' | 'rest_only';
 
 export interface MacroRange {
   best: number;
@@ -59,47 +57,12 @@ export interface TrainingContext {
   hoursSinceHardCardio: number | null;
 }
 
-export interface RuleResult {
-  decision: ActivityVerdict;
-  hardBlocks: string[];
-  softCaps: string[];
-  warnings: string[];
-  suggestions: string[];
-  rulesFired: string[];
-}
-
 export interface PlannedTargets {
   caloriesKcal: number;
   proteinG: number;
   dayType: DayType;
   calorieRangeMin?: number;
   calorieRangeMax?: number;
-}
-
-export interface ContextPacket {
-  request: {
-    type: string;
-    activity?: string;
-    userQuery: string;
-  };
-  user: {
-    phase: PhaseType;
-    goal: string;
-    constraints: string[];
-  };
-  today: {
-    calories: { eaten: number; target: number; remaining: number };
-    protein: { eaten: number; target: number; remaining: number };
-  };
-  recovery: RecoveryState;
-  soreness: SorenessMap;
-  training: TrainingContext;
-  injuries: Array<{ area: string; status: string; blocks: string[] }>;
-  rulesResult: RuleResult;
-  computedNumbers: Record<string, number | string | boolean | null>;
-  confidence: { overall: number; foodToday: number; soreness: number };
-  /** Human-readable summary for LLM coach calls — cite numbers from citeableNumbers only. */
-  coachBrief: CoachBrief;
 }
 
 export interface FoodParseItem {
@@ -230,17 +193,10 @@ export interface CoachBrief {
   trainingLoad: string;
   soreness: string;
   injuries: string;
-  rulesVerdict: string;
-  precomputedAdvice: {
-    workout: string;
-    cardio: string;
-    recovery: string;
-  };
+  signals: string;
   /** Flat key:value strings the model may cite exactly (e.g. "whoop_recovery_pct:74"). */
   citeableNumbers: Record<string, string | number | null>;
-  /** LLM-maintained athlete memory (rolling summary, preferences, weekly thread). */
   memoryContext?: string;
-  /** Recent chat turns for continuity. */
   recentChat?: string;
 }
 
@@ -264,12 +220,14 @@ export interface TodayInsightSection {
   bullets: string[];
 }
 
-/** Readable daily brief for Today dashboard (LLM or rules fallback). */
+/** Readable daily brief for Today dashboard (LLM or deterministic fallback). */
 export interface TodayCoachBrief {
   headline: string;
+  /** 2–3 sentence hero insight weaving nutrition, recovery, and training. */
+  heroSummary: string;
   priorityAction: string;
   sections: TodayInsightSection[];
-  source: 'llm' | 'rules';
+  source: 'llm' | 'fallback';
 }
 
 export interface CardioSnapshot {

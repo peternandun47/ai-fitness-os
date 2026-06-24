@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, WeeklyReviewResponse } from '../lib/api';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Panel } from '../components/ui/Panel';
 
@@ -35,73 +37,91 @@ export default function ProgressPage() {
         subtitle="Trends and target adjustments from your ledger."
       />
 
+      {review && (
+        <section className="progress-hero">
+          <div className="progress-hero-copy">
+            <span className="progress-hero-eyebrow">This week</span>
+            <p className="progress-hero-headline">{review.narrative.summary}</p>
+          </div>
+          <div className="progress-hero-metrics">
+            {typeof review.metrics.whoopRecoveryAvg === 'number' && (
+              <div className="ui-hero-metric ui-hero-metric--recovery">
+                <span className="ui-hero-metric-label">Recovery avg</span>
+                <div className="ui-hero-metric-value-row">
+                  <span className="ui-hero-metric-value ui-metric">{review.metrics.whoopRecoveryAvg}</span>
+                  <span className="ui-hero-metric-unit">%</span>
+                </div>
+              </div>
+            )}
+            {typeof review.metrics.whoopStrainAvg === 'number' && (
+              <div className="ui-hero-metric ui-hero-metric--strain">
+                <span className="ui-hero-metric-label">Strain avg</span>
+                <div className="ui-hero-metric-value-row">
+                  <span className="ui-hero-metric-value ui-metric">{review.metrics.whoopStrainAvg}</span>
+                </div>
+              </div>
+            )}
+            {typeof review.metrics.whoopSleepHoursAvg === 'number' && (
+              <div className="ui-hero-metric">
+                <span className="ui-hero-metric-label">Sleep avg</span>
+                <div className="ui-hero-metric-value-row">
+                  <span className="ui-hero-metric-value ui-metric">{review.metrics.whoopSleepHoursAvg}</span>
+                  <span className="ui-hero-metric-unit">h</span>
+                </div>
+              </div>
+            )}
+            {typeof review.metrics.whoopHardSessionDays === 'number' && review.metrics.whoopHardSessionDays > 0 && (
+              <div className="ui-hero-metric ui-hero-metric--strain">
+                <span className="ui-hero-metric-label">High-strain days</span>
+                <div className="ui-hero-metric-value-row">
+                  <span className="ui-hero-metric-value ui-metric">{review.metrics.whoopHardSessionDays}</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
       <Panel title="Bodyweight">
         <div className="progress-weight-row">
-          <input className="input" type="number" step="0.1" placeholder="kg" value={weight} onChange={(e) => setWeight(e.target.value)} />
-          <button type="button" className="ui-btn ui-btn-primary" onClick={logWeight}>Save</button>
+          <input className="ui-input input" type="number" step="0.1" placeholder="kg" value={weight} onChange={(e) => setWeight(e.target.value)} />
+          <Button variant="primary" onClick={logWeight}>Save</Button>
         </div>
       </Panel>
 
       {review && (
-        <Panel title="This week" className="progress-hero-panel" accent="recovery">
-          <div className="progress-metrics">
-            {typeof review.metrics.whoopRecoveryAvg === 'number' && (
-              <div className="progress-metric">
-                <span className="progress-metric-label">Recovery avg</span>
-                <span className="progress-metric-value ui-metric">{review.metrics.whoopRecoveryAvg}%</span>
-              </div>
-            )}
-            {typeof review.metrics.whoopStrainAvg === 'number' && (
-              <div className="progress-metric">
-                <span className="progress-metric-label">Strain avg</span>
-                <span className="progress-metric-value ui-metric">{review.metrics.whoopStrainAvg}</span>
-              </div>
-            )}
-            {typeof review.metrics.whoopSleepHoursAvg === 'number' && (
-              <div className="progress-metric">
-                <span className="progress-metric-label">Sleep avg</span>
-                <span className="progress-metric-value ui-metric">{review.metrics.whoopSleepHoursAvg} h</span>
-              </div>
-            )}
-            {typeof review.metrics.whoopHardSessionDays === 'number' && review.metrics.whoopHardSessionDays > 0 && (
-              <div className="progress-metric">
-                <span className="progress-metric-label">High-strain days</span>
-                <span className="progress-metric-value ui-metric">{review.metrics.whoopHardSessionDays}</span>
-              </div>
-            )}
-          </div>
-
-          <p className="progress-narrative">{review.narrative.summary}</p>
-
+        <Panel title="Insights" accent="coach">
           {(review.narrative.wins.length > 0 || review.narrative.leaks.length > 0) && (
             <div className="progress-wins-leaks">
               {review.narrative.wins.length > 0 && (
-                <Panel title="Wins">
-                  <p style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{review.narrative.wins.join(' · ')}</p>
-                </Panel>
+                <div className="progress-insight progress-insight--win">
+                  <span className="progress-insight-label">Wins</span>
+                  <p>{review.narrative.wins.join(' · ')}</p>
+                </div>
               )}
               {review.narrative.leaks.length > 0 && (
-                <Panel title="Leaks">
-                  <p style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{review.narrative.leaks.join(' · ')}</p>
-                </Panel>
+                <div className="progress-insight progress-insight--leak">
+                  <span className="progress-insight-label">Leaks</span>
+                  <p>{review.narrative.leaks.join(' · ')}</p>
+                </div>
               )}
             </div>
           )}
 
-          <div className="rec-item">
-            <span className="rec-label">Adjustment</span>
+          <div className="progress-adjustment">
+            <span className="progress-insight-label">Adjustment</span>
             <p>{review.narrative.adjustment}</p>
           </div>
 
           {review.narrative.proposedCalorieChange !== 0 && (
-            <button type="button" className="ui-btn ui-btn-primary" style={{ width: '100%', marginTop: '1rem' }} onClick={approve}>
+            <Button variant="primary" className="ui-btn-block" style={{ marginTop: '1rem' }} onClick={approve}>
               Apply {review.narrative.proposedCalorieChange > 0 ? '+' : ''}{review.narrative.proposedCalorieChange} kcal
-            </button>
+            </Button>
           )}
         </Panel>
       )}
 
-      {msg && <div className="alert alert-success">{msg}</div>}
+      {msg && <Alert tone="success">{msg}</Alert>}
     </div>
   );
 }

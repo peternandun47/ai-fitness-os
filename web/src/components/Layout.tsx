@@ -2,14 +2,17 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { getStoredTheme, resolveTheme, setTheme, type Theme } from '../lib/theme';
 import {
-  IconToday, IconChat, IconFood, IconWorkout, IconProgress, IconProfile, IconSettings, IconMoon, IconSun,
+  IconToday, IconChat, IconFood, IconWorkout, IconRun, IconProgress, IconProfile, IconSettings, IconMoon, IconSun,
 } from './Icons';
+import { BrandLogo } from './BrandLogo';
+import { APP_NAME, APP_TAGLINE } from '../lib/brand';
 
 const NAV = [
   { to: '/', label: 'Today', Icon: IconToday },
   { to: '/chat', label: 'Coach', Icon: IconChat },
   { to: '/food', label: 'Nutrition', Icon: IconFood },
   { to: '/workout', label: 'Training', Icon: IconWorkout },
+  { to: '/running', label: 'Running', Icon: IconRun },
   { to: '/progress', label: 'Progress', Icon: IconProgress },
   { to: '/profile', label: 'Profile', Icon: IconProfile },
   { to: '/settings', label: 'Settings', Icon: IconSettings },
@@ -36,10 +39,10 @@ export default function Layout() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-header">
-          <div className="brand-mark">AF</div>
+          <BrandLogo size={36} />
           <div>
-            <div className="sidebar-brand">Fitness OS</div>
-            <div className="sidebar-tagline">Daily briefing</div>
+            <div className="sidebar-brand">{APP_NAME}</div>
+            <div className="sidebar-tagline">{APP_TAGLINE}</div>
           </div>
         </div>
 

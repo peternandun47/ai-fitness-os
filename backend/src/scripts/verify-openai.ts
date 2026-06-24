@@ -21,7 +21,7 @@ async function main() {
     console.log(`OpenAI connection OK (${model}): ${text ?? '(empty)'}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('429') || /quota/i.test(msg)) {
+    if (msg.includes('429') || msg.toLowerCase().includes('quota')) {
       console.error(
         'OpenAI quota/billing issue — add credits at https://platform.openai.com/settings/organization/billing'
       );

@@ -2,6 +2,7 @@ import type { WearableDailyMetrics, RecoveryBand } from '@ai-fitness-os/shared';
 import { computeRecoveryBand, hrvVsBaseline, sevenDayAverage } from './calculations';
 import { query, queryOne } from '../db/client';
 import { toIsoDateString } from '../utils/dates';
+import { APP_NAME } from '../config/brand';
 
 export interface HealthKitPayload {
   date: string;
@@ -173,8 +174,8 @@ export const HEALTHKIT_PERMISSIONS = {
   write: ['HKQuantityTypeIdentifier.bodyMass'],
   usageDescriptions: {
     NSHealthShareUsageDescription:
-      'AI Fitness OS reads sleep, heart rate, HRV, steps, and workouts to personalize recovery and training recommendations.',
+      `${APP_NAME} reads sleep, heart rate, HRV, steps, and workouts to personalize recovery and training recommendations.`,
     NSHealthUpdateUsageDescription:
-      'AI Fitness OS may write body weight to Apple Health when you log it in the app.',
+      `${APP_NAME} may write body weight to Apple Health when you log it in the app.`,
   },
 };

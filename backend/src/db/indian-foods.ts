@@ -15,6 +15,8 @@ function per100(cals: number, protein: number, fat: number, carbs: number) {
   return { calories: cals, protein, fat, carbs };
 }
 
+type Macro100 = ReturnType<typeof per100>;
+
 function item(
   name: string,
   category: string,
@@ -54,8 +56,12 @@ export function generateIndianFoodDatabase(): FoodSeed[] {
     ['Bhatura', 80, per100(330, 8, 12, 48), ['bhatura']],
     ['Thepla', 50, per100(280, 8, 10, 40), ['thepla']],
   ];
-  for (const [name, portion, macros, aliases = []] of rotiSizes) {
-    foods.push(item(name, 'roti_bread', macros, aliases as string[], undefined, undefined, { piece_g: portion as number }));
+  for (const row of rotiSizes) {
+    const name = row[0] as string;
+    const portion = row[1] as number;
+    const macros = row[2] as Macro100;
+    const aliases = (row.length > 3 ? row[3] : []) as string[];
+    foods.push(item(name, 'roti_bread', macros, aliases, undefined, undefined, { piece_g: portion }));
   }
 
   // Rice
@@ -84,8 +90,10 @@ export function generateIndianFoodDatabase(): FoodSeed[] {
     ['Sambar thick', 'sambar', per100(110, 5, 4, 14), ['sambar']],
     ['Rasam', 'sambar', per100(45, 2, 1.5, 7), ['pepper rasam']],
   ];
-  for (const [name, cat, macros, aliases] of dals) {
-    foods.push(item(name, cat, macros, aliases as string[], undefined, undefined, { cup_g: 200 }));
+  for (const row of dals) {
+    foods.push(
+      item(row[0] as string, row[1] as string, row[2] as Macro100, row[3] as string[], undefined, undefined, { cup_g: 200 })
+    );
   }
 
   // Idli / dosa / south indian
@@ -162,7 +170,9 @@ export function generateIndianFoodDatabase(): FoodSeed[] {
     ['Matar paneer', per100(160, 8, 11, 10)],
     ['Baingan ka salan', per100(110, 3, 7, 10)],
   ];
-  for (const [name, macros] of sabzis) {
+  for (const row of sabzis) {
+    const name = row[0] as string;
+    const macros = row[1] as Macro100;
     foods.push(item(name, 'sabzi', macros, [name.toLowerCase()], undefined, undefined, { cup_g: 150 }));
   }
 

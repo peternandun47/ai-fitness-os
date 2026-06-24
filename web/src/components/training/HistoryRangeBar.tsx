@@ -56,7 +56,7 @@ export function HistoryCustomRange({
         <span>To</span>
         <input type="date" value={draftTo} min={draftFrom} max={maxDate} onChange={(e) => onToChange(e.target.value)} />
       </label>
-      <button type="button" className="trn-btn trn-btn-primary" onClick={onApply}>
+      <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={onApply}>
         Apply
       </button>
     </div>

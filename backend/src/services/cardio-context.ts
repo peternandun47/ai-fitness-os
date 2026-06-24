@@ -1,4 +1,5 @@
 import type { CardioSession, CardioSnapshot } from '@ai-fitness-os/shared';
+import { removeWhitespace, underscoreToSpace } from '@ai-fitness-os/shared';
 import { query, queryOne } from '../db/client';
 import { compareIsoDatesDesc, toIsoDateString } from '../utils/dates';
 
@@ -38,7 +39,7 @@ const RIDE_SPORTS = ['ride', 'virtualride', 'ebikeride', 'gravelride', 'mountain
 const SWIM_SPORTS = ['swim'];
 
 export function normalizeSport(sport: string): string {
-  return sport.toLowerCase().replace(/\s+/g, '');
+  return removeWhitespace(sport.toLowerCase());
 }
 
 export function isCardioSport(sport: string): boolean {
@@ -126,7 +127,7 @@ function hoursSince(isoDate: string, durationMin = 0): number {
 }
 
 export function formatCardioSummary(session: CardioSession): string {
-  const parts: string[] = [session.sport.replace(/_/g, ' ')];
+  const parts: string[] = [underscoreToSpace(session.sport)];
   if (session.distanceKm != null && session.distanceKm > 0) {
     parts.push(`${session.distanceKm} km`);
   }
@@ -148,7 +149,7 @@ export function formatCardioSummary(session: CardioSession): string {
 
 /** One-line session description optimized for LLM context. */
 export function formatCardioSessionForLlm(session: CardioSession): string {
-  const label = session.name?.trim() || session.sport.replace(/_/g, ' ');
+  const label = session.name?.trim() || underscoreToSpace(session.sport);
   const bits: string[] = [`${session.date}${session.startTimeLocal ? ` ${session.startTimeLocal}` : ''}`, label];
 
   if (session.distanceKm != null && session.distanceKm > 0) bits.push(`${session.distanceKm} km`);

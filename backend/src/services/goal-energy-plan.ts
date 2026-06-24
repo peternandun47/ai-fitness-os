@@ -1,4 +1,4 @@
-/** ~7,700 kcal per kg body-weight change (mixed tissue). */
+import { hyphenToUnderscore } from '@ai-fitness-os/shared';
 export const KCAL_PER_KG = 7700;
 
 export type GoalEnergyDirection = 'lose' | 'gain';
@@ -26,6 +26,10 @@ export interface GoalEnergyPlan {
   requiredEnergyDeltaKcal: number;
   burnTargetKcal: number;
   maxEatKcal: number | null;
+  /** WHOOP burn is below static pace reference — UI should emphasize today's cap, not burn target. */
+  lowBurnDay: boolean;
+  /** kcal over maxEatKcal when behind pace on a fat-loss day (equals gap vs cap when applicable). */
+  budgetOverKcal: number | null;
   actualEnergyDeltaKcal: number | null;
   gapKcal: number | null;
   onTrack: boolean;
@@ -71,7 +75,7 @@ export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPla
   const direction: GoalEnergyDirection = kgGap > 0 ? 'lose' : 'gain';
   const kgRemaining = Math.round(Math.abs(kgGap) * 10) / 10;
 
-  const phase = (input.phase ?? '').replace(/-/g, '_');
+  const phase = hyphenToUnderscore(input.phase ?? '');
   if (phase === 'maintain' && kgRemaining < 1) return null;
 
   let daysRemaining: number | null = null;
@@ -122,6 +126,16 @@ export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPla
       ? Math.round(input.whoopBurnKcal - requiredEnergyDeltaKcal)
       : null;
 
+  const lowBurnDay =
+    input.whoopBurnKcal != null && burnTargetKcal > input.whoopBurnKcal + 120;
+
+  const budgetOverKcal =
+    direction === 'lose' &&
+    maxEatKcal != null &&
+    input.caloriesEaten > maxEatKcal
+      ? Math.round(input.caloriesEaten - maxEatKcal)
+      : null;
+
   const paceLabel =
     direction === 'lose'
       ? `${requiredWeeklyKg} kg/wk loss`
@@ -135,16 +149,21 @@ export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPla
   let detail: string;
   if (direction === 'lose') {
     if (actualEnergyDeltaKcal == null) {
-      detail = `Goal: ${kgRemaining} kg to lose ${dateBit}. Aim for ~${requiredEnergyDeltaKcal} kcal/day deficit (WHOOP burn target ~${burnTargetKcal} kcal).`;
+      detail = `Goal: ${kgRemaining} kg to lose ${dateBit}. Aim for ~${requiredEnergyDeltaKcal} kcal/day deficit.`;
     } else if (onTrack) {
-      detail = `On pace for ${target} kg ${dateBit} — ~${requiredEnergyDeltaKcal} kcal/day deficit needed.`;
+      detail =
+        maxEatKcal != null && input.whoopBurnKcal != null
+          ? `Within today's fat-loss cap (~${maxEatKcal} kcal on ${input.whoopBurnKcal} WHOOP burn) — on pace for ${target} kg ${dateBit}.`
+          : `On pace for ${target} kg ${dateBit} — ~${requiredEnergyDeltaKcal} kcal/day deficit needed.`;
+    } else if (budgetOverKcal != null && maxEatKcal != null && input.whoopBurnKcal != null) {
+      detail = `${budgetOverKcal} kcal over today's fat-loss cap (max ~${maxEatKcal} on ${input.whoopBurnKcal} WHOOP burn) for ${target} kg ${dateBit}.`;
     } else if (gapKcal != null && gapKcal > 0) {
-      detail = `${gapKcal} kcal short of the ~${requiredEnergyDeltaKcal} kcal/day deficit to hit ${target} kg ${dateBit}.`;
+      detail = `${gapKcal} kcal behind the ~${requiredEnergyDeltaKcal} kcal/day deficit pace for ${target} kg ${dateBit}.`;
     } else {
       detail = `Ahead of the ${requiredEnergyDeltaKcal} kcal/day deficit pace for ${target} kg ${dateBit}.`;
     }
   } else if (actualEnergyDeltaKcal == null) {
-    detail = `Goal: ${kgRemaining} kg to gain ${dateBit}. Aim for ~${Math.abs(requiredEnergyDeltaKcal)} kcal/day surplus (burn target ~${burnTargetKcal} kcal).`;
+    detail = `Goal: ${kgRemaining} kg to gain ${dateBit}. Aim for ~${Math.abs(requiredEnergyDeltaKcal)} kcal/day surplus.`;
   } else if (onTrack) {
     detail = `On pace for ${target} kg ${dateBit} — ~${Math.abs(requiredEnergyDeltaKcal)} kcal/day surplus needed.`;
   } else if (gapKcal != null && gapKcal > 0) {
@@ -164,6 +183,8 @@ export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPla
     requiredEnergyDeltaKcal,
     burnTargetKcal,
     maxEatKcal,
+    lowBurnDay,
+    budgetOverKcal,
     actualEnergyDeltaKcal,
     gapKcal,
     onTrack,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 
 type RingSize = 'xs' | 'sm' | 'hm' | 'md' | 'lg';
 type CenterMode = 'remaining' | 'current' | 'percent';
@@ -28,6 +28,7 @@ export function ProgressRing({
   centerText,
   className = '',
   hideLabel = false,
+  variant = 'default',
 }: {
   label: string;
   current: number | string;
@@ -40,6 +41,7 @@ export function ProgressRing({
   centerText?: string;
   className?: string;
   hideLabel?: boolean;
+  variant?: 'default' | 'hero';
 }) {
   const [mounted, setMounted] = useState(false);
   const currentN = asNumber(current);
@@ -71,7 +73,10 @@ export function ProgressRing({
   const displayOffset = mounted ? offset : circumference;
 
   return (
-    <div className={`progress-ring progress-ring-${size} ${className}`.trim()}>
+    <div
+      className={`progress-ring progress-ring-${size}${variant === 'hero' ? ' progress-ring-hero' : ''} ${className}`.trim()}
+      style={{ '--ring-accent': color } as CSSProperties}
+    >
       <div className="progress-ring-svg-wrap" style={{ width: px, height: px }}>
         <svg className="progress-ring-svg" width={px} height={px} aria-hidden>
           <circle

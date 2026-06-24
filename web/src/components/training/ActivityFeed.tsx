@@ -14,11 +14,9 @@ export function ActivityFeed({
 }) {
   if (activities.length === 0) {
     return (
-      <div className="ui-empty">
-        <p style={{ margin: '0 0 0.5rem' }}>Nothing logged for this day yet.</p>
-        <p style={{ margin: '0 0 0.75rem', fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
-          Tell Coach what you did, or use the log panel.
-        </p>
+      <div className="ui-empty ui-empty-compact trn-feed-empty">
+        <p className="trn-feed-empty-title">Nothing logged for this day yet.</p>
+        <p className="trn-feed-empty-sub">Tell Coach what you did, or use the log panel.</p>
         <HeaderLink to="/chat" primary className="ui-empty-cta">
           Open Coach
         </HeaderLink>

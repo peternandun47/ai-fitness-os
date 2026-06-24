@@ -1,7 +1,8 @@
 import type { CardioSession, DayType } from '@ai-fitness-os/shared';
+import { parseMergedCardioId, parseMinutesFromMeta } from '@ai-fitness-os/shared';
 import { query } from '../db/client';
 import { getTodayState } from './ledger';
-import { buildTodayActivities, parseMergedCardioId, type TodayActivity } from './today-activities';
+import { buildTodayActivities, type TodayActivity } from './today-activities';
 import type { StravaSessionLink } from './activity-wearable-sync';
 import {
   formatCardioSummary,
@@ -170,8 +171,8 @@ function cardioToDetail(session: CardioSession): TrainingCardioDetail {
     avgCadence: session.avgCadence,
     avgWatts: session.avgWatts,
     kilojoules: session.kilojoules,
-    indoor: session.indoor,
-    commute: session.commute,
+    indoor: session.indoor ?? undefined,
+    commute: session.commute ?? undefined,
     startTimeLocal: session.startTimeLocal,
     summary: formatCardioSummary(session),
   };
@@ -378,8 +379,8 @@ function summarizeActivities(
     }
 
     if (a.meta) {
-      const minMatch = a.meta.match(/(\d+)\s*min/);
-      if (minMatch) cardioMinutes += Number(minMatch[1]);
+      const mins = parseMinutesFromMeta(a.meta);
+      if (mins != null) cardioMinutes += mins;
     }
   }
 
@@ -408,6 +409,8 @@ export async function buildTrainingDay(userId: string, date: string): Promise<Tr
   const stravaSessions = wearableSnapshot.cardioRaw.todaySessions;
   const whoopWorkouts = whoopDetail?.workouts ?? [];
   const wearable = wearableSnapshot.today;
+  const sleepHours =
+    wearable?.sleepMin != null ? Math.round((wearable.sleepMin / 60) * 10) / 10 : null;
 
   const loggedRows = detailedWorkouts.map((w) => ({
     workout_type: w.type,
@@ -431,12 +434,12 @@ export async function buildTrainingDay(userId: string, date: string): Promise<Tr
     date,
     dayType: (state.dailyLog?.day_type ?? 'upper') as DayType,
     load: {
-      strain: numOrNull(wearable.strainScore),
-      recovery: numOrNull(wearable.recoveryScore),
-      activeCalories: whoopDetail?.activeCalories ?? numOrNull(wearable.activeCalories),
-      sleepHours: numOrNull(wearable.sleepHours),
-      hrvMs: numOrNull(wearable.hrvMs),
-      restingHr: numOrNull(wearable.restingHr),
+      strain: numOrNull(wearable?.strainScore),
+      recovery: numOrNull(wearable?.recoveryScore),
+      activeCalories: whoopDetail?.activeCalories ?? numOrNull(wearable?.activeCalories),
+      sleepHours,
+      hrvMs: numOrNull(wearable?.hrvMs),
+      restingHr: numOrNull(wearable?.restingHr),
     },
     summary: summarizeActivities(activities, detailedWorkouts, stravaSessions),
     activities: enrichActivities(activities, detailedWorkouts, stravaSessions, whoopWorkouts),
@@ -566,7 +569,7 @@ function buildHistoryDay(date: string, batch: DayBatchData): TrainingHistoryDay 
 
   return {
     date,
-    dayType: batch.dayTypes.get(date) ?? 'rest',
+    dayType: batch.dayTypes.get(date) ?? 'upper',
     activityCount: activities.length,
     strengthSessions: logged.length,
     totalVolumeKg: Math.round(totalVolumeKg),

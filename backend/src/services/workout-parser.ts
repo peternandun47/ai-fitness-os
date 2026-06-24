@@ -1,5 +1,6 @@
 import type { WorkoutParseResult, WorkoutParseExercise } from '@ai-fitness-os/shared';
-import { WORKOUT_PARSER_SCHEMA, EXERCISE_CANONICAL } from '@ai-fitness-os/shared';
+import { WORKOUT_PARSER_SCHEMA, EXERCISE_CANONICAL, parseWorkoutLogPayload, workoutPayloadToParseResult } from '@ai-fitness-os/shared';
+import { spacesToUnderscore } from '@ai-fitness-os/shared';
 import OpenAI from 'openai';
 import { computeFatigueScore, muscleVolumeMap, workoutVolume } from './calculations';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from '../prompts/workout-parser';
@@ -17,97 +18,70 @@ export interface ParsedWorkoutSession {
   muscleGroups: Record<string, number>;
   rpeSessionAvg: number | null;
   needsClarification: string[];
+  durationMin: number | null;
+  rawSummary: string | null;
 }
 
+function mapLlmWorkoutJson(parsed: Record<string, unknown>): WorkoutParseResult {
+  return {
+    exercises: (parsed.exercises as Array<Record<string, unknown>>).map((e) => ({
+      name: e.name as string,
+      canonicalId: e.canonical_id as string | undefined,
+      muscleGroups: e.muscle_groups as string[],
+      sets: (e.sets as Array<Record<string, unknown>>).map((s) => ({
+        reps: s.reps as number | undefined,
+        loadKg: s.load_kg as number | undefined,
+        rpe: s.rpe as number | undefined,
+        isWarmup: s.is_warmup as boolean,
+        isFailure: s.is_failure as boolean,
+        isDropSet: s.is_drop_set as boolean,
+        side: s.side as 'left' | 'right' | 'both' | undefined,
+      })),
+      notes: e.notes as string | undefined,
+    })),
+    workoutType: (parsed.workout_type as WorkoutParseResult['workoutType']) ?? 'lift',
+    tags: (parsed.tags as string[]) ?? [],
+    needsClarification: (parsed.needs_clarification as string[]) ?? [],
+  };
+}
+
+/** Shape validation for chat-agent `log_workout`. */
+export function parseWorkoutStructured(raw: unknown): ParsedWorkoutSession | null {
+  const payload = parseWorkoutLogPayload(raw);
+  if (!payload) return null;
+  const parsed = workoutPayloadToParseResult(payload);
+  const session = enrichWorkoutSession(parsed);
+  return {
+    ...session,
+    durationMin: payload.duration_min,
+    rawSummary: payload.raw_summary,
+  };
+}
+
+/** LLM workout parse for form / voice text input. */
 export async function parseWorkoutText(text: string): Promise<WorkoutParseResult> {
   if (!isLlmConfigured()) {
-    return parseWorkoutFallback(text);
+    throw new Error('OpenAI API key required for workout logging');
   }
 
   try {
     const response = await openai.chat.completions.create({
       model: llmModel(),
-    messages: [
-      { role: 'system', content: WORKOUT_PARSER_SYSTEM_PROMPT },
-      { role: 'user', content: text },
-    ],
-    response_format: jsonSchemaResponseFormat(WORKOUT_PARSER_SCHEMA, 'workout-parser'),
+      messages: [
+        { role: 'system', content: WORKOUT_PARSER_SYSTEM_PROMPT },
+        { role: 'user', content: text },
+      ],
+      response_format: jsonSchemaResponseFormat(WORKOUT_PARSER_SCHEMA, 'workout-parser'),
     });
 
     const content = response.choices[0]?.message?.content;
-    if (!content) return parseWorkoutFallback(text);
+    if (!content) throw new Error('Empty workout parse response');
 
-    const parsed = JSON.parse(content);
-    return {
-      exercises: parsed.exercises.map((e: Record<string, unknown>) => ({
-        name: e.name as string,
-        canonicalId: e.canonical_id as string | undefined,
-        muscleGroups: e.muscle_groups as string[],
-        sets: (e.sets as Array<Record<string, unknown>>).map((s) => ({
-          reps: s.reps as number | undefined,
-          loadKg: s.load_kg as number | undefined,
-          rpe: s.rpe as number | undefined,
-          isWarmup: s.is_warmup as boolean,
-          isFailure: s.is_failure as boolean,
-          isDropSet: s.is_drop_set as boolean,
-          side: s.side as 'left' | 'right' | 'both' | undefined,
-        })),
-        notes: e.notes as string | undefined,
-      })),
-      workoutType: parsed.workout_type ?? 'lift',
-      tags: parsed.tags ?? [],
-      needsClarification: parsed.needs_clarification ?? [],
-    };
+    return mapLlmWorkoutJson(JSON.parse(content));
   } catch (err) {
     logLlmError('workout-parser', err);
-    return parseWorkoutFallback(text);
+    throw err instanceof Error ? err : new Error('Workout parse failed');
   }
-}
-
-function parseWorkoutFallback(text: string): WorkoutParseResult {
-  const lower = text.toLowerCase();
-  const exercises: WorkoutParseExercise[] = [];
-
-  const squatMatch = lower.match(/squat[s]?\s*(\d+)\s*[x×]\s*(\d+)\s*(?:at\s*)?(\d+\.?\d*)\s*kg/i);
-  if (squatMatch) {
-    const sets = parseInt(squatMatch[1], 10);
-    const reps = parseInt(squatMatch[2], 10);
-    const load = parseFloat(squatMatch[3]);
-    exercises.push({
-      name: 'squat',
-      muscleGroups: ['quads', 'glutes'],
-      sets: Array.from({ length: sets }, () => ({ reps, loadKg: load, rpe: 8 })),
-    });
-  }
-
-  const legPressMatch = lower.match(/leg press\s*(\d+)\s*[x×]\s*(\d+)/i);
-  if (legPressMatch) {
-    exercises.push({
-      name: 'leg press',
-      muscleGroups: ['quads', 'glutes'],
-      sets: Array.from({ length: parseInt(legPressMatch[1], 10) }, () => ({
-        reps: parseInt(legPressMatch[2], 10),
-      })),
-    });
-  }
-
-  if (exercises.length === 0) {
-    exercises.push({
-      name: 'general workout',
-      muscleGroups: ['full_body'],
-      sets: [{ reps: 10 }],
-    });
-  }
-
-  const tags: string[] = [];
-  if (lower.includes('leg')) tags.push('high_leg_volume', 'quad_dominant');
-
-  return {
-    exercises,
-    workoutType: 'lift',
-    tags,
-    needsClarification: [],
-  };
 }
 
 export function enrichWorkoutSession(parsed: WorkoutParseResult): ParsedWorkoutSession {
@@ -129,7 +103,10 @@ export function enrichWorkoutSession(parsed: WorkoutParseResult): ParsedWorkoutS
   const tags = [...(parsed.tags ?? [])];
 
   const muscleGroups = muscleVolumeMap(
-    exercises.map((e) => ({ muscleGroups: e.muscleGroups ?? [], sets: e.sets }))
+    exercises.map((e) => ({
+      muscleGroups: e.muscleGroups ?? [],
+      sets: e.sets.map((s) => ({ reps: s.reps ?? 0 })),
+    }))
   );
 
   if ((muscleGroups.quads ?? 0) + (muscleGroups.glutes ?? 0) >= 12) {
@@ -144,7 +121,7 @@ export function enrichWorkoutSession(parsed: WorkoutParseResult): ParsedWorkoutS
     fatigueScore: computeFatigueScore(
       exercises.map((e) => ({
         muscleGroups: e.muscleGroups ?? [],
-        sets: e.sets,
+        sets: e.sets.map((s) => ({ reps: s.reps ?? 0, rpe: s.rpe })),
         fatigueWeight: e.fatigueWeight,
       }))
     ),
@@ -153,6 +130,8 @@ export function enrichWorkoutSession(parsed: WorkoutParseResult): ParsedWorkoutS
       ? Math.round((rpeValues.reduce((a, b) => a + b, 0) / rpeValues.length) * 10) / 10
       : null,
     needsClarification: parsed.needsClarification,
+    durationMin: null,
+    rawSummary: null,
   };
 }
 
@@ -161,7 +140,7 @@ function matchExercise(name: string): { id: string; muscles: string[]; fatigueWe
   for (const [key, val] of Object.entries(EXERCISE_CANONICAL)) {
     if (lower.includes(key)) return val;
   }
-  return { id: lower.replace(/\s+/g, '_'), muscles: ['full_body'], fatigueWeight: 1.5 };
+  return { id: spacesToUnderscore(lower), muscles: ['full_body'], fatigueWeight: 1.5 };
 }
 
 export function compareProgression(

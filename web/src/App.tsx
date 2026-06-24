@@ -7,6 +7,7 @@ import NutritionDayPage from './pages/NutritionDay';
 import NutritionHistoryPage from './pages/NutritionHistory';
 import WorkoutPage from './pages/Workout';
 import TrainingHistoryPage from './pages/TrainingHistory';
+import RunningPage from './pages/Running';
 import ProgressPage from './pages/Progress';
 import ProfilePage from './pages/Profile';
 import SettingsPage from './pages/Settings';
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="/food/:date" element={<NutritionDayPage />} />
           <Route path="/workout" element={<WorkoutPage />} />
           <Route path="/workout/history" element={<TrainingHistoryPage />} />
+          <Route path="/running" element={<RunningPage />} />
           <Route path="/training" element={<Navigate to="/workout" replace />} />
           <Route path="/training/history" element={<Navigate to="/workout/history" replace />} />
           <Route path="/recovery" element={<Navigate to="/chat" replace />} />

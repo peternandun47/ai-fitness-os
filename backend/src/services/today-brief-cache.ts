@@ -12,8 +12,7 @@ export function buildTodayBriefFingerprint(
   const f = ctx.facts;
   const payload = {
     verdict: extras.verdict,
-    decision: f.rules.decision,
-    blocks: f.rules.hardBlocks,
+    readiness: f.readiness,
     caloriesEaten: f.nutrition.caloriesEaten,
     proteinEaten: f.nutrition.proteinEaten,
     mealCount: f.nutrition.mealCount,

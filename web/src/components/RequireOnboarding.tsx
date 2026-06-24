@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { api, ensureAuth } from '../lib/api';
+import { APP_NAME } from '../lib/brand';
+import { BrandLogo } from './BrandLogo';
 
 export default function RequireOnboarding() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'needs_onboarding' | 'error'>('loading');
@@ -44,8 +46,8 @@ export default function RequireOnboarding() {
   if (status === 'loading') {
     return (
       <div className="loading-screen hero-page-ambient">
-        <div className="brand-mark" style={{ width: 48, height: 48, fontSize: '0.75rem' }}>AF</div>
-        <div className="loading-mark">Fitness OS</div>
+        <BrandLogo size={48} />
+        <div className="loading-mark">{APP_NAME}</div>
         <div className="loading-bar" />
       </div>
     );
@@ -54,7 +56,7 @@ export default function RequireOnboarding() {
   if (status === 'error') {
     return (
       <div className="loading-screen">
-        <div className="brand-mark" style={{ width: 48, height: 48, fontSize: '0.75rem' }}>AF</div>
+        <BrandLogo size={48} />
         <p className="page-subtitle" style={{ marginTop: '0.75rem' }}>{errorMessage}</p>
         <button type="button" className="btn btn-primary" style={{ marginTop: '1rem' }} onClick={() => window.location.reload()}>
           Retry

@@ -1,3 +1,4 @@
+import { hyphenToUnderscore } from '@ai-fitness-os/shared';
 import { computeGoalEnergyPlan, type GoalEnergyPlan } from './goal-energy-plan';
 
 export type EnergyBalanceBand = 'deficit' | 'surplus' | 'neutral';
@@ -7,7 +8,14 @@ export interface EnergyBalanceInput {
   today?: string;
   caloriesEaten: number;
   caloriesTarget: number;
+  /** WHOOP burn so far today. */
   whoopBurnKcal: number | null;
+  /** Projected end-of-day WHOOP when baseline is extrapolated. */
+  whoopBurnProjectedKcal?: number | null;
+  /** Projected 24h non-activity (baseline) burn — used for fat-loss cap when set. */
+  baselineBurnProjectedKcal?: number | null;
+  /** Activity calories logged so far (added on top of baseline projection). */
+  activityBurnKcal?: number | null;
   whoopConnected: boolean;
   phase: string | null;
   proteinEaten: number;
@@ -26,8 +34,23 @@ export interface EnergyBalanceResult {
   scaleMax: number;
   eatenPct: number;
   burnedPct: number | null;
+  burnedProjectedPct: number | null;
   targetPct: number;
   burnTargetPct: number | null;
+  maxEatPct: number | null;
+  lowBurnDay: boolean;
+  /** WHOOP burn accumulated so far (before projection). */
+  caloriesBurnedSoFar: number | null;
+  /** Projected end-of-day burn (baseline extrapolated + activity calories so far). */
+  caloriesBurnedProjected: number | null;
+  /** Baseline-only projection (non-activity extrapolation). */
+  baselineBurnProjectedKcal: number | null;
+  /** Activity calories included in the projected total. */
+  activityBurnKcal: number | null;
+  burnedBaselineProjectedPct: number | null;
+  burnedActivityProjectedPct: number | null;
+  /** True when goal pacing uses projected burn, not just so far. */
+  usingProjectedBurn: boolean;
   whoopConnected: boolean;
   headline: string;
   detail: string;
@@ -38,7 +61,7 @@ export interface EnergyBalanceResult {
 const NEUTRAL_KCAL = 120;
 
 function normalizePhase(phase: string | null): string {
-  return (phase ?? 'maintain').replace(/-/g, '_');
+  return hyphenToUnderscore(phase ?? 'maintain');
 }
 
 function proteinRatio(eaten: number, target: number): number {
@@ -185,10 +208,29 @@ function buildImpactCopy(
 export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceResult {
   const eaten = Math.max(0, Math.round(input.caloriesEaten));
   const target = Math.max(0, Math.round(input.caloriesTarget));
-  const burned =
+  const burnedSoFar =
     input.whoopBurnKcal != null && Number.isFinite(input.whoopBurnKcal)
       ? Math.max(0, Math.round(input.whoopBurnKcal))
       : null;
+  const activityBurn =
+    input.activityBurnKcal != null && Number.isFinite(input.activityBurnKcal)
+      ? Math.max(0, Math.round(input.activityBurnKcal))
+      : 0;
+  const baselineProjected =
+    input.baselineBurnProjectedKcal != null && Number.isFinite(input.baselineBurnProjectedKcal)
+      ? Math.max(0, Math.round(input.baselineBurnProjectedKcal))
+      : null;
+  const burnedProjected =
+    baselineProjected != null
+      ? baselineProjected + activityBurn
+      : input.whoopBurnProjectedKcal != null && Number.isFinite(input.whoopBurnProjectedKcal)
+        ? Math.max(0, Math.round(input.whoopBurnProjectedKcal))
+        : null;
+  const usingProjectedBurn =
+    burnedProjected != null &&
+    burnedSoFar != null &&
+    burnedProjected > burnedSoFar + 40;
+  const burnedForPacing = usingProjectedBurn ? burnedProjected : burnedSoFar;
 
   const goal = computeGoalEnergyPlan({
     today: input.today ?? new Date().toISOString().slice(0, 10),
@@ -198,21 +240,48 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
     targetDate: input.targetDate ?? null,
     caloriesTarget: target,
     caloriesEaten: eaten,
-    whoopBurnKcal: burned,
+    whoopBurnKcal: burnedForPacing,
   });
 
   const burnTargetKcal = goal?.burnTargetKcal ?? null;
+  const lowBurnDay = Boolean(
+    goal && burnedForPacing != null && burnTargetKcal != null && burnedForPacing < burnTargetKcal - 120
+  );
   const scaleMax =
-    Math.max(eaten, burned ?? 0, target, burnTargetKcal ?? 0, 400) * 1.08;
+    Math.max(
+      eaten,
+      burnedSoFar ?? 0,
+      burnedProjected ?? 0,
+      burnedForPacing ?? 0,
+      target,
+      goal?.maxEatKcal ?? 0,
+      lowBurnDay ? 0 : burnTargetKcal ?? 0,
+      400
+    ) * 1.08;
   const eatenPct = scaleMax > 0 ? Math.min(100, (eaten / scaleMax) * 100) : 0;
-  const burnedPct = burned != null && scaleMax > 0 ? Math.min(100, (burned / scaleMax) * 100) : null;
+  const burnedPct =
+    burnedSoFar != null && scaleMax > 0 ? Math.min(100, (burnedSoFar / scaleMax) * 100) : null;
+  const burnedProjectedPct =
+    burnedProjected != null && scaleMax > 0
+      ? Math.min(100, (burnedProjected / scaleMax) * 100)
+      : null;
+  const burnedBaselineProjectedPct =
+    baselineProjected != null && scaleMax > 0
+      ? Math.min(100, (baselineProjected / scaleMax) * 100)
+      : null;
+  const burnedActivityProjectedPct =
+    activityBurn > 0 && scaleMax > 0 ? Math.min(100, (activityBurn / scaleMax) * 100) : null;
   const targetPct = scaleMax > 0 ? Math.min(100, (target / scaleMax) * 100) : 0;
+  const maxEatPct =
+    goal?.maxEatKcal != null && scaleMax > 0
+      ? Math.min(100, (goal.maxEatKcal / scaleMax) * 100)
+      : null;
   const burnTargetPct =
-    burnTargetKcal != null && scaleMax > 0
+    !lowBurnDay && burnTargetKcal != null && scaleMax > 0
       ? Math.min(100, (burnTargetKcal / scaleMax) * 100)
       : null;
 
-  if (burned == null) {
+  if (burnedSoFar == null) {
     return {
       caloriesBurned: null,
       caloriesEaten: eaten,
@@ -222,8 +291,18 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
       scaleMax,
       eatenPct,
       burnedPct: null,
+      burnedProjectedPct: null,
       targetPct,
       burnTargetPct,
+      maxEatPct,
+      lowBurnDay,
+      caloriesBurnedSoFar: null,
+      caloriesBurnedProjected: null,
+      baselineBurnProjectedKcal: null,
+      activityBurnKcal: activityBurn > 0 ? activityBurn : null,
+      burnedBaselineProjectedPct: null,
+      burnedActivityProjectedPct: null,
+      usingProjectedBurn: false,
       whoopConnected: input.whoopConnected,
       headline: input.whoopConnected ? 'WHOOP burn syncing' : 'Connect WHOOP',
       detail: goal?.detail
@@ -235,13 +314,22 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
     };
   }
 
-  const net = eaten - burned;
+  const net = eaten - burnedSoFar;
   const band: EnergyBalanceBand =
     net <= -NEUTRAL_KCAL ? 'deficit' : net >= NEUTRAL_KCAL ? 'surplus' : 'neutral';
   const phase = normalizePhase(input.phase);
   const impact = buildImpactCopy(net, band, phase, proteinRatio(input.proteinEaten, input.proteinTarget));
 
   let detail = goal?.detail ?? impact.detail;
+  if (usingProjectedBurn && burnedProjected != null && goal?.maxEatKcal != null) {
+    const baselineBit =
+      baselineProjected != null
+        ? `~${baselineProjected} kcal baseline extrapolated`
+        : `~${burnedProjected} kcal projected burn`;
+    const activityBit =
+      activityBurn > 0 ? ` + ${activityBurn} kcal activities` : '';
+    detail = `${detail} Cap uses ${baselineBit}${activityBit} to midnight.`;
+  }
   let tone = impact.tone;
   if (goal && goal.actualEnergyDeltaKcal != null) {
     if (goal.onTrack) tone = 'positive';
@@ -251,7 +339,7 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
   }
 
   return {
-    caloriesBurned: burned,
+    caloriesBurned: burnedSoFar,
     caloriesEaten: eaten,
     caloriesTarget: target,
     netKcal: net,
@@ -259,8 +347,18 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
     scaleMax,
     eatenPct,
     burnedPct,
+    burnedProjectedPct,
     targetPct,
     burnTargetPct,
+    maxEatPct,
+    lowBurnDay,
+    caloriesBurnedSoFar: burnedSoFar,
+    caloriesBurnedProjected: burnedProjected,
+    baselineBurnProjectedKcal: baselineProjected,
+    activityBurnKcal: activityBurn > 0 ? activityBurn : null,
+    burnedBaselineProjectedPct,
+    burnedActivityProjectedPct,
+    usingProjectedBurn,
     whoopConnected: input.whoopConnected,
     headline: impact.headline,
     detail,

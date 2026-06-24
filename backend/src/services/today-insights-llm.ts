@@ -1,5 +1,6 @@
 import type { TodayCoachBrief, TodayInsightSection } from '@ai-fitness-os/shared';
 import { TODAY_INSIGHTS_SCHEMA } from '@ai-fitness-os/shared';
+import { underscoreToSpace } from '@ai-fitness-os/shared';
 import OpenAI from 'openai';
 import { isLlmConfigured, llmModel, logLlmError } from './llm-config';
 import { jsonSchemaResponseFormat } from './llm-response-format';
@@ -10,9 +11,11 @@ import {
   formatAthleteContextForToday,
   type AthleteContext,
 } from './athlete-context';
-import type { CardioSession } from './cardio-context';
+import type { CardioSession } from '@ai-fitness-os/shared';
 import { buildTodayBriefFingerprint, todayBriefCacheKey, todayBriefCachePrefix } from './today-brief-cache';
 import { invalidateAthleteContextCache } from './athlete-context-cache';
+import { macroTargetsFromCalories } from './nutrition-macro-status';
+import { invalidateNutritionInsightCache } from './nutrition-insights-llm';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
 
@@ -36,7 +39,14 @@ export interface TodayBriefInput {
     proteinRemaining: number;
     fatEaten: number;
     carbsEaten: number;
-    meals: Array<{ mealType: string; summary: string | null; calories: number; protein: number }>;
+    meals: Array<{
+      mealType: string;
+      summary: string | null;
+      calories: number;
+      protein: number;
+      fat?: number;
+      carbs?: number;
+    }>;
   };
   readiness: {
     whoopRecoveryPct: number | null;
@@ -179,7 +189,122 @@ export function buildTodayLlmContext(dashboard: TodayBriefInput, whoopDetail: Wh
   return lines.filter(Boolean).join('\n');
 }
 
-export function rulesFallbackBrief(dashboard: TodayBriefInput): TodayCoachBrief {
+export function buildDeterministicHeroSummary(
+  dashboard: TodayBriefInput,
+  signals: HeroInsightSignals
+): string {
+  const changed = pickChangeSentence(signals, dashboard);
+  const better = pickWinSentence(signals, dashboard);
+  const next = pickNextSentence(signals, dashboard);
+  return [changed, better, next].filter(Boolean).join('\n');
+}
+
+export interface HeroInsightSignals {
+  change: string[];
+  wins: string[];
+  next: string[];
+}
+
+/** Offline fallback only — not fed to the LLM. */
+export function buildHeroInsightSignals(
+  ctx: AthleteContext,
+  dashboard: TodayBriefInput,
+  whoopTrend?: Array<{ date: string; recovery: number | null; strain: number | null }>
+): HeroInsightSignals {
+  const f = ctx.facts;
+  const n = dashboard.nutrition;
+  const macroTargets = macroTargetsFromCalories(n.caloriesTarget, n.proteinTarget);
+  const fatOver = n.fatEaten > macroTargets.fatG;
+  const proteinHit = n.proteinEaten >= n.proteinTarget;
+  const hour = new Date().getHours();
+  const proteinPace = n.proteinTarget > 0 ? n.proteinEaten / n.proteinTarget : 0;
+  const expectedPace = hour >= 18 ? 0.75 : hour >= 14 ? 0.55 : hour >= 10 ? 0.35 : 0.15;
+
+  const change: string[] = [];
+  const wins: string[] = [];
+  const next: string[] = [];
+
+  const todayRecovery = f.recovery.whoopRecoveryPct;
+  const yesterdayRecovery = whoopTrend
+    ?.filter((d) => d.date < ctx.date)
+    .sort((a, b) => b.date.localeCompare(a.date))[0]?.recovery ?? null;
+  if (todayRecovery != null && yesterdayRecovery != null) {
+    const delta = todayRecovery - yesterdayRecovery;
+    if (delta >= 10) change.push('Recovery bounced back overnight — body absorbed yesterday better than expected');
+    else if (delta <= -10) change.push('Recovery dipped after yesterday — payback day for the load you stacked');
+    else if (delta < -5) change.push('Recovery is a touch lower than yesterday — not alarming, but respect it');
+  }
+
+  const yesterdayActs = dashboard.training.yesterdayActivities ?? [];
+  const todayActs = dashboard.training.todayActivities ?? [];
+  if (yesterdayActs.length && !todayActs.length) {
+    const label = yesterdayActs[0]?.title ?? 'yesterday\'s session';
+    if (!change.length) change.push(`Yesterday's ${label.toLowerCase()} is still in the system — today reads as a carry-over day`);
+  }
+  if (dashboard.load.weeklyHardDays >= 2 && !change.length) {
+    change.push('Hard sessions are stacking this week — today is more about managing load than adding more');
+  }
+
+  const lastMeal = n.meals[n.meals.length - 1];
+  if (lastMeal?.summary && fatOver) {
+    change.push(`One ${lastMeal.mealType} (${lastMeal.summary}) pushed fat high — that shifted the nutrition picture for the day`);
+  } else if (n.meals.length === 1 && !change.length) {
+    change.push('A single meal logged so far — the rest of the day still defines whether you land the plan');
+  }
+
+  if (!change.length) {
+    const posture =
+      dashboard.verdict === 'push' ? 'green light to train' : dashboard.verdict === 'cap' ? 'train smart, not all-out' : 'recovery-first day';
+    change.push(`Today shapes up as a ${posture} based on sleep, load, and how you have eaten so far`);
+  }
+
+  if (proteinHit) wins.push('Protein is already banked — the hardest macro on a cut is handled');
+  else if (proteinPace >= expectedPace) wins.push('Protein is on pace for this time of day');
+  if (n.caloriesRemaining > 0 && fatOver) wins.push('Calories still have room despite the fat overshoot — the day is not blown');
+  if (todayRecovery != null && todayRecovery >= 67) wins.push('Recovery is in a trainable zone');
+  if (f.recovery.hrvVsBaselinePct != null && f.recovery.hrvVsBaselinePct >= 0) {
+    wins.push('HRV is at or above your baseline — nervous system looks settled');
+  }
+  if (!n.meals.length) wins.push('Nothing logged yet — you can still run a clean nutrition day');
+  if (!wins.length) wins.push('You are still inside calorie range with time to correct course');
+
+  if (fatOver) next.push('Keep dinner lean — protein first, cut extra oil, cheese, and nuts');
+  else if (n.proteinRemaining > 40) next.push('Close the protein gap at your next meal — lean protein, minimal added fat');
+  else if (dashboard.verdict === 'cap') next.push('Upper accessories or an easy walk — skip heavy legs and sprints');
+  else if (dashboard.verdict === 'recover') next.push('Rest or easy movement only — no hard intervals or heavy lifting');
+  else {
+    const workoutRec = dashboard.recommendations.workout;
+    next.push(workoutRec.endsWith('.') ? workoutRec.slice(0, -1) : workoutRec);
+  }
+
+  if (ctx.activeInjuries.length) {
+    next.unshift(`Work around ${underscoreToSpace(ctx.activeInjuries[0].body_area)} — do not test it hard today`);
+  }
+
+  return { change, wins, next };
+}
+
+function pickChangeSentence(signals: HeroInsightSignals, _dashboard: TodayBriefInput): string {
+  return signals.change[0] ?? 'Today is still unfolding — your next log or session will sharpen the picture.';
+}
+
+function pickWinSentence(signals: HeroInsightSignals, _dashboard: TodayBriefInput): string {
+  return signals.wins[0] ?? 'Staying logged in and checking the plan is the win so far.';
+}
+
+function pickNextSentence(signals: HeroInsightSignals, _dashboard: TodayBriefInput): string {
+  return signals.next[0] ?? 'Pick your next meal or session deliberately rather than drifting.';
+}
+
+/** Deterministic hero copy — used only when LLM is unavailable. */
+export function rulesFallbackBrief(
+  dashboard: TodayBriefInput,
+  athleteContext?: AthleteContext,
+  whoopTrend?: Array<{ date: string; recovery: number | null; strain: number | null }>
+): TodayCoachBrief {
+  const signals = athleteContext
+    ? buildHeroInsightSignals(athleteContext, dashboard, whoopTrend)
+    : { change: [], wins: [], next: [] };
   const sections: TodayInsightSection[] = [];
 
   const recoveryBullets: string[] = [];
@@ -249,12 +374,12 @@ export function rulesFallbackBrief(dashboard: TodayBriefInput): TodayCoachBrief 
     .slice(0, 4);
   if (dashboard.topSoreness.length) {
     flagBullets.push(
-      `Soreness: ${dashboard.topSoreness.map(([m, s]) => `${m.replace(/_/g, ' ')} ${s}/10`).join(', ')}`
+      `Soreness: ${dashboard.topSoreness.map(([m, s]) => `${underscoreToSpace(m)} ${s}/10`).join(', ')}`
     );
   }
   if (dashboard.activeInjuries.length) {
     flagBullets.push(
-      `Injuries: ${dashboard.activeInjuries.map((i) => `${i.body_area.replace(/_/g, ' ')} (${i.status})`).join(', ')}`
+      `Injuries: ${dashboard.activeInjuries.map((i) => `${underscoreToSpace(i.body_area)} (${i.status})`).join(', ')}`
     );
   }
   if (flagBullets.length) {
@@ -281,11 +406,14 @@ export function rulesFallbackBrief(dashboard: TodayBriefInput): TodayCoachBrief 
       ? `Prioritize ${Math.round(dashboard.nutrition.proteinRemaining)}g protein today`
       : dashboard.recommendations.workout.split('.')[0];
 
+  const heroSummary = buildDeterministicHeroSummary(dashboard, signals);
+
   return {
     headline: dashboard.headline,
+    heroSummary,
     priorityAction,
     sections,
-    source: 'rules',
+    source: 'fallback',
   };
 }
 
@@ -296,6 +424,7 @@ export function athleteContextToTodayBriefInput(
     verdict: string;
     insights: Array<{ type: string; text: string }>;
     cardioGoalMinutes: number;
+    meals?: TodayBriefInput['nutrition']['meals'];
   }
 ): TodayBriefInput {
   const f = ctx.facts;
@@ -315,7 +444,7 @@ export function athleteContextToTodayBriefInput(
       proteinRemaining: f.nutrition.proteinRemaining,
       fatEaten: f.nutrition.fatEaten,
       carbsEaten: f.nutrition.carbsEaten,
-      meals: [],
+      meals: extras.meals ?? [],
     },
     readiness: {
       whoopRecoveryPct: f.recovery.whoopRecoveryPct,
@@ -369,6 +498,8 @@ export async function generateTodayCoachBrief(
     insights: Array<{ type: string; text: string }>;
     cardioGoalMinutes: number;
     whoopTrend?: Array<{ date: string; recovery: number | null; strain: number | null }>;
+    meals?: TodayBriefInput['nutrition']['meals'];
+    userName?: string | null;
   }
 ): Promise<TodayCoachBrief> {
   const fingerprint = buildTodayBriefFingerprint(athleteContext, {
@@ -382,7 +513,7 @@ export async function generateTodayCoachBrief(
   }
 
   const dashboard = athleteContextToTodayBriefInput(athleteContext, extras);
-  const fallback = rulesFallbackBrief(dashboard);
+  const fallback = rulesFallbackBrief(dashboard, athleteContext, extras.whoopTrend);
 
   if (!isLlmConfigured()) {
     briefCache.set(cacheKey, { brief: fallback, at: Date.now() });
@@ -390,15 +521,30 @@ export async function generateTodayCoachBrief(
   }
 
   try {
-    const context = formatAthleteContextForToday(athleteContext, {
-      ...extras,
-      whoopTrend: extras.whoopTrend,
-    });
+    const context = [
+      formatAthleteContextForToday(athleteContext, {
+        ...extras,
+        whoopTrend: extras.whoopTrend,
+      }),
+      extras.meals?.length
+        ? [
+            '',
+            '## Meals logged today',
+            ...extras.meals.map(
+              (m) =>
+                `- ${m.mealType}: ${m.summary ?? 'logged'} (${m.calories} kcal, ${m.protein}g protein, ${m.fat ?? 0}g fat)`
+            ),
+          ].join('\n')
+        : '',
+    ].join('\n');
     const response = await openai.chat.completions.create({
       model: llmModel(),
       messages: [
         { role: 'system', content: TODAY_INSIGHTS_SYSTEM_PROMPT },
-        { role: 'user', content: `${context}\n\nWrite today's readable brief.` },
+        {
+          role: 'user',
+          content: `${context}\n\nWrite today's brief. Prioritize a strong hero_summary — your read on what changed, what's working, and what to do next.`,
+        },
       ],
       response_format: jsonSchemaResponseFormat(TODAY_INSIGHTS_SCHEMA, 'today-brief'),
     });
@@ -406,6 +552,7 @@ export async function generateTodayCoachBrief(
     const raw = JSON.parse(response.choices[0]?.message?.content || '{}');
     const brief: TodayCoachBrief = {
       headline: String(raw.headline || fallback.headline),
+      heroSummary: String(raw.hero_summary || fallback.heroSummary),
       priorityAction: String(raw.priority_action || fallback.priorityAction),
       sections: Array.isArray(raw.sections)
         ? raw.sections.map((s: { title?: string; summary?: string; bullets?: string[] }) => ({
@@ -433,4 +580,5 @@ export function invalidateTodayBriefCache(userId: string, date?: string) {
     if (key.startsWith(prefix)) briefCache.delete(key);
   }
   invalidateAthleteContextCache(userId, date);
+  invalidateNutritionInsightCache(userId, date);
 }

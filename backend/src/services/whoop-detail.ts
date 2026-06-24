@@ -1,3 +1,4 @@
+import { parseLocalTimeFragment, underscoreToSpace } from '@ai-fitness-os/shared';
 import { query, queryOne } from '../db/client';
 import { toIsoDateString } from '../utils/dates';
 import type { WearableImportPayload } from './wearable-import';
@@ -34,12 +35,10 @@ export function normalizeLocalTime(value: string | null | undefined): string | n
     if (!Number.isNaN(d.getTime())) {
       return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
-    const match = s.match(/T(\d{2}):(\d{2})/);
-    if (match) return `${Number(match[1])}:${match[2]}`;
+    const fragment = parseLocalTimeFragment(s);
+    if (fragment) return fragment;
   }
-  const hm = s.match(/^(\d{1,2}):(\d{2})/);
-  if (hm) return `${Number(hm[1])}:${hm[2]}`;
-  return null;
+  return parseLocalTimeFragment(s);
 }
 
 function mapWhoopWorkoutsFromJson(
@@ -141,7 +140,7 @@ export async function getWhoopDayDetail(userId: string, date: string): Promise<W
 }
 
 export function formatWhoopWorkoutLine(w: WhoopWorkoutDetail): string {
-  const parts = [w.type.replace(/_/g, ' '), `${w.durationMin} min`];
+  const parts = [underscoreToSpace(w.type), `${w.durationMin} min`];
   if (w.strain != null) parts.push(`strain ${w.strain.toFixed(1)}`);
   if (w.avgHr != null) parts.push(`avg ${Math.round(w.avgHr)} bpm`);
   if (w.calories != null) parts.push(`${w.calories} kcal`);

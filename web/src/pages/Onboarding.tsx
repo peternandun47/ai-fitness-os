@@ -4,6 +4,9 @@ import {
   api, ensureAuth, isOnboardingComplete,
   type WearableProvider, type WearableProviderId, type ProfileDraft,
 } from '../lib/api';
+import { APP_NAME, APP_TAGLINE } from '../lib/brand';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
 
 const STEPS = 5;
 
@@ -236,9 +239,9 @@ export default function OnboardingPage() {
       {step === 0 && (
         <>
           <p className="eyebrow">Setup</p>
-          <h1 className="page-title">Fitness operating system</h1>
-          <p className="page-subtitle">
-            Connect a wearable or enter basics manually. The ledger uses your profile for macros, recovery, and training caps.
+          <h1 className="ui-title">Welcome to {APP_NAME}</h1>
+          <p className="ui-subtitle">
+            {APP_TAGLINE}. Connect a wearable or enter basics manually — we&apos;ll tune macros, recovery, and training caps to you.
           </p>
         </>
       )}
@@ -246,7 +249,7 @@ export default function OnboardingPage() {
       {step === 1 && (
         <>
           <p className="eyebrow">Setup method</p>
-          <h1 className="page-title">How should we build your profile?</h1>
+          <h1 className="ui-title">How should we build your profile?</h1>
           <div className="setup-path-grid">
             <button
               type="button"
@@ -276,8 +279,8 @@ export default function OnboardingPage() {
       {step === 2 && setupPath === 'wearable' && !wearableConnected && (
         <>
           <p className="eyebrow">Wearable</p>
-          <h1 className="page-title">Choose your device</h1>
-          <p className="page-subtitle">We pull recent metrics and pre-fill your profile. You can edit before finishing.</p>
+          <h1 className="ui-title">Choose your device</h1>
+          <p className="ui-subtitle">We pull recent metrics and pre-fill your profile. You can edit before finishing.</p>
           <div className="wearable-grid">
             {providers.map((p) => (
               <button
@@ -299,15 +302,15 @@ export default function OnboardingPage() {
               </button>
             ))}
           </div>
-          {error && <div className="alert alert-error">{error}</div>}
+          {error && <Alert tone="error">{error}</Alert>}
         </>
       )}
 
       {step === 2 && setupPath === 'wearable' && wearableConnected && profileDraft && (
         <>
           <p className="eyebrow">Review</p>
-          <h1 className="page-title">Profile from {profileDraft.wearableSummary.source}</h1>
-          <div className="wearable-summary card">
+          <h1 className="ui-title">Profile from {profileDraft.wearableSummary.source}</h1>
+          <div className="wearable-summary ui-panel">
             <div className="metric-grid metric-grid-compact">
               {profileDraft.wearableSummary.avgSleepHours != null && (
                 <div className="metric-mini">
@@ -353,7 +356,7 @@ export default function OnboardingPage() {
       {step === 2 && setupPath === 'manual' && (
         <>
           <p className="eyebrow">Profile</p>
-          <h1 className="page-title">About you</h1>
+          <h1 className="ui-title">About you</h1>
           <ProfileFields
             name={name} setName={setName}
             sex={sex} setSex={setSex}
@@ -367,44 +370,44 @@ export default function OnboardingPage() {
       {step === 3 && (
         <>
           <p className="eyebrow">Goals</p>
-          <h1 className="page-title">Current phase</h1>
+          <h1 className="ui-title">Current phase</h1>
           {['recomp', 'cut', 'lean_bulk', 'maintain'].map((p) => (
             <button key={p} type="button" className={`option-btn${phase === p ? ' selected' : ''}`} onClick={() => setPhase(p)}>
               {p.replace('_', ' ')}
             </button>
           ))}
           <label className="field-label" style={{ marginTop: '1rem' }}>Target weight (kg)</label>
-          <input className="input" value={targetWeight} onChange={(e) => setTargetWeight(e.target.value)} />
+          <input className="ui-input input" value={targetWeight} onChange={(e) => setTargetWeight(e.target.value)} />
         </>
       )}
 
       {step === 4 && (
         <>
           <p className="eyebrow">Legal</p>
-          <h1 className="page-title">Disclaimer</h1>
-          <p className="page-subtitle">
+          <h1 className="ui-title">Disclaimer</h1>
+          <p className="ui-subtitle">
             Fitness and nutrition guidance only, not medical advice. See a doctor for pain, injury, or post-surgical rehab.
           </p>
-          <p className="page-subtitle" style={{ marginTop: '0.75rem' }}>
+          <p className="ui-subtitle" style={{ marginTop: '0.75rem' }}>
             <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
           </p>
         </>
       )}
 
-      {error && step !== 2 && <div className="alert alert-error">{error}</div>}
+      {error && step !== 2 && <Alert tone="error">{error}</Alert>}
 
       <div className="row-actions">
         {step > 0 && (
-          <button type="button" className="btn btn-outline" onClick={back}>Back</button>
+          <Button onClick={back}>Back</Button>
         )}
         {step < STEPS - 1 ? (
-          <button type="button" className="btn btn-primary" onClick={next} disabled={!canContinue()}>
+          <Button variant="primary" onClick={next} disabled={!canContinue()}>
             Continue
-          </button>
+          </Button>
         ) : (
-          <button type="button" className="btn btn-primary" onClick={finish} disabled={loading}>
+          <Button variant="primary" onClick={finish} disabled={loading}>
             {loading ? 'Setting up…' : 'Enter'}
-          </button>
+          </Button>
         )}
       </div>
       </div>
@@ -426,9 +429,9 @@ function ProfileFields({
   return (
     <div className="profile-fields">
       <label className="field-label">Name</label>
-      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+      <input className="ui-input input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
       <label className="field-label">Sex</label>
-      <div className="segmented">
+      <div className="ui-segmented">
         {(['male', 'female', 'other'] as const).map((s) => (
           <button key={s} type="button" className={`segment${sex === s ? ' active' : ''}`} onClick={() => setSex(s)}>
             {s}
@@ -436,13 +439,13 @@ function ProfileFields({
         ))}
       </div>
       <label className="field-label">Birth date</label>
-      <input className="input" type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
+      <input className="ui-input input" type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
       <label className="field-label">
         Weight (kg){inferredWeight && <span className="field-hint"> · from wearable</span>}
       </label>
-      <input className="input" type="number" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} />
+      <input className="ui-input input" type="number" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} />
       <label className="field-label">Height (cm)</label>
-      <input className="input" type="number" value={height} onChange={(e) => setHeight(e.target.value)} />
+      <input className="ui-input input" type="number" value={height} onChange={(e) => setHeight(e.target.value)} />
     </div>
   );
 }

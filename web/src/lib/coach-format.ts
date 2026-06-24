@@ -1,16 +1,16 @@
-/** Light markdown for coach bubbles (bold, bullets, line breaks). */
-export function formatCoachContent(text: string): string {
-  return text
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/^• /gm, '<span class="chat-bullet">•</span> ')
-    .replace(/\n\n/g, '<br /><br />')
-    .replace(/\n/g, '<br />');
+import { formatCoachHtml, isLogConfirmation } from './string-utils';
+
+export function formatCoachContent(content: string): string {
+  return formatCoachHtml(content);
 }
 
-export function isLogConfirmation(content: string): boolean {
-  return /^Logged (meal|workout|soreness|to your diary)/i.test(content.trim());
+export function formatCoachMessage(content: string): string {
+  return formatCoachHtml(content);
 }
+
+export { isLogConfirmation };
 
 export function isErrorMessage(content: string): boolean {
-  return content.trimStart().startsWith('Error:');
+  const t = content.trim().toLowerCase();
+  return t.startsWith("couldn't") || t.startsWith('error') || t.includes('failed to');
 }

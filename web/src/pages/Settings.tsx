@@ -9,7 +9,10 @@ import {
   type WhoopStrainDebugResponse,
 } from '../lib/api';
 import { getStoredTheme, setTheme, type Theme } from '../lib/theme';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Panel } from '../components/ui/Panel';
 
 function formatWhen(iso: string | null) {
   if (!iso) return null;
@@ -131,12 +134,12 @@ export default function SettingsPage() {
         <div className="integration-actions">
           {(item.id === 'whoop' || item.id === 'strava') && (
             <>
-              <button type="button" className="btn btn-outline btn-sm" disabled={busy === item.id} onClick={() => sync(item.id as 'whoop' | 'strava')}>
+              <Button size="sm" disabled={busy === item.id} onClick={() => sync(item.id as 'whoop' | 'strava')}>
                 Sync now
-              </button>
-              <button type="button" className="btn btn-outline btn-sm" disabled={busy === item.id} onClick={() => disconnect(item.id as 'whoop' | 'strava')}>
+              </Button>
+              <Button size="sm" disabled={busy === item.id} onClick={() => disconnect(item.id as 'whoop' | 'strava')}>
                 Disconnect
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -145,9 +148,9 @@ export default function SettingsPage() {
 
     if (item.connectType === 'oauth' && item.configured) {
       return (
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => connectOAuth(item.id as 'whoop' | 'strava')}>
+        <Button size="sm" variant="primary" onClick={() => connectOAuth(item.id as 'whoop' | 'strava')}>
           Connect
-        </button>
+        </Button>
       );
     }
 
@@ -157,9 +160,9 @@ export default function SettingsPage() {
 
     if (item.available) {
       return (
-        <button type="button" className="btn btn-outline btn-sm" disabled={busy === item.id} onClick={() => demoImport(item.id)}>
+        <Button size="sm" disabled={busy === item.id} onClick={() => demoImport(item.id)}>
           Import demo data
-        </button>
+        </Button>
       );
     }
 
@@ -179,20 +182,17 @@ export default function SettingsPage() {
         }
       />
 
-      {msg && (
-        <div className={`alert ${msg.includes('failed') || msg.startsWith('Error') ? 'alert-error' : 'alert-success'}`}>
-          {msg}
-        </div>
-      )}
+      {msg && <Alert tone={msg.includes('failed') || msg.startsWith('Error') ? 'error' : 'success'}>{msg}</Alert>}
 
       {loading ? (
-        <div className="card"><p style={{ margin: 0 }}>Loading integrations…</p></div>
+        <Panel title="Integrations">
+          <div className="ui-skeleton" style={{ height: '8rem' }} aria-hidden />
+        </Panel>
       ) : (
         <>
-          <section className="integrations-section">
-            <h2 className="integrations-section-title">Connected</h2>
+          <Panel title={`Connected · ${connected.length}`} accent="recovery">
             {connected.length === 0 ? (
-              <div className="card integration-empty">
+              <div className="integration-empty">
                 <p>No integrations connected yet. Link WHOOP or Strava below, or import demo data for other providers.</p>
               </div>
             ) : (
@@ -202,99 +202,93 @@ export default function SettingsPage() {
                 ))}
               </div>
             )}
-          </section>
+          </Panel>
 
-          <section className="integrations-section">
-            <h2 className="integrations-section-title">Available to connect</h2>
+          <Panel title="Available to connect" accent="strain">
             <div className="integration-grid">
               {available.map((item) => (
                 <IntegrationCardView key={item.id} item={item} actions={renderActions(item)} />
               ))}
             </div>
-          </section>
+          </Panel>
 
           {whoopDebug && (
-            <section className="integrations-section">
-              <h2 className="integrations-section-title">WHOOP status</h2>
-              <div className="card integration-debug">
-                <p className="settings-card-desc">
-                  <span className="integration-status integration-connected">App session active</span>
-                  {' · '}
-                  User <code>{whoopDebug.userIdShort}…</code>
-                  {whoopDebug.connected ? (
-                    <> · WHOOP connected{whoopDebug.lastSyncAt ? ` · synced ${formatWhen(whoopDebug.lastSyncAt)}` : ''}</>
-                  ) : (
-                    <> · <strong>WHOOP not connected yet</strong></>
-                  )}
-                </p>
-                <p className="settings-card-desc">{whoopDebug.hint}</p>
-                {!whoopDebug.connected && (
-                  <>
-                    <p className="settings-card-desc">
-                      Tap <strong>Connect</strong> on the WHOOP card above, sign in on WHOOP, and approve access.
-                      Do not use <code>localhost:3001/api/...</code> in the browser — that is not your app session.
-                    </p>
-                    <p className="settings-card-desc">
-                      Do not click <strong>Start fresh account</strong> after connecting; it creates a new user without WHOOP.
-                    </p>
-                  </>
+            <Panel title="WHOOP status">
+              <p className="settings-card-desc">
+                <span className="integration-status integration-connected">App session active</span>
+                {' · '}
+                User <code>{whoopDebug.userIdShort}…</code>
+                {whoopDebug.connected ? (
+                  <> · WHOOP connected{whoopDebug.lastSyncAt ? ` · synced ${formatWhen(whoopDebug.lastSyncAt)}` : ''}</>
+                ) : (
+                  <> · <strong>WHOOP not connected yet</strong></>
                 )}
-                {whoopDebug.displayStrain != null && (
+              </p>
+              <p className="settings-card-desc">{whoopDebug.hint}</p>
+              {!whoopDebug.connected && (
+                <>
                   <p className="settings-card-desc">
-                    Strain for today: <strong>{whoopDebug.displayStrain}</strong>
+                    Tap <strong>Connect</strong> on the WHOOP card above, sign in on WHOOP, and approve access.
                   </p>
-                )}
-              </div>
-            </section>
+                  <p className="settings-card-desc">
+                    Do not click <strong>Start fresh account</strong> after connecting; it creates a new user without WHOOP.
+                  </p>
+                </>
+              )}
+              {whoopDebug.displayStrain != null && (
+                <p className="settings-card-desc">
+                  Strain for today: <strong>{whoopDebug.displayStrain}</strong>
+                </p>
+              )}
+            </Panel>
           )}
         </>
       )}
 
       <div className="settings-footer-grid">
-      <div className="card">
-        <div className="card-title">Account</div>
-        <p className="settings-card-desc">
-          Session ID: <code>{getUserId()?.slice(0, 8) ?? '…'}…</code> (stored in this browser)
-        </p>
-        <p className="settings-card-desc">
-          Re-run onboarding to connect a wearable during setup or reset baseline stats.
-        </p>
-        <button type="button" className="btn btn-outline btn-block" onClick={() => navigate('/onboarding')}>
-          Run setup wizard
-        </button>
-        <button
-          type="button"
-          className="btn btn-outline btn-block"
-          style={{ marginTop: '0.5rem' }}
-          onClick={async () => {
-            await resetSession();
-            navigate('/onboarding');
-          }}
-        >
-          Start fresh account
-        </button>
-      </div>
-
-      <div className="card">
-        <div className="card-title">Appearance</div>
-        <div className="theme-options">
-          {(['light', 'dark', 'system'] as Theme[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={`theme-option${theme === t ? ' selected' : ''}`}
-              onClick={() => pickTheme(t)}
+        <Panel title="Account">
+          <p className="settings-card-desc">
+            Session ID: <code>{getUserId()?.slice(0, 8) ?? '…'}…</code> (stored in this browser)
+          </p>
+          <p className="settings-card-desc">
+            Re-run onboarding to connect a wearable during setup or reset baseline stats.
+          </p>
+          <div className="settings-account-actions">
+            <Button className="ui-btn-block" onClick={() => navigate('/onboarding')}>
+              Run setup wizard
+            </Button>
+            <Button
+              className="ui-btn-block"
+              onClick={async () => {
+                await resetSession();
+                navigate('/onboarding');
+              }}
             >
-              {t.charAt(0).toUpperCase() + t.slice(1)}
-            </button>
-          ))}
-        </div>
-      </div>
+              Start fresh account
+            </Button>
+          </div>
+        </Panel>
 
-      <div className="card">
-        <div className="card-title">Privacy</div>
-        <Link to="/privacy" className="ui-inline-link">Privacy policy →</Link>
-      </div>
+        <Panel title="Appearance">
+          <div className="theme-options">
+            {(['light', 'dark', 'system'] as Theme[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={`theme-option${theme === t ? ' selected' : ''}`}
+                onClick={() => pickTheme(t)}
+              >
+                {t.charAt(0).toUpperCase() + t.slice(1)}
+              </button>
+            ))}
+          </div>
+        </Panel>
+
+        <Panel title="Privacy">
+          <Link to="/privacy" className="ui-inline-link">
+            Privacy policy →
+          </Link>
+        </Panel>
       </div>
     </div>
   );

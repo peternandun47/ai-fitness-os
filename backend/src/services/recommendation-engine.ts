@@ -1,8 +1,6 @@
-import type { DayType, PlannedTargets, RecoveryBand, RuleResult, CardioSnapshot } from '@ai-fitness-os/shared';
-import { evaluateRules, evaluateNutritionHints, formatHardStops, type RulesInput } from './rules-engine';
+import type { DayType, PlannedTargets, RecoveryBand, CardioSnapshot } from '@ai-fitness-os/shared';
 import { applyTargets, sumMealMacros, weightTrendKgPerWeek } from './calculations';
 import { strainCalorieAdjustment } from './wearable-coaching';
-import { formatCardioSummary, isRunSport } from './cardio-context';
 
 export interface RecommendationInput {
   userId: string;
@@ -48,24 +46,42 @@ export interface RecommendationInput {
   whoopWeek?: import('@ai-fitness-os/shared').WearableDailyMetrics[];
 }
 
-/** push = go train · cap = train smart · recover = back off today */
+/** UI badge only — LLM judges training from snapshot facts. */
 export type Readiness = 'push' | 'cap' | 'recover';
+
+export interface AthleteSignals {
+  readiness: Readiness;
+  illnessFlag: boolean;
+  whoopRecoveryPct: number | null;
+  whoopStrainToday: number | null;
+  weeklyHardSessions: number;
+  proteinRemaining: number;
+  caloriesRemaining: number;
+  proteinBehindPace: boolean;
+  legSorenessHigh: boolean;
+  activeInjuryCount: number;
+}
 
 export interface DailyRecommendation {
   targets: PlannedTargets;
   nutrition: ReturnType<typeof applyTargets>;
-  rules: RuleResult;
-  /** One line the coach leads with. */
-  todayCoaching: string;
-  hardStops: string[];
+  signals: AthleteSignals;
   readiness: Readiness;
-  /** @deprecated use todayCoaching — kept for UI/tests */
+  calorieAdjustmentReason?: string;
+  /** @deprecated use signals — kept for API compat */
+  todayCoaching: string;
   workoutRecommendation: string;
   cardioRecommendation: string;
   recoveryRecommendation: string;
-  activityVerdict: RuleResult['decision'];
   trainingPosture: Readiness;
-  calorieAdjustmentReason?: string;
+}
+
+export function effectiveTrainingDay(input: RecommendationInput): DayType {
+  if (input.dayType !== 'rest') return input.dayType;
+  if (input.illnessFlag) return 'rest';
+  const whoop = input.whoopRecoveryPct ?? null;
+  if (whoop != null && whoop >= 67) return 'upper';
+  return 'rest';
 }
 
 export function buildDailyRecommendation(input: RecommendationInput): DailyRecommendation {
@@ -80,19 +96,9 @@ export function buildDailyRecommendation(input: RecommendationInput): DailyRecom
   );
 
   const proteinG = input.dayType === 'leg' ? input.baseProtein + 10 : input.baseProtein;
-  const nutritionPartial = sumMealMacros(input.meals);
-  const nutrition = applyTargets(nutritionPartial, calories, proteinG);
-
-  const weeklyAvg =
-    input.weeklyCalorieAvgs.length > 0
-      ? Math.round(input.weeklyCalorieAvgs.reduce((a, b) => a + b, 0) / input.weeklyCalorieAvgs.length)
-      : null;
-
-  const rulesInput = buildRulesInput(input, nutrition, weightTrend, weeklyAvg);
-  const rules = evaluateRules(rulesInput);
-  const hardStops = formatHardStops(rules);
-  const readiness = resolveReadiness(input, rules);
-  const todayCoaching = buildTodayCoaching(input, rules, readiness);
+  const nutrition = applyTargets(sumMealMacros(input.meals), calories, proteinG);
+  const signals = buildSignals(input, nutrition);
+  const readinessLine = formatReadinessLine(signals);
 
   return {
     targets: {
@@ -103,68 +109,51 @@ export function buildDailyRecommendation(input: RecommendationInput): DailyRecom
       calorieRangeMax: calories + 100,
     },
     nutrition,
-    rules,
-    todayCoaching,
-    hardStops,
-    readiness,
-    workoutRecommendation: todayCoaching,
-    cardioRecommendation: todayCoaching,
-    recoveryRecommendation: todayCoaching,
-    activityVerdict: rules.decision,
-    trainingPosture: readiness,
+    signals,
+    readiness: signals.readiness,
     calorieAdjustmentReason: reason,
+    todayCoaching: readinessLine,
+    workoutRecommendation: readinessLine,
+    cardioRecommendation: readinessLine,
+    recoveryRecommendation: readinessLine,
+    trainingPosture: signals.readiness,
   };
 }
 
-function buildRulesInput(
+export function resolveReadiness(input: RecommendationInput): Readiness {
+  const trainingDay = effectiveTrainingDay(input);
+  const dayInput = trainingDay === input.dayType ? input : { ...input, dayType: trainingDay };
+  return computeReadiness(dayInput);
+}
+
+function buildSignals(
   input: RecommendationInput,
-  nutrition: ReturnType<typeof applyTargets>,
-  weightTrend: number | null,
-  weeklyAvg: number | null
-): RulesInput {
+  nutrition: ReturnType<typeof applyTargets>
+): AthleteSignals {
+  const trainingDay = effectiveTrainingDay(input);
+  const dayInput = trainingDay === input.dayType ? input : { ...input, dayType: trainingDay };
+  const readiness = computeReadiness(dayInput);
+  const legSore = Math.max(input.soreness.quads ?? 0, input.soreness.hamstrings ?? 0);
+  const hour = input.date.getHours();
+  const proteinPace = nutrition.proteinTarget > 0 ? nutrition.proteinEaten / nutrition.proteinTarget : 1;
+  const expectedPace = Math.min(1, hour >= 18 ? 0.75 : hour >= 14 ? 0.55 : hour >= 10 ? 0.35 : 0.15);
+
   return {
-    activity: input.activity,
-    soreness: input.soreness,
-    injuries: input.injuries.map((i) => ({
-      bodyArea: i.bodyArea,
-      status: i.status as 'active' | 'healed' | 'monitor',
-      restrictedMovements: i.restrictedMovements,
-      restrictedActivities: i.restrictedActivities,
-      painThresholdBlock: i.painThresholdBlock,
-    })),
-    recoveryBand: input.recoveryBand,
-    sleepHours: input.sleepHours,
-    hrvVsBaselinePct: input.hrvVsBaselinePct,
-    proteinRemaining: nutrition.proteinRemaining,
-    proteinEaten: nutrition.proteinEaten,
-    proteinTarget: nutrition.proteinTarget,
-    fatEaten: sumMealMacros(input.meals).fatEaten,
-    fatTarget: input.fatTarget ?? Math.round((input.baseCalories * 0.25) / 9),
-    caloriesRemaining: nutrition.caloriesRemaining,
-    weeklyCalorieAvg: weeklyAvg,
-    calorieTarget: input.calorieTargetBase,
-    weightTrendKgPerWeek: weightTrend,
-    legDomsHigh: input.legDomsHigh,
-    weeklyLegVolumePercentile: input.weeklyLegVolumePercentile,
-    weeklyHardSessions: input.weeklyHardSessions,
+    readiness,
     illnessFlag: input.illnessFlag,
-    hourOfDay: input.date.getHours(),
-    achillesPain: input.achillesPain ?? input.soreness.achilles ?? 0,
     whoopRecoveryPct: input.whoopRecoveryPct ?? null,
     whoopStrainToday: input.whoopStrainToday ?? null,
-    whoopStrain7dAvg: input.whoopStrain7dAvg ?? null,
-    restingHr: input.restingHr ?? null,
-    hrvMs: input.hrvMs ?? null,
-    hoursSinceHardCardio: input.cardio?.hoursSinceLastHardCardio ?? null,
-    weeklyCardioMinutes: input.cardio?.weeklyMinutes ?? null,
-    recentHardRun: input.cardio?.lastHardSession != null && isRunSport(input.cardio.lastHardSession.sport),
-    bothWearablesConnected: Boolean(input.whoopConnected && input.stravaConnected),
-    whoopCapturedRecentHardLoad: false,
+    weeklyHardSessions: input.weeklyHardSessions,
+    proteinRemaining: nutrition.proteinRemaining,
+    caloriesRemaining: nutrition.caloriesRemaining,
+    proteinBehindPace: hour >= 14 && proteinPace < expectedPace && nutrition.proteinRemaining > 40,
+    legSorenessHigh: legSore >= 7,
+    activeInjuryCount: input.injuries.filter((i) => i.status === 'active').length,
   };
 }
 
-export function resolveReadiness(input: RecommendationInput, rules: RuleResult): Readiness {
-  if (rules.decision === 'rest_only' || input.illnessFlag) return 'recover';
+function computeReadiness(input: RecommendationInput): Readiness {
+  if (input.illnessFlag) return 'recover';
 
   const whoop = input.whoopRecoveryPct ?? null;
   if (whoop != null && whoop < 34) return 'recover';
@@ -179,56 +168,24 @@ export function resolveReadiness(input: RecommendationInput, rules: RuleResult):
   return 'push';
 }
 
-function buildTodayCoaching(input: RecommendationInput, rules: RuleResult, readiness: Readiness): string {
-  const whoop = input.whoopRecoveryPct;
-  const whoopLine = whoop != null ? `WHOOP ${Math.round(whoop)}%. ` : '';
-  const day = dayLabel(input.dayType);
-
-  if (readiness === 'recover') {
-    if (rules.decision === 'rest_only') {
-      return `${whoopLine}Recover hard today — illness or pain. Walk, sleep, come back ready to push.`;
-    }
-    return `${whoopLine}Body needs recovery. Easy Z2, mobility, or full rest — save the aggression for tomorrow.`;
-  }
-
-  if (readiness === 'cap') {
-    if (input.dayType === 'rest') {
-      return `${whoopLine}Planned active recovery — move blood (Z2 bike, swim, walk). No heavy lifts; stay loose.`;
-    }
-    if (whoop != null && whoop < 67) {
-      return `${whoopLine}Train ${day}, but cap RPE ~7–8. Push quality reps, not ego volume.`;
-    }
-    const legSore = Math.max(input.soreness.quads ?? 0, input.soreness.hamstrings ?? 0);
-    if (legSore >= 7) {
-      return `${whoopLine}Legs are cooked — pivot to upper or technique. Don't force heavy leg work.`;
-    }
-    return `${whoopLine}Train ${day} with intent, but respect soreness and sleep. Push where it counts.`;
-  }
-
-  // push
-  const strainNote =
-    input.whoopStrainToday != null && input.whoopStrainToday >= 14
-      ? ` Strain ${input.whoopStrainToday.toFixed(1)} already on the board — earn the session, don't junk volume.`
-      : '';
-  const cardio = input.cardio;
-  const cardioNote =
-    cardio?.connected && cardio.todaySessions.length === 0 && whoop != null && whoop >= 67
-      ? ' Room for conditioning if you want it.'
-      : cardio?.connected && cardio.todaySessions.length > 0
-        ? ` Cardio logged: ${cardio.todaySessions.map(formatCardioSummary).join('; ')}.`
-        : '';
-
-  return `${whoopLine}Green light — hit ${day}. Train with aggression, fuel it, sleep like an athlete.${strainNote}${cardioNote}`;
+function formatReadinessLine(signals: AthleteSignals): string {
+  const whoop =
+    signals.whoopRecoveryPct != null ? `WHOOP ${Math.round(signals.whoopRecoveryPct)}%` : 'WHOOP n/a';
+  return `Readiness: ${signals.readiness} · ${whoop} · ${signals.caloriesRemaining} kcal left · ${signals.proteinRemaining}g protein left`;
 }
 
-function dayLabel(dayType: DayType): string {
-  const labels: Record<string, string> = {
-    leg: 'legs',
-    upper: 'upper',
-    sport: 'sport',
-    rest: 'active recovery',
-  };
-  return labels[dayType] ?? dayType;
+export function formatSignalsForLlm(signals: AthleteSignals, dayType: DayType): string {
+  const flags: string[] = [
+    `readiness: ${signals.readiness}`,
+    `schedule: ${dayType}`,
+    signals.illnessFlag ? 'illness_flagged' : null,
+    signals.legSorenessHigh ? 'leg_soreness_high' : null,
+    signals.proteinBehindPace ? 'protein_behind_pace' : null,
+    signals.activeInjuryCount > 0 ? `active_injuries: ${signals.activeInjuryCount}` : null,
+    signals.weeklyHardSessions > 0 ? `hard_days_7d: ${signals.weeklyHardSessions}` : null,
+  ].filter(Boolean) as string[];
+
+  return flags.join(' · ');
 }
 
 export function determineDayType(
@@ -278,12 +235,11 @@ export function selectCalorieTarget(
   return { calories, reason: reasons.length ? reasons.join('; ') : undefined };
 }
 
-export function shouldRunWalkOrRest(rules: RuleResult, readiness?: Readiness): 'rest' | 'walk' | 'train' {
-  if (readiness === 'recover' || rules.decision === 'rest_only') return 'rest';
-  if (readiness === 'cap' || rules.decision === 'blocked') return 'walk';
+export function shouldRunWalkOrRest(readiness: Readiness): 'rest' | 'walk' | 'train' {
+  if (readiness === 'recover') return 'rest';
+  if (readiness === 'cap') return 'walk';
   return 'train';
 }
 
-// Legacy alias
 export type TrainingPosture = Readiness;
 export const resolveTrainingPosture = resolveReadiness;
