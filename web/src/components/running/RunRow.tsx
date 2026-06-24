@@ -1,14 +1,25 @@
-import type { RunningDashboardResponse } from '../../lib/api';
+import type { RunningDashboardRun } from '../../lib/api';
+import { formatStrain } from '../../lib/format';
 import { parseLocalTimeFragment } from '../../lib/string-utils';
 import { formatPace, capitalizeWords } from '../training/utils';
 import { IconRun } from '../Icons';
 
-type Run = RunningDashboardResponse['runs'][number];
-
-export function RunRow({ run }: { run: Run }) {
+export function RunRow({ run }: { run: RunningDashboardRun }) {
   const title = run.name?.trim() || capitalizeWords(run.sport);
   const time = formatTime(run.startTimeLocal);
   const primary = run.distanceKm != null && run.distanceKm > 0 ? `${run.distanceKm} km` : `${run.durationMin} min`;
+  const sources = run.sources?.length ? run.sources : ['strava'];
+  const stravaUrl = run.stravaId != null ? `https://www.strava.com/activities/${run.stravaId}` : null;
+  const strainLabel = run.whoopStrain != null ? formatStrain(run.whoopStrain) : null;
+
+  const titleNode =
+    stravaUrl != null ? (
+      <a href={stravaUrl} target="_blank" rel="noopener noreferrer" className="run-row-title run-row-title-link">
+        {title}
+      </a>
+    ) : (
+      <strong className="run-row-title">{title}</strong>
+    );
 
   return (
     <li className="run-row">
@@ -25,15 +36,36 @@ export function RunRow({ run }: { run: Run }) {
         <div className="run-row-body">
           <div className="run-row-head">
             <div className="run-row-title-wrap">
-              <strong className="run-row-title">{title}</strong>
+              {titleNode}
               <div className="run-row-badges">
                 {run.indoor && <span className="run-badge">Indoor</span>}
                 {run.commute && <span className="run-badge">Commute</span>}
-                <span className="run-badge run-badge-strava">Strava</span>
+                {sources.includes('strava') && <span className="run-badge run-badge-strava">Strava</span>}
+                {sources.includes('whoop') && <span className="run-badge run-badge-whoop">WHOOP</span>}
               </div>
             </div>
             <span className="run-row-primary">{primary}</span>
           </div>
+
+          {(run.paceDeltaSecPerKm != null || run.hrDeltaBpm != null) && (
+            <p className="run-row-compare">
+              {run.paceDeltaSecPerKm != null && (
+                <span className={run.paceDeltaSecPerKm < 0 ? 'run-compare-good' : 'run-compare-warn'}>
+                  {run.paceDeltaSecPerKm < 0
+                    ? `${Math.round(-run.paceDeltaSecPerKm)}s/km faster`
+                    : `${Math.round(run.paceDeltaSecPerKm)}s/km slower`}
+                  {' vs similar run'}
+                </span>
+              )}
+              {run.paceDeltaSecPerKm != null && run.hrDeltaBpm != null && ' · '}
+              {run.hrDeltaBpm != null && (
+                <span className={run.hrDeltaBpm < 0 ? 'run-compare-good' : 'run-compare-warn'}>
+                  {run.hrDeltaBpm > 0 ? '+' : ''}
+                  {Math.round(run.hrDeltaBpm)} bpm HR
+                </span>
+              )}
+            </p>
+          )}
 
           <div className="run-row-stats">
             {run.avgPaceMinPerKm != null && (
@@ -43,6 +75,9 @@ export function RunRow({ run }: { run: Run }) {
             {run.avgHr != null && <RunStat label="Avg HR" value={`${Math.round(run.avgHr)}`} unit="bpm" />}
             {run.elevationM != null && run.elevationM > 0 && (
               <RunStat label="Elev" value={`${run.elevationM}`} unit="m" />
+            )}
+            {strainLabel != null && (
+              <RunStat label="Strain" value={strainLabel} />
             )}
             {run.relativeEffort != null && (
               <RunStat label="Effort" value={`${Math.round(run.relativeEffort)}`} />

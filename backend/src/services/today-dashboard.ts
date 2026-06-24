@@ -312,6 +312,7 @@ export async function buildTodayDashboard(userId: string, date: string) {
       caloriesEaten: rec.nutrition.caloriesEaten,
       caloriesTarget: rec.nutrition.caloriesTarget,
       whoopBurnKcal: whoopBurnSoFar,
+      baselineBurnExtrapolatedKcal: calorieBurn.projection?.baselineExtrapolatedKcal ?? null,
       baselineBurnProjectedKcal: calorieBurn.projection?.baselineProjectedKcal ?? null,
       activityBurnKcal: calorieBurn.activitiesTotalKcal > 0 ? calorieBurn.activitiesTotalKcal : null,
       whoopConnected: wearableSnapshot.whoopConnected,

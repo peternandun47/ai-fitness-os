@@ -13,8 +13,11 @@ export interface BurnProjection {
   /** Fraction of local calendar day elapsed (0.12–0.97). */
   dayProgress: number;
   baselineSoFarKcal: number;
-  /** Non-activity burn extrapolated to a full 24h day (excludes activity calories). */
+  /** Non-activity burn extrapolated to 24h (before NEAT+TEF multiplier). */
+  baselineExtrapolatedKcal: number;
+  /** {@link baselineExtrapolatedKcal} × {@link NEAT_TEF_MULTIPLIER}. */
   baselineProjectedKcal: number;
+  neatTefMultiplier: number;
   whoopSoFarKcal: number;
   activitiesTotalKcal: number;
 }
@@ -43,6 +46,9 @@ export function pickActivityCalories(
 
 const MIN_DAY_PROGRESS = 0.12;
 const MAX_DAY_PROGRESS = 0.97;
+
+/** Resting extrapolation × this factor for non-exercise activity + thermic effect of food. */
+export const NEAT_TEF_MULTIPLIER = 1.2;
 
 function localDayProgress(now: Date, timezone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -80,12 +86,15 @@ export function projectBurnTo24h(input: {
   const baselineSoFar = input.whoopSoFarKcal - input.activitiesTotalKcal;
   if (baselineSoFar <= 0) return null;
 
-  const baselineProjected = Math.round(baselineSoFar / input.dayProgress);
+  const baselineExtrapolated = Math.round(baselineSoFar / input.dayProgress);
+  const baselineProjected = Math.round(baselineExtrapolated * NEAT_TEF_MULTIPLIER);
 
   return {
     dayProgress: input.dayProgress,
     baselineSoFarKcal: baselineSoFar,
+    baselineExtrapolatedKcal: baselineExtrapolated,
     baselineProjectedKcal: baselineProjected,
+    neatTefMultiplier: NEAT_TEF_MULTIPLIER,
     whoopSoFarKcal: input.whoopSoFarKcal,
     activitiesTotalKcal: input.activitiesTotalKcal,
   };

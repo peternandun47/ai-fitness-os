@@ -213,7 +213,7 @@ export function TodayTrainingCard({
 
           </Link>
 
-          {stravaConnected && (
+          {(whoopConnected || stravaConnected) && (
 
             <Link to="/running" className="tod-panel-foot-link">
 

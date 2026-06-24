@@ -12,7 +12,9 @@ export interface EnergyBalanceInput {
   whoopBurnKcal: number | null;
   /** Projected end-of-day WHOOP when baseline is extrapolated. */
   whoopBurnProjectedKcal?: number | null;
-  /** Projected 24h non-activity (baseline) burn — used for fat-loss cap when set. */
+  /** Raw baseline extrapolated to 24h (before NEAT+TEF ×1.2). */
+  baselineBurnExtrapolatedKcal?: number | null;
+  /** Baseline × 1.2 NEAT+TEF projection — used with activities for fat-loss cap. */
   baselineBurnProjectedKcal?: number | null;
   /** Activity calories logged so far (added on top of baseline projection). */
   activityBurnKcal?: number | null;
@@ -43,10 +45,13 @@ export interface EnergyBalanceResult {
   caloriesBurnedSoFar: number | null;
   /** Projected end-of-day burn (baseline extrapolated + activity calories so far). */
   caloriesBurnedProjected: number | null;
-  /** Baseline-only projection (non-activity extrapolation). */
+  /** NEAT+TEF projection (baseline extrapolated × 1.2). */
   baselineBurnProjectedKcal: number | null;
+  /** Raw baseline extrapolated to midnight (before ×1.2). */
+  baselineBurnExtrapolatedKcal: number | null;
   /** Activity calories included in the projected total. */
   activityBurnKcal: number | null;
+  burnedBaselineExtrapolatedPct: number | null;
   burnedBaselineProjectedPct: number | null;
   burnedActivityProjectedPct: number | null;
   /** True when goal pacing uses projected burn, not just so far. */
@@ -220,6 +225,10 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
     input.baselineBurnProjectedKcal != null && Number.isFinite(input.baselineBurnProjectedKcal)
       ? Math.max(0, Math.round(input.baselineBurnProjectedKcal))
       : null;
+  const baselineExtrapolated =
+    input.baselineBurnExtrapolatedKcal != null && Number.isFinite(input.baselineBurnExtrapolatedKcal)
+      ? Math.max(0, Math.round(input.baselineBurnExtrapolatedKcal))
+      : null;
   const burnedProjected =
     baselineProjected != null
       ? baselineProjected + activityBurn
@@ -240,7 +249,8 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
     targetDate: input.targetDate ?? null,
     caloriesTarget: target,
     caloriesEaten: eaten,
-    whoopBurnKcal: burnedForPacing,
+    burnKcalForCap: burnedForPacing,
+    burnKcalActual: burnedSoFar,
   });
 
   const burnTargetKcal = goal?.burnTargetKcal ?? null;
@@ -253,6 +263,8 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
       burnedSoFar ?? 0,
       burnedProjected ?? 0,
       burnedForPacing ?? 0,
+      baselineExtrapolated ?? 0,
+      baselineProjected ?? 0,
       target,
       goal?.maxEatKcal ?? 0,
       lowBurnDay ? 0 : burnTargetKcal ?? 0,
@@ -264,6 +276,10 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
   const burnedProjectedPct =
     burnedProjected != null && scaleMax > 0
       ? Math.min(100, (burnedProjected / scaleMax) * 100)
+      : null;
+  const burnedBaselineExtrapolatedPct =
+    baselineExtrapolated != null && scaleMax > 0
+      ? Math.min(100, (baselineExtrapolated / scaleMax) * 100)
       : null;
   const burnedBaselineProjectedPct =
     baselineProjected != null && scaleMax > 0
@@ -299,7 +315,9 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
       caloriesBurnedSoFar: null,
       caloriesBurnedProjected: null,
       baselineBurnProjectedKcal: null,
+      baselineBurnExtrapolatedKcal: null,
       activityBurnKcal: activityBurn > 0 ? activityBurn : null,
+      burnedBaselineExtrapolatedPct: null,
       burnedBaselineProjectedPct: null,
       burnedActivityProjectedPct: null,
       usingProjectedBurn: false,
@@ -321,14 +339,16 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
   const impact = buildImpactCopy(net, band, phase, proteinRatio(input.proteinEaten, input.proteinTarget));
 
   let detail = goal?.detail ?? impact.detail;
-  if (usingProjectedBurn && burnedProjected != null && goal?.maxEatKcal != null) {
+  if (usingProjectedBurn && burnedProjected != null && goal?.direction === 'lose') {
     const baselineBit =
-      baselineProjected != null
-        ? `~${baselineProjected} kcal baseline extrapolated`
-        : `~${burnedProjected} kcal projected burn`;
+      baselineExtrapolated != null && baselineProjected != null
+        ? `~${baselineExtrapolated} kcal baseline → ~${baselineProjected} NEAT+TEF`
+        : baselineProjected != null
+          ? `~${baselineProjected} kcal NEAT+TEF`
+          : `~${burnedProjected} kcal projected burn`;
     const activityBit =
       activityBurn > 0 ? ` + ${activityBurn} kcal activities` : '';
-    detail = `${detail} Cap uses ${baselineBit}${activityBit} to midnight.`;
+    detail = `${detail} Projected burn ${baselineBit}${activityBit} tonight.`;
   }
   let tone = impact.tone;
   if (goal && goal.actualEnergyDeltaKcal != null) {
@@ -355,7 +375,9 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
     caloriesBurnedSoFar: burnedSoFar,
     caloriesBurnedProjected: burnedProjected,
     baselineBurnProjectedKcal: baselineProjected,
+    baselineBurnExtrapolatedKcal: baselineExtrapolated,
     activityBurnKcal: activityBurn > 0 ? activityBurn : null,
+    burnedBaselineExtrapolatedPct,
     burnedBaselineProjectedPct,
     burnedActivityProjectedPct,
     usingProjectedBurn,

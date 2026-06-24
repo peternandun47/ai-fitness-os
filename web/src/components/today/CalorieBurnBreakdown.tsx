@@ -1,116 +1,76 @@
 import type { CalorieBurnSummary, EnergyBalance } from '../../lib/api';
 import { capitalizeWords } from '../training/utils';
+import { computeActivityPace } from './activityPace';
+import { GoalEnergyTargets } from './GoalEnergyTargets';
 
-function formatDelta(burn: number, eaten: number): string {
-  const delta = burn - eaten;
-  if (delta > 0) return `${delta.toLocaleString()} kcal deficit`;
-  if (delta < 0) return `${Math.abs(delta).toLocaleString()} kcal surplus`;
-  return 'even';
-}
-
-function buildProjection(burn: CalorieBurnSummary) {
-  const proj = burn.projection;
-  if (!proj) return null;
-  const baseline = proj.baselineProjectedKcal;
-  const activities = burn.activitiesTotalKcal;
-  const total = baseline + activities;
-  if (total <= 0) return null;
-  return {
-    baseline,
-    activities,
-    total,
-    dayProgressPct: Math.round(proj.dayProgress * 100),
-  };
-}
-
-function BurnTimeline({
-  now,
-  projected,
-  dayProgressPct,
-}: {
-  now: number;
-  projected: number;
-  dayProgressPct: number;
-}) {
-  const nowPct = Math.min(100, Math.round((now / projected) * 100));
-  const remainingPct = 100 - nowPct;
-
-  return (
-    <div className="cal-burn-timeline">
-      <div
-        className="cal-burn-timeline-track"
-        role="img"
-        aria-label={`${now.toLocaleString()} kilocalories burned so far of about ${projected.toLocaleString()} projected by midnight`}
-      >
-        <div className="cal-burn-timeline-now" style={{ width: `${nowPct}%` }} />
-        {remainingPct > 0 && (
-          <div className="cal-burn-timeline-remaining" style={{ width: `${remainingPct}%` }} />
-        )}
-      </div>
-      <div className="cal-burn-timeline-labels">
-        <span>0</span>
-        <span className="cal-burn-timeline-now-label">{now.toLocaleString()} now</span>
-        <span>~{projected.toLocaleString()} tonight</span>
-      </div>
-      <p className="cal-burn-timeline-hint">{dayProgressPct}% of your day elapsed · dashed = estimated resting burn to midnight</p>
-    </div>
-  );
-}
-
-function ProjectedComposition({
-  baseline,
+function ActivityBurnBar({
   activities,
-  total,
+  activityPace,
 }: {
-  baseline: number;
-  activities: number;
-  total: number;
+  activities: CalorieBurnSummary['activities'];
+  activityPace: NonNullable<ReturnType<typeof computeActivityPace>>;
 }) {
-  const baselinePct = (baseline / total) * 100;
-  const activitiesPct = (activities / total) * 100;
+  const withCalories = activities.filter((a) => a.caloriesKcal > 0);
+  const { activityLoggedKcal, activityNeededKcal, activityRemainingKcal } = activityPace;
+  if (activityNeededKcal <= 0) return null;
+
+  const scaleKcal = activityNeededKcal;
+  const filledPct = Math.min(100, (activityLoggedKcal / scaleKcal) * 100);
+  const remainderPct = Math.max(0, 100 - filledPct);
+
+  const ariaLabel = `${activityLoggedKcal.toLocaleString()} kilocalories from activities of ${activityNeededKcal.toLocaleString()} needed for burn target`;
 
   return (
     <div className="cal-burn-composition">
-      <span className="cal-burn-composition-label">Tonight&apos;s estimate splits as</span>
+      <span className="cal-burn-composition-label">Activity toward burn target</span>
       <div
-        className="cal-burn-stack cal-burn-stack-composition"
+        className="cal-burn-stack cal-burn-stack-composition cal-burn-stack-activities cal-burn-stack-goal-deficit cal-burn-stack-interactive"
         role="img"
-        aria-label={`About ${baseline.toLocaleString()} kilocalories resting plus ${activities.toLocaleString()} from activities`}
+        aria-label={ariaLabel}
+        tabIndex={0}
       >
-        <div className="cal-burn-seg cal-burn-seg-baseline" style={{ width: `${baselinePct}%` }} />
-        {activities > 0 && (
-          <div className="cal-burn-seg cal-burn-seg-activities-total" style={{ width: `${activitiesPct}%` }} />
-        )}
-      </div>
-      <div className="cal-burn-projection-legend">
-        <span className="cal-burn-legend cal-burn-legend-baseline">
-          Resting <strong>~{baseline.toLocaleString()}</strong>
+        <span className="cal-burn-tip cal-burn-tip-overview">
+          Activity calories logged toward your burn-target gap — NEAT+TEF is counted separately. Hover a colored segment for workout details.
         </span>
-        {activities > 0 && (
-          <span className="cal-burn-legend cal-burn-legend-activity">
-            Activities <strong>{activities.toLocaleString()}</strong>
-          </span>
+        {withCalories.map((a, i) => {
+          const pct = (a.caloriesKcal / scaleKcal) * 100;
+          const title = capitalizeWords(a.title);
+          const tip =
+            a.durationMin != null && a.durationMin > 0
+              ? `${title} · ${a.caloriesKcal} kcal · ${a.durationMin} min`
+              : `${title} · ${a.caloriesKcal} kcal`;
+
+          return (
+            <div
+              key={a.id}
+              className={`cal-burn-seg cal-burn-seg-activity cal-burn-tone-${i % 6}`}
+              style={{ width: `${pct}%` }}
+              tabIndex={0}
+              role="button"
+              aria-label={tip}
+            >
+              <span className="cal-burn-tip">{tip}</span>
+            </div>
+          );
+        })}
+        {remainderPct > 0 && (
+          <div
+            className="cal-burn-seg cal-burn-seg-goal-remainder"
+            style={{ width: `${remainderPct}%` }}
+            aria-hidden
+          />
         )}
       </div>
+      <div className="cal-burn-composition-scale">
+        <span>0</span>
+        <span>{activityNeededKcal.toLocaleString()} activity target</span>
+      </div>
+      <p className="cal-burn-composition-hint">
+        {activityRemainingKcal > 0
+          ? `${Math.round(filledPct)}% logged · ${activityRemainingKcal.toLocaleString()} kcal to go · hover the bar for details`
+          : 'Activity target met · hover the bar for details'}
+      </p>
     </div>
-  );
-}
-
-function ActivityList({ burn }: { burn: CalorieBurnSummary }) {
-  if (burn.activities.length === 0) return null;
-
-  return (
-    <ul className="cal-burn-activity-list">
-      {burn.activities.map((a) => (
-        <li key={a.id} className="cal-burn-activity-item">
-          <span className="cal-burn-activity-name">{capitalizeWords(a.title)}</span>
-          <span className="cal-burn-activity-kcal">{a.caloriesKcal} kcal</span>
-          {a.durationMin != null && a.durationMin > 0 && (
-            <span className="cal-burn-activity-meta">{a.durationMin} min</span>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -123,83 +83,37 @@ export function CalorieBurnBreakdown({
 }) {
   const hasWhoop = burn.whoopConnected;
   const hasActivities = burn.activities.length > 0;
-  if (!hasWhoop && !hasActivities) return null;
-
-  const eaten = energyBalance.caloriesEaten;
+  const activityPace = computeActivityPace(energyBalance);
   const whoopNow = burn.whoopTotalKcal;
-  const projection = buildProjection(burn);
-  const deficitNow = whoopNow != null ? formatDelta(whoopNow, eaten) : null;
-  const deficitProjected =
-    projection != null ? formatDelta(projection.total, eaten) : null;
+  const hasGoal = energyBalance.goal != null;
+
+  const foot =
+    burn.activitiesWithoutCalories > 0 ? (
+      <p className="cal-burn-foot">
+        {burn.activitiesWithoutCalories} logged{' '}
+        {burn.activitiesWithoutCalories === 1 ? 'activity' : 'activities'} without calorie data.
+      </p>
+    ) : null;
+
+  const empty =
+    !hasActivities && activityPace == null && hasWhoop && whoopNow != null ? (
+      <p className="cal-burn-empty">No activities with calorie data yet today.</p>
+    ) : null;
+
+  const note = burn.note ? <p className="cal-burn-note">{burn.note}</p> : null;
+
+  if (!hasWhoop && !hasActivities && !hasGoal) return null;
+  if (activityPace == null && !foot && !empty && !note && !hasGoal) return null;
 
   return (
     <div className="cal-burn cal-burn-simple">
-      <div className="cal-burn-summary">
-        <div className="cal-burn-summary-block">
-          <span className="cal-burn-summary-label">Burn so far</span>
-          <strong className="cal-burn-summary-value">
-            {whoopNow != null ? whoopNow.toLocaleString() : '—'}{' '}
-            <span className="cal-burn-summary-unit">kcal</span>
-          </strong>
-          <p className="cal-burn-summary-detail">
-            {eaten.toLocaleString()} eaten
-            {deficitNow != null && (
-              <>
-                {' '}
-                · <span className="cal-burn-summary-emphasis">{deficitNow}</span>
-              </>
-            )}
-          </p>
-        </div>
-
-        {projection != null && (
-          <div className="cal-burn-summary-block cal-burn-summary-block-projected">
-            <span className="cal-burn-summary-label">Projected tonight</span>
-            <strong className="cal-burn-summary-value cal-burn-summary-value-projected">
-              ~{projection.total.toLocaleString()}{' '}
-              <span className="cal-burn-summary-unit">kcal</span>
-            </strong>
-            <p className="cal-burn-summary-detail">
-              {deficitProjected != null && (
-                <>
-                  <span className="cal-burn-summary-emphasis">~{deficitProjected}</span> if you stop eating
-                </>
-              )}
-            </p>
-          </div>
-        )}
-      </div>
-
-      {whoopNow != null && projection != null && (
-        <BurnTimeline
-          now={whoopNow}
-          projected={projection.total}
-          dayProgressPct={projection.dayProgressPct}
-        />
+      {hasGoal && <GoalEnergyTargets balance={energyBalance} />}
+      {activityPace != null && (
+        <ActivityBurnBar activities={burn.activities} activityPace={activityPace} />
       )}
-
-      {projection != null && (
-        <ProjectedComposition
-          baseline={projection.baseline}
-          activities={projection.activities}
-          total={projection.total}
-        />
-      )}
-
-      <ActivityList burn={burn} />
-
-      {burn.activitiesWithoutCalories > 0 && (
-        <p className="cal-burn-foot">
-          {burn.activitiesWithoutCalories} logged{' '}
-          {burn.activitiesWithoutCalories === 1 ? 'activity' : 'activities'} without calorie data.
-        </p>
-      )}
-
-      {!hasActivities && hasWhoop && whoopNow != null && (
-        <p className="cal-burn-empty">No activities with calorie data yet today.</p>
-      )}
-
-      {burn.note && <p className="cal-burn-note">{burn.note}</p>}
+      {foot}
+      {empty}
+      {note}
     </div>
   );
 }

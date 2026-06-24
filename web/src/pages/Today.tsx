@@ -6,14 +6,13 @@ import { TodayReadinessCard } from '../components/today/TodayReadinessCard';
 import { TodayTrainingCard } from '../components/today/TodayTrainingCard';
 import { TodayHero } from '../components/today/TodayHero';
 import { TodayBrief } from '../components/today/TodayBrief';
+import { TodayHeader } from '../components/today/TodayHeader';
 import { TodaySkeleton } from '../components/TodaySkeleton';
 import { resolveWhoopDayView } from '../lib/whoop-sleep';
-import { formatStrain } from '../lib/format';
 import { Panel } from '../components/ui/Panel';
 import { Alert } from '../components/ui/Alert';
-import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+import { TodayCoachBlock } from '../components/today/TodayCoachBlock';
 import { underscoreToSpace } from '../lib/string-utils';
-import { formatDayType } from '../components/training/utils';
 const LIVE_REFRESH_MS = 45_000;
 const WHOOP_MIN_AGE_SEC = 40;
 const STRAVA_MIN_AGE_SEC = 280;
@@ -66,7 +65,7 @@ export default function TodayPage() {
 
   const strainMax = data.whoopScales.strainMax;
   const syncLabel = data.wearable.whoopConnected && data.wearable.lastSyncAt
-    ? `Synced ${formatSyncTime(data.wearable.lastSyncAt)}`
+    ? formatSyncTime(data.wearable.lastSyncAt)
     : null;
   const whoopDayView = resolveWhoopDayView({
     todayDate: data.date,
@@ -89,36 +88,7 @@ export default function TodayPage() {
 
   return (
     <div className="trn-page tod-page hero-page-ambient">
-      <PageHeader
-        eyebrow={data.greeting}
-        title={formatDate(data.date)}
-        chips={
-          <>
-            {data.user.phase && (
-              <MetaChip>{underscoreToSpace(data.user.phase)}</MetaChip>
-            )}
-            <MetaChip tone={data.dayType === 'leg' ? 'leg' : 'neutral'}>
-              {formatDayType(data.dayType)}
-            </MetaChip>
-            <MetaChip tone={recoveryChipTone(data.recoveryBand)}>
-              {data.recoveryBand} recovery
-            </MetaChip>
-            {data.load.strainToday != null && (
-              <MetaChip tone={strainChipTone(data.load.strainToday, strainMax)}>
-                {formatStrain(data.load.strainToday)} strain
-              </MetaChip>
-            )}
-            {syncLabel && <MetaChip tone="sync">{syncLabel}</MetaChip>}
-          </>
-        }
-        actions={
-          <>
-            <HeaderLink to="/food">Log food</HeaderLink>
-            <HeaderLink to="/workout">Log workout</HeaderLink>
-            <HeaderLink to="/chat" primary>Coach</HeaderLink>
-          </>
-        }
-      />
+      <TodayHeader data={data} syncLabel={syncLabel} strainMax={strainMax} />
 
       <div className="tod-above-fold">
         <TodayHero
@@ -162,8 +132,8 @@ export default function TodayPage() {
 
       <div className="tod-secondary-grid">
         <Panel title="Recovery plan" accent="coach" className="tod-secondary-coach">
-          <CoachBlock label="Cardio" text={data.recommendations.cardio} />
-          <CoachBlock label="Recovery" text={data.recommendations.recovery} />
+          <TodayCoachBlock label="Cardio" text={data.recommendations.cardio} />
+          <TodayCoachBlock label="Recovery" text={data.recommendations.recovery} />
         </Panel>
 
         {(data.activeInjuries.length > 0 || data.topSoreness.length > 0) && (
@@ -212,46 +182,6 @@ export default function TodayPage() {
       <TodayBrief data={data} />
     </div>
   );
-}
-
-function CoachBlock({ label, text }: { label: string; text: string }) {
-  return (
-    <div className="coach-block">
-      <span className="coach-block-label">{label}</span>
-      <p className="coach-block-text">{text}</p>
-    </div>
-  );
-}
-
-function recoveryChipTone(band: string): 'good' | 'moderate' | 'poor' | 'neutral' {
-  if (band === 'good') return 'good';
-  if (band === 'moderate') return 'moderate';
-  if (band === 'poor') return 'poor';
-  return 'neutral';
-}
-
-function strainChipTone(strain: unknown, max: number): 'good' | 'moderate' | 'poor' | 'neutral' {
-  const key = strainToneKey(strain, max);
-  if (key === 'high') return 'poor';
-  if (key === 'moderate') return 'moderate';
-  return 'good';
-}
-
-function strainToneKey(strain: unknown, max: number): string {
-  const n = typeof strain === 'number' ? strain : Number(strain);
-  if (!Number.isFinite(n)) return 'low';
-  const ratio = n / max;
-  if (ratio >= 0.85) return 'high';
-  if (ratio >= 0.55) return 'moderate';
-  return 'low';
-}
-
-function formatDate(iso: string) {
-  return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-  });
 }
 
 function formatSyncTime(iso: string) {

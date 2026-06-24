@@ -14,9 +14,16 @@ import { validateCoachOutput, type CoachValidationContext } from '../validators/
 import { isHardCardioSession, formatCardioSummary, formatCardioSessionForLlm } from '../services/cardio-context';
 import {
   aggregateRunningStats,
+  buildRunningPrs,
+  buildProgressInsight,
+  buildProgressChips,
+  buildNextRunAction,
+  buildWeekOverWeek,
   buildWeeklyRunningVolume,
   findBestPaceRun,
   findLongestRun,
+  findSimilarPriorRun,
+  mergeRunningSources,
 } from '../services/running-dashboard';
 import { buildWeeklyLlmContext } from '../services/llm-coach-context';
 import {
@@ -419,12 +426,132 @@ describe('running dashboard', () => {
     expect(findLongestRun(runs)?.distanceKm).toBe(10);
   });
 
-  it('builds weekly volume buckets', () => {
+  it('builds weekly volume buckets with week-over-week deltas', () => {
     const weeks = buildWeeklyRunningVolume(runs, 4, '2026-06-22');
     expect(weeks).toHaveLength(4);
     const active = weeks.filter((w) => w.runs > 0);
     expect(active.length).toBeGreaterThan(0);
     expect(active.some((w) => w.distanceKm >= 10)).toBe(true);
+    const withDelta = weeks.filter((w) => w.distanceDeltaKm != null);
+    expect(withDelta.length).toBeGreaterThan(0);
+  });
+
+  it('computes week-over-week deltas', () => {
+    const thisWeek = aggregateRunningStats(runs.filter((r) => r.date >= '2026-06-16'));
+    const lastWeek = aggregateRunningStats(runs.filter((r) => r.date < '2026-06-16'));
+    const wow = buildWeekOverWeek(thisWeek, lastWeek);
+    expect(wow.runsDelta).toBeGreaterThanOrEqual(0);
+    expect(wow.distanceKmDelta).toBeDefined();
+  });
+
+  it('merges whoop into overlapping strava runs', () => {
+    const strava = [
+      {
+        sport: 'run',
+        date: '2026-06-22',
+        durationMin: 40,
+        distanceKm: 8,
+        avgPaceMinPerKm: 5,
+        startTimeLocal: '07:00',
+      },
+    ];
+    const whoop = [
+      {
+        sport: 'running',
+        date: '2026-06-22',
+        durationMin: 42,
+        distanceKm: null,
+        calories: 400,
+        avgHr: 155,
+        sources: ['whoop'] as Array<'strava' | 'whoop'>,
+        whoopStrain: 12,
+        startTimeLocal: '07:05',
+      },
+    ];
+    const merged = mergeRunningSources(strava, whoop);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].sources).toEqual(['strava', 'whoop']);
+    expect(merged[0].whoopStrain).toBe(12);
+  });
+
+  it('finds similar prior run for pace comparison', () => {
+    const history = [
+      {
+        sport: 'run',
+        date: '2026-06-15',
+        durationMin: 50,
+        distanceKm: 10,
+        avgPaceMinPerKm: 5.0,
+        avgHr: 150,
+        sources: ['strava'] as Array<'strava' | 'whoop'>,
+        startTimeLocal: '08:00',
+      },
+      {
+        sport: 'run',
+        date: '2026-06-22',
+        durationMin: 48,
+        distanceKm: 10.2,
+        avgPaceMinPerKm: 4.7,
+        avgHr: 148,
+        sources: ['strava'] as Array<'strava' | 'whoop'>,
+        startTimeLocal: '08:00',
+      },
+    ];
+    const prior = findSimilarPriorRun(history[1], history);
+    expect(prior?.date).toBe('2026-06-15');
+  });
+
+  it('builds progress chips and next run action', () => {
+    const thisWeek = aggregateRunningStats(runs.filter((r) => r.date >= '2026-06-16'));
+    const lastWeek = aggregateRunningStats(runs.filter((r) => r.date < '2026-06-16'));
+    const wow = buildWeekOverWeek(thisWeek, lastWeek);
+    const weeklyTarget = {
+      minutesGoal: 300,
+      distanceKmGoal: 20,
+      minutesRemaining: 180,
+      distanceKmRemaining: 8,
+    };
+    const chips = buildProgressChips({
+      thisWeek,
+      lastWeek,
+      wow,
+      weeklyTarget,
+      recoveryBand: 'good',
+    });
+    expect(chips.length).toBeGreaterThan(0);
+    expect(chips.some((c) => c.label.includes('min'))).toBe(true);
+
+    const next = buildNextRunAction({
+      readiness: 'push',
+      loadCaution: false,
+      recoveryBand: 'good',
+      weeklyTarget,
+      ranToday: false,
+    });
+    expect(next.kind).toBe('easy');
+
+    const rest = buildNextRunAction({
+      readiness: 'recover',
+      loadCaution: true,
+      recoveryBand: 'poor',
+      weeklyTarget,
+      ranToday: false,
+    });
+    expect(rest.kind).toBe('rest');
+  });
+
+  it('builds PRs including duration fallback', () => {
+    const prs = buildRunningPrs(runs);
+    expect(prs.bestPace?.paceMinPerKm).toBeCloseTo(4.8, 1);
+    expect(prs.longestRun?.distanceKm).toBe(10);
+    expect(prs.longestDuration?.durationMin).toBe(50);
+
+    const whoopOnly = buildRunningPrs([
+      { sport: 'run', date: '2026-06-20', durationMin: 45, distanceKm: null, avgPaceMinPerKm: null },
+    ]);
+    expect(whoopOnly.bestPace).toBeNull();
+    expect(whoopOnly.longestRun).toBeNull();
+    expect(whoopOnly.longestDuration?.durationMin).toBe(45);
   });
 });
 
@@ -1506,13 +1633,14 @@ describe('goal energy plan', () => {
       targetDate: '2026-08-21',
       caloriesTarget: 2100,
       caloriesEaten: 1800,
-      whoopBurnKcal: 2400,
+      burnKcalForCap: 2400,
+      burnKcalActual: 2400,
     });
     expect(plan).not.toBeNull();
     expect(plan!.direction).toBe('lose');
     expect(plan!.requiredEnergyDeltaKcal).toBeGreaterThanOrEqual(200);
     expect(plan!.burnTargetKcal).toBe(plan!.requiredEnergyDeltaKcal + 2100);
-    expect(plan!.maxEatKcal).toBe(2400 - plan!.requiredEnergyDeltaKcal);
+    expect(plan!.maxEatKcal).toBe(2100);
     expect(plan!.actualEnergyDeltaKcal).toBe(600);
   });
 
@@ -1525,13 +1653,14 @@ describe('goal energy plan', () => {
       targetDate: '2026-08-21',
       caloriesTarget: 2100,
       caloriesEaten: 2300,
-      whoopBurnKcal: 2400,
+      burnKcalForCap: 2400,
+      burnKcalActual: 2400,
     });
     expect(plan!.onTrack).toBe(false);
     expect(plan!.gapKcal).toBeGreaterThan(0);
   });
 
-  it('uses fat-loss cap copy on low-burn day', () => {
+  it('flags low-burn day without lowering eat target', () => {
     const plan = computeGoalEnergyPlan({
       today: '2026-06-21',
       phase: 'cut',
@@ -1540,21 +1669,51 @@ describe('goal energy plan', () => {
       targetDate: '2026-09-01',
       caloriesTarget: 2295,
       caloriesEaten: 2143,
-      whoopBurnKcal: 1795,
+      burnKcalForCap: 1795,
+      burnKcalActual: 1795,
     });
     expect(plan!.lowBurnDay).toBe(true);
-    expect(plan!.maxEatKcal).toBe(1795 - plan!.requiredEnergyDeltaKcal);
-    expect(plan!.budgetOverKcal).toBe(2143 - plan!.maxEatKcal!);
-    expect(plan!.detail.toLowerCase()).toContain("over today's fat-loss cap");
+    expect(plan!.maxEatKcal).toBe(2295);
+    expect(plan!.burnShortfallKcal).toBeGreaterThan(0);
+    expect(plan!.budgetOverKcal).toBeNull();
+    expect(plan!.detail.toLowerCase()).toContain('below plan burn');
+    expect(plan!.detail.toLowerCase()).toContain("don't cut food");
   });
 
-  it('excludes pace burn from bar scale on low-burn day', () => {
+  it('keeps deficit pace on goal timeline when burn or eaten change', () => {
+    const base = {
+      today: '2026-06-21',
+      phase: 'cut',
+      currentWeightKg: 75.2,
+      targetWeightKg: 73.5,
+      targetDate: '2026-07-12',
+      caloriesTarget: 2200,
+    };
+    const lowBurn = computeGoalEnergyPlan({
+      ...base,
+      caloriesEaten: 1500,
+      burnKcalForCap: 1600,
+      burnKcalActual: 1600,
+    });
+    const highBurn = computeGoalEnergyPlan({
+      ...base,
+      caloriesEaten: 2500,
+      burnKcalForCap: 2800,
+      burnKcalActual: 2800,
+    });
+    expect(lowBurn!.requiredEnergyDeltaKcal).toBe(highBurn!.requiredEnergyDeltaKcal);
+    expect(lowBurn!.actualEnergyDeltaKcal).toBe(100);
+    expect(highBurn!.actualEnergyDeltaKcal).toBe(300);
+  });
+
+  it('uses projected burn for pace context but keeps eat target as cap', () => {
     const result = computeEnergyBalance({
       today: '2026-06-21',
       caloriesEaten: 2143,
       caloriesTarget: 2295,
       whoopBurnKcal: 1795,
-      baselineBurnProjectedKcal: 1993,
+      baselineBurnExtrapolatedKcal: 1993,
+      baselineBurnProjectedKcal: 2392,
       activityBurnKcal: 285,
       whoopConnected: true,
       phase: 'cut',
@@ -1565,12 +1724,14 @@ describe('goal energy plan', () => {
       targetDate: '2026-09-01',
     });
     expect(result.usingProjectedBurn).toBe(true);
-    expect(result.baselineBurnProjectedKcal).toBe(1993);
+    expect(result.baselineBurnExtrapolatedKcal).toBe(1993);
+    expect(result.baselineBurnProjectedKcal).toBe(2392);
     expect(result.activityBurnKcal).toBe(285);
-    expect(result.caloriesBurnedProjected).toBe(2278);
-    expect(result.burnTargetPct).toBeNull();
+    expect(result.caloriesBurnedProjected).toBe(2677);
     expect(result.maxEatPct).not.toBeNull();
-    expect(result.goal?.maxEatKcal).toBe(2278 - result.goal!.requiredEnergyDeltaKcal);
+    expect(result.goal?.maxEatKcal).toBe(2295);
+    expect(result.goal?.burnSurplusKcal).toBeGreaterThan(0);
+    expect(result.goal?.actualEnergyDeltaKcal).toBe(1795 - 2143);
   });
 });
 

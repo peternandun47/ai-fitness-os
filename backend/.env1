@@ -1,0 +1,13 @@
+NODE_ENV=production
+APP_URL=https://ai-fitness-osweb-production.up.railway.app/
+OPENAI_API_KEY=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
+# WHOOP OAuth (https://developer-dashboard.whoop.com)
+WHOOP_CLIENT_ID=bc7eeba9-1eae-484f-92ba-f2c5eaafefc1
+WHOOP_CLIENT_SECRET=76d5c5fdc89aad0c2810b3a3d4d28b86f2f34c8ccbd04de51915de0fc35c5dd1
+WHOOP_REDIRECT_URI=https://ai-fitness-osweb-production.up.railway.app/api/wearables/whoop/callback
+WHOOP_TOKEN_ENCRYPTION_KEY=bc68884a915d329111fb9a42d19da6c7a914adfc5bc472c3fd6a302c68792727
+STRAVA_CLIENT_ID=260341
+STRAVA_CLIENT_SECRET=f2fd4a8ea340b0cd791dffbfad982242b2c7c140
+STRAVA_POLL_INTERVAL_MINUTES=
+STRAVA_REDIRECT_URI=https://ai-fitness-osweb-production.up.railway.app/api/wearables/strava/callback
+PRIVACY_POLICY_URL=https://ai-fitness-osweb-production.up.railway.app/privacy

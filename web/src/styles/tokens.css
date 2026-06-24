@@ -42,11 +42,22 @@
   --shadow: 0 4px 24px rgba(17, 24, 39, 0.06);
   --shadow-glow: 0 8px 32px rgba(15, 118, 110, 0.08);
   --sidebar-width: 240px;
+  --sidebar-width-collapsed: 4.75rem;
   --content-max: 1080px;
   --page-padding-x: 2rem;
   --page-padding-y: 2rem;
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-display: 'DM Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --hero-caption: 0.75rem;
+  --hero-label: 0.8125rem;
+  --hero-body: 0.875rem;
+  --hero-stat: 1.0625rem;
+  --hero-metric: 1.375rem;
+  --hero-headline: clamp(0.9375rem, 1.85vw, 1.125rem);
+  --hero-marker-val: 0.75rem;
+  --hero-marker-sub: 0.625rem;
+  --hero-marker-row: 1.65rem;
 
   --surface-0: var(--bg);
   --surface-1: var(--surface);

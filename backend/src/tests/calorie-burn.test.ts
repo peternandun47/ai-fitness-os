@@ -102,8 +102,16 @@ describe('calorie burn', () => {
 
       expect(summary.baselineKcal).toBe(1495);
       expect(summary.projection).not.toBeNull();
-      expect(summary.projection!.baselineProjectedKcal).toBeGreaterThan(1495);
-      expect(summary.projection!.baselineProjectedKcal).toBe(Math.round(1495 / summary.projection!.dayProgress));
+      expect(summary.projection!.baselineExtrapolatedKcal).toBe(
+        Math.round(1495 / summary.projection!.dayProgress)
+      );
+      expect(summary.projection!.baselineProjectedKcal).toBeGreaterThan(
+        summary.projection!.baselineExtrapolatedKcal
+      );
+      expect(summary.projection!.baselineProjectedKcal).toBe(
+        Math.round(summary.projection!.baselineExtrapolatedKcal * 1.2)
+      );
+      expect(summary.projection!.neatTefMultiplier).toBe(1.2);
     });
   });
 });

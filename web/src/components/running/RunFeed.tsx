@@ -19,8 +19,11 @@ export function RunFeed({ runs }: { runs: Run[] }) {
             </span>
           </header>
           <ul className="run-feed-list">
-            {dayRuns.map((run) => (
-              <RunRow key={`${run.stravaId ?? run.date}-${run.startTimeLocal ?? ''}-${run.name}`} run={run} />
+            {dayRuns.map((run, i) => (
+              <RunRow
+                key={`${run.date}-${run.startTimeLocal ?? i}-${run.stravaId ?? run.sources?.join('-') ?? 'run'}`}
+                run={run}
+              />
             ))}
           </ul>
         </section>

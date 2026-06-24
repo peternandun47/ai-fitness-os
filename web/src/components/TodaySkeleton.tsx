@@ -1,17 +1,17 @@
 export function TodaySkeleton() {
   return (
     <div className="trn-page tod-page">
-      <div className="trn-skeleton-header">
-        <div style={{ flex: 1 }}>
-          <div className="skeleton skeleton-eyebrow" />
-          <div className="skeleton skeleton-title" style={{ width: 240, height: 28, marginTop: 6 }} />
-          <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.5rem' }}>
-            <div className="skeleton skeleton-pill" />
-            <div className="skeleton skeleton-pill" />
-            <div className="skeleton skeleton-pill" />
+      <div className="tod-header tod-header-skeleton">
+        <div className="tod-header-main">
+          <div className="skeleton" style={{ width: 220, height: 30, borderRadius: 8 }} />
+          <div className="skeleton" style={{ width: 160, height: 14, marginTop: 8, borderRadius: 6 }} />
+          <div style={{ display: 'flex', gap: '0.65rem', marginTop: '0.65rem' }}>
+            <div className="skeleton" style={{ width: 72, height: 14, borderRadius: 6 }} />
+            <div className="skeleton" style={{ width: 96, height: 14, borderRadius: 6 }} />
+            <div className="skeleton" style={{ width: 80, height: 14, borderRadius: 6 }} />
           </div>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div className="tod-header-actions">
           <div className="skeleton skeleton-qa" />
           <div className="skeleton skeleton-qa" />
           <div className="skeleton skeleton-qa skeleton-qa-primary" />

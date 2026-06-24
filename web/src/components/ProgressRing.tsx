@@ -16,6 +16,24 @@ function asNumber(value: number | string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+function centerTargetValue(
+  currentN: number,
+  targetN: number,
+  pct: number,
+  centerMode: CenterMode,
+  centerText?: string
+): number | null {
+  if (centerText != null) return null;
+  if (centerMode === 'percent') return Math.round(pct);
+  if (centerMode === 'current') return currentN;
+  return Math.max(0, targetN - currentN);
+}
+
+function formatCenterNumber(value: number, centerMode: CenterMode, currentN: number): string {
+  if (centerMode === 'current' && !Number.isInteger(currentN)) return value.toFixed(1);
+  return String(Math.round(value));
+}
+
 export function ProgressRing({
   label,
   current,
@@ -29,6 +47,10 @@ export function ProgressRing({
   className = '',
   hideLabel = false,
   variant = 'default',
+  active = true,
+  fillDurationMs = 400,
+  fillDelayMs = 0,
+  countUp = false,
 }: {
   label: string;
   current: number | string;
@@ -42,8 +64,13 @@ export function ProgressRing({
   className?: string;
   hideLabel?: boolean;
   variant?: 'default' | 'hero';
+  active?: boolean;
+  fillDurationMs?: number;
+  fillDelayMs?: number;
+  countUp?: boolean;
 }) {
-  const [mounted, setMounted] = useState(false);
+  const [filled, setFilled] = useState(false);
+  const [animatedCenter, setAnimatedCenter] = useState(0);
   const currentN = asNumber(current);
   const targetN = asNumber(target);
   const { px, stroke, fontSize } = SIZE_MAP[size];
@@ -51,15 +78,57 @@ export function ProgressRing({
   const circumference = 2 * Math.PI * radius;
   const pct = targetN > 0 ? Math.min(100, (currentN / targetN) * 100) : 0;
   const offset = circumference - (pct / 100) * circumference;
+  const centerTarget = centerTargetValue(currentN, targetN, pct, centerMode, centerText);
 
   useEffect(() => {
-    const t = requestAnimationFrame(() => setMounted(true));
-    return () => cancelAnimationFrame(t);
-  }, []);
+    if (!active) {
+      setFilled(false);
+      setAnimatedCenter(0);
+      return;
+    }
+
+    let fillRaf = 0;
+    const fillTimer = window.setTimeout(() => {
+      fillRaf = requestAnimationFrame(() => setFilled(true));
+    }, fillDelayMs);
+
+    return () => {
+      window.clearTimeout(fillTimer);
+      cancelAnimationFrame(fillRaf);
+    };
+  }, [active, fillDelayMs]);
+
+  useEffect(() => {
+    if (!active || !countUp || centerTarget == null) {
+      setAnimatedCenter(centerTarget ?? 0);
+      return;
+    }
+
+    setAnimatedCenter(0);
+    let raf = 0;
+    const startTimer = window.setTimeout(() => {
+      const start = performance.now();
+      const tick = (now: number) => {
+        const t = Math.min(1, (now - start) / fillDurationMs);
+        const eased = 1 - (1 - t) ** 3;
+        setAnimatedCenter(centerTarget * eased);
+        if (t < 1) raf = requestAnimationFrame(tick);
+        else setAnimatedCenter(centerTarget);
+      };
+      raf = requestAnimationFrame(tick);
+    }, fillDelayMs);
+
+    return () => {
+      window.clearTimeout(startTimer);
+      cancelAnimationFrame(raf);
+    };
+  }, [active, countUp, centerTarget, fillDelayMs, fillDurationMs]);
 
   let centerValue: string;
   if (centerText != null) {
     centerValue = centerText;
+  } else if (countUp && centerTarget != null) {
+    centerValue = formatCenterNumber(animatedCenter, centerMode, currentN);
   } else if (centerMode === 'percent') {
     centerValue = `${Math.round(pct)}`;
   } else if (centerMode === 'current') {
@@ -70,7 +139,7 @@ export function ProgressRing({
   }
 
   const centerUnit = centerText != null ? '' : centerMode === 'percent' ? '%' : unit;
-  const displayOffset = mounted ? offset : circumference;
+  const displayOffset = filled ? offset : circumference;
 
   return (
     <div
@@ -95,6 +164,10 @@ export function ProgressRing({
             stroke={color}
             strokeDasharray={circumference}
             strokeDashoffset={displayOffset}
+            style={{
+              transitionDuration: `${fillDurationMs}ms`,
+              transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
           />
         </svg>
         <div className="progress-ring-center">

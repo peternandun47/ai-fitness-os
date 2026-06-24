@@ -3,18 +3,15 @@ export const KCAL_PER_KG = 7700;
 
 export type GoalEnergyDirection = 'lose' | 'gain';
 
-export interface GoalEnergyPlanInput {
+export interface GoalPaceInput {
   today: string;
   phase: string | null;
   currentWeightKg: number | null;
   targetWeightKg: number | null;
   targetDate: string | null;
-  caloriesTarget: number;
-  caloriesEaten: number;
-  whoopBurnKcal: number | null;
 }
 
-export interface GoalEnergyPlan {
+export interface GoalPace {
   direction: GoalEnergyDirection;
   targetWeightKg: number;
   currentWeightKg: number;
@@ -24,16 +21,34 @@ export interface GoalEnergyPlan {
   requiredWeeklyKg: number;
   /** Positive = daily deficit (burn − eat). Negative = daily surplus (eat − burn). */
   requiredEnergyDeltaKcal: number;
+  paceLabel: string;
+  dateBit: string;
+}
+
+export interface GoalEnergyPlanInput extends GoalPaceInput {
+  caloriesTarget: number;
+  caloriesEaten: number;
+  /** Projected or actual burn for comparing against plan burn (not for lowering eat target). */
+  burnKcalForCap: number | null;
+  /** Burn so far for comparing today's deficit vs goal pace (WHOOP now, not projected). */
+  burnKcalActual: number | null;
+}
+
+export interface GoalEnergyPlan extends GoalPace {
   burnTargetKcal: number;
+  /** Fat-loss: eat target. Gain: min eat at projected burn to hold surplus pace. */
   maxEatKcal: number | null;
-  /** WHOOP burn is below static pace reference — UI should emphasize today's cap, not burn target. */
+  /** plan burn − projected burn when below plan at planned eat (fat-loss). */
+  burnShortfallKcal: number | null;
+  /** projected burn − plan burn when above plan (fat-loss). */
+  burnSurplusKcal: number | null;
+  /** Burn is below static pace reference — UI should emphasize activity, not eating less. */
   lowBurnDay: boolean;
-  /** kcal over maxEatKcal when behind pace on a fat-loss day (equals gap vs cap when applicable). */
+  /** kcal over eat target on a fat-loss day. */
   budgetOverKcal: number | null;
   actualEnergyDeltaKcal: number | null;
   gapKcal: number | null;
   onTrack: boolean;
-  paceLabel: string;
   detail: string;
 }
 
@@ -64,7 +79,8 @@ function weeklyKcalFromKg(weeklyKg: number): number {
   return Math.round((weeklyKg * KCAL_PER_KG) / 7);
 }
 
-export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPlan | null {
+/** Goal-only pace — derived from weight target & timeline, not WHOOP or food logged today. */
+export function computeGoalPace(input: GoalPaceInput): GoalPace | null {
   const current = input.currentWeightKg;
   const target = input.targetWeightKg;
   if (current == null || target == null) return null;
@@ -103,10 +119,47 @@ export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPla
     requiredEnergyDeltaKcal = -clamp(weeklyKcalFromKg(requiredWeeklyKg), 150, 650);
   }
 
-  const burnTargetKcal = Math.round(input.caloriesTarget + requiredEnergyDeltaKcal);
+  const paceLabel =
+    direction === 'lose'
+      ? `${requiredWeeklyKg} kg/wk loss`
+      : `${requiredWeeklyKg} kg/wk gain`;
+
+  const dateBit =
+    input.targetDate && daysRemaining != null
+      ? `by ${formatShortDate(input.targetDate)} (${daysRemaining}d)`
+      : 'at a steady pace';
+
+  return {
+    direction,
+    targetWeightKg: target,
+    currentWeightKg: current,
+    targetDate: input.targetDate,
+    daysRemaining,
+    kgRemaining,
+    requiredWeeklyKg,
+    requiredEnergyDeltaKcal,
+    paceLabel,
+    dateBit,
+  };
+}
+
+export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPlan | null {
+  const pace = computeGoalPace(input);
+  if (!pace) return null;
+
+  const {
+    direction,
+    targetWeightKg: target,
+    requiredEnergyDeltaKcal,
+    kgRemaining,
+    dateBit,
+  } = pace;
+
+  const eatTarget = Math.round(input.caloriesTarget);
+  const burnTargetKcal = Math.round(eatTarget + requiredEnergyDeltaKcal);
   const actualEnergyDeltaKcal =
-    input.whoopBurnKcal != null
-      ? Math.round(input.whoopBurnKcal - input.caloriesEaten)
+    input.burnKcalActual != null
+      ? Math.round(input.burnKcalActual - input.caloriesEaten)
       : null;
 
   let gapKcal: number | null = null;
@@ -122,41 +175,44 @@ export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPla
   }
 
   const maxEatKcal =
-    input.whoopBurnKcal != null
-      ? Math.round(input.whoopBurnKcal - requiredEnergyDeltaKcal)
+    direction === 'lose'
+      ? eatTarget
+      : input.burnKcalForCap != null
+        ? Math.round(input.burnKcalForCap - requiredEnergyDeltaKcal)
+        : null;
+
+  const burnShortfallKcal =
+    direction === 'lose' &&
+    input.burnKcalForCap != null &&
+    burnTargetKcal > input.burnKcalForCap + 40
+      ? Math.round(burnTargetKcal - input.burnKcalForCap)
+      : null;
+
+  const burnSurplusKcal =
+    direction === 'lose' &&
+    input.burnKcalForCap != null &&
+    input.burnKcalForCap > burnTargetKcal + 40
+      ? Math.round(input.burnKcalForCap - burnTargetKcal)
       : null;
 
   const lowBurnDay =
-    input.whoopBurnKcal != null && burnTargetKcal > input.whoopBurnKcal + 120;
+    input.burnKcalActual != null && burnTargetKcal > input.burnKcalActual + 120;
 
   const budgetOverKcal =
-    direction === 'lose' &&
-    maxEatKcal != null &&
-    input.caloriesEaten > maxEatKcal
-      ? Math.round(input.caloriesEaten - maxEatKcal)
+    direction === 'lose' && input.caloriesEaten > eatTarget
+      ? Math.round(input.caloriesEaten - eatTarget)
       : null;
-
-  const paceLabel =
-    direction === 'lose'
-      ? `${requiredWeeklyKg} kg/wk loss`
-      : `${requiredWeeklyKg} kg/wk gain`;
-
-  const dateBit =
-    input.targetDate && daysRemaining != null
-      ? `by ${formatShortDate(input.targetDate)} (${daysRemaining}d)`
-      : 'at a steady pace';
 
   let detail: string;
   if (direction === 'lose') {
     if (actualEnergyDeltaKcal == null) {
-      detail = `Goal: ${kgRemaining} kg to lose ${dateBit}. Aim for ~${requiredEnergyDeltaKcal} kcal/day deficit.`;
+      detail = `Goal: ${kgRemaining} kg to lose ${dateBit}. Eat ~${eatTarget} kcal and burn ~${burnTargetKcal} kcal for ~${requiredEnergyDeltaKcal} kcal/day deficit.`;
     } else if (onTrack) {
-      detail =
-        maxEatKcal != null && input.whoopBurnKcal != null
-          ? `Within today's fat-loss cap (~${maxEatKcal} kcal on ${input.whoopBurnKcal} WHOOP burn) — on pace for ${target} kg ${dateBit}.`
-          : `On pace for ${target} kg ${dateBit} — ~${requiredEnergyDeltaKcal} kcal/day deficit needed.`;
-    } else if (budgetOverKcal != null && maxEatKcal != null && input.whoopBurnKcal != null) {
-      detail = `${budgetOverKcal} kcal over today's fat-loss cap (max ~${maxEatKcal} on ${input.whoopBurnKcal} WHOOP burn) for ${target} kg ${dateBit}.`;
+      detail = `Within eat target (${eatTarget} kcal) — on pace for ${target} kg ${dateBit}.`;
+    } else if (budgetOverKcal != null) {
+      detail = `${budgetOverKcal} kcal over eat target (${eatTarget} kcal) for ${target} kg ${dateBit}.`;
+    } else if (burnShortfallKcal != null && gapKcal != null && gapKcal > 0) {
+      detail = `~${burnShortfallKcal} kcal below plan burn at ${eatTarget} kcal eat — ${gapKcal} kcal behind deficit pace. Add activity, don't cut food.`;
     } else if (gapKcal != null && gapKcal > 0) {
       detail = `${gapKcal} kcal behind the ~${requiredEnergyDeltaKcal} kcal/day deficit pace for ${target} kg ${dateBit}.`;
     } else {
@@ -173,22 +229,16 @@ export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPla
   }
 
   return {
-    direction,
-    targetWeightKg: target,
-    currentWeightKg: current,
-    targetDate: input.targetDate,
-    daysRemaining,
-    kgRemaining,
-    requiredWeeklyKg,
-    requiredEnergyDeltaKcal,
+    ...pace,
     burnTargetKcal,
     maxEatKcal,
+    burnShortfallKcal,
+    burnSurplusKcal,
     lowBurnDay,
     budgetOverKcal,
     actualEnergyDeltaKcal,
     gapKcal,
     onTrack,
-    paceLabel,
     detail,
   };
 }

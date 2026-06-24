@@ -1,45 +1,29 @@
+import type { ReactNode } from 'react';
 import type { EnergyBalance } from '../../lib/api';
+
+function vizTooltipText(balance: EnergyBalance, hasBurn: boolean, showCap: boolean): string {
+  if (showCap && hasBurn) {
+    if (balance.usingProjectedBurn) {
+      return 'Burn vs intake — amber is WHOOP so far, purple is projected NEAT+TEF, blue is food logged. Green marks your eat target; scale runs to tonight’s burn goal.';
+    }
+    return 'Burn vs intake — compares WHOOP burn and calories eaten. Green zone is your daily eat target.';
+  }
+  if (hasBurn) {
+    return 'Energy balance — WHOOP burn (amber) and calories eaten (blue) on the same scale.';
+  }
+  return 'Intake progress — how much of today’s calorie target you’ve eaten so far.';
+}
 
 export function EnergyBalanceBar({ balance }: { balance: EnergyBalance }) {
   const hasBurn = balance.caloriesBurned != null && balance.burnedPct != null;
-  const net = balance.netKcal;
   const bandClass = balance.band ?? 'pending';
   const goal = balance.goal;
   const showCap = goal?.direction === 'lose' && goal.maxEatKcal != null;
-  const paceOverKcal =
-    goal?.budgetOverKcal ?? (goal?.gapKcal && goal.gapKcal > ON_TRACK_TOLERANCE ? goal.gapKcal : null);
 
   return (
     <div
       className={`ebb ebb-tone-${balance.tone} ebb-band-${bandClass}${balance.lowBurnDay ? ' ebb-low-burn' : ''}`}
     >
-      <div className="ebb-head">
-        <span className="ebb-title">Energy balance</span>
-        <span className="ebb-values">
-          {hasBurn ? (
-            <>
-              <strong>{balance.caloriesEaten}</strong>
-              <span className="ebb-muted"> eaten</span>
-              <span className="ebb-sep">·</span>
-              <strong>{balance.caloriesBurnedSoFar ?? balance.caloriesBurned}</strong>
-              <span className="ebb-muted"> WHOOP</span>
-              {balance.usingProjectedBurn && balance.caloriesBurnedProjected != null && (
-                <>
-                  <span className="ebb-sep">·</span>
-                  <strong className="ebb-projected">~{balance.caloriesBurnedProjected}</strong>
-                  <span className="ebb-muted"> projected tonight</span>
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              <strong>{balance.caloriesEaten}</strong>
-              <span className="ebb-muted"> / {balance.caloriesTarget} kcal</span>
-            </>
-          )}
-        </span>
-      </div>
-
       {goal && (
         <div className="ebb-goal-row">
           <span className={`ebb-goal-chip ebb-goal-${goal.direction}`}>
@@ -54,80 +38,14 @@ export function EnergyBalanceBar({ balance }: { balance: EnergyBalance }) {
         </div>
       )}
 
-      {goal && (
-        <div className={`ebb-goal-targets${showCap ? ' ebb-goal-targets-cap' : ''}`}>
-          <div className="ebb-goal-stat">
-            <span className="ebb-goal-stat-label">
-              {goal.direction === 'lose' ? 'Deficit pace' : 'Surplus pace'}
-            </span>
-            <strong>
-              {goal.direction === 'lose'
-                ? goal.requiredEnergyDeltaKcal
-                : Math.abs(goal.requiredEnergyDeltaKcal)}{' '}
-              kcal/day
-            </strong>
-          </div>
-
-          {showCap && (
-            <div className="ebb-goal-stat ebb-goal-stat-primary">
-              <span className="ebb-goal-stat-label">Today&apos;s fat-loss cap</span>
-              <strong>{goal.maxEatKcal} kcal</strong>
-              {hasBurn && (
-                <span className="ebb-goal-stat-hint">
-                  {balance.usingProjectedBurn && balance.caloriesBurnedProjected != null
-                    ? `~${balance.caloriesBurnedProjected} projected burn − ${goal.requiredEnergyDeltaKcal} deficit pace`
-                    : `${balance.caloriesBurned} WHOOP − ${goal.requiredEnergyDeltaKcal} deficit`}
-                </span>
-              )}
-            </div>
-          )}
-
-          {!balance.lowBurnDay && (
-            <div className="ebb-goal-stat ebb-goal-stat-muted">
-              <span className="ebb-goal-stat-label">Pace burn ref</span>
-              <strong>{goal.burnTargetKcal} kcal</strong>
-              <span className="ebb-goal-stat-hint">If burn matched plan</span>
-            </div>
-          )}
-
-          {goal.direction === 'gain' && goal.maxEatKcal != null && !showCap && (
-            <div className="ebb-goal-stat">
-              <span className="ebb-goal-stat-label">Min eat today</span>
-              <strong>{goal.maxEatKcal} kcal</strong>
-            </div>
-          )}
-        </div>
-      )}
-
       {balance.lowBurnDay && goal && !balance.usingProjectedBurn && (
         <p className="ebb-low-burn-note">
-          Low-burn day so far — cap uses today&apos;s WHOOP ({balance.caloriesBurned} kcal), not the{' '}
-          {goal.burnTargetKcal} kcal plan reference.
-        </p>
-      )}
-      {balance.usingProjectedBurn && balance.caloriesBurnedProjected != null && (
-        <p className="ebb-low-burn-note ebb-projection-note">
-          Fat-loss cap uses projected burn tonight (~{balance.caloriesBurnedProjected} kcal), not just{' '}
-          {balance.caloriesBurnedSoFar ?? balance.caloriesBurned} kcal so far.
+          Low-burn day so far — {balance.caloriesBurned} kcal WHOOP vs {goal.burnTargetKcal.toLocaleString()} kcal burn
+          target ({balance.caloriesTarget.toLocaleString()} eat + {goal.requiredEnergyDeltaKcal} deficit).
         </p>
       )}
 
       <EnergyBalanceViz balance={balance} hasBurn={hasBurn} showCap={Boolean(showCap)} />
-
-      <p className="ebb-impact">
-        {net != null ? (
-          <span className={`ebb-net ebb-net-${bandClass}${goal?.onTrack ? ' ebb-net-on-track' : ''}`}>
-            {net > 0 ? '+' : ''}
-            {net} kcal {bandClass === 'pending' ? '' : bandClass}
-            {paceOverKcal != null && !goal?.onTrack && (
-              <span className="ebb-gap"> · {paceOverKcal} kcal over today&apos;s cap</span>
-            )}
-          </span>
-        ) : (
-          <span className="ebb-impact-head">{balance.headline}</span>
-        )}
-        <span className="ebb-impact-detail">{balance.detail}</span>
-      </p>
     </div>
   );
 }
@@ -151,29 +69,90 @@ function EnergyBalanceViz({
   const eatenPct = balance.eatenPct;
   const burnPct = balance.burnedPct ?? 0;
   const burnProjectedPct = balance.burnedProjectedPct;
+  const baselineExtrapolatedPct = balance.burnedBaselineExtrapolatedPct;
   const baselineProjectedPct = balance.burnedBaselineProjectedPct;
   const activityProjectedPct = balance.burnedActivityProjectedPct;
   const capPct = balance.maxEatPct ?? 0;
+
+  const baselineRestExtPct =
+    balance.usingProjectedBurn && baselineExtrapolatedPct != null
+      ? Math.max(0, baselineExtrapolatedPct - burnPct)
+      : null;
+  const neatTefBumpPct =
+    balance.usingProjectedBurn &&
+    baselineExtrapolatedPct != null &&
+    baselineProjectedPct != null
+      ? Math.max(0, baselineProjectedPct - baselineExtrapolatedPct)
+      : null;
 
   const overCap = showCap && cap != null && eaten > cap;
   const withinCap = showCap && cap != null ? Math.min(eaten, cap) : eaten;
   const withinPct = pct(withinCap);
   const overWidthPct = overCap && cap != null ? eatenPct - capPct : 0;
 
+  const burnLayers = (
+    <>
+      {balance.usingProjectedBurn && baselineProjectedPct != null && (
+        <div className="ebb-viz-baseline-full" style={{ width: `${baselineProjectedPct}%` }} />
+      )}
+      <div className="ebb-viz-burn" style={{ width: `${burnPct}%` }} />
+      {baselineRestExtPct != null && baselineRestExtPct > 0 && (
+        <div
+          className="ebb-viz-baseline-rest"
+          style={{ left: `${burnPct}%`, width: `${baselineRestExtPct}%` }}
+        />
+      )}
+      {neatTefBumpPct != null && neatTefBumpPct > 0 && baselineExtrapolatedPct != null && (
+        <div
+          className="ebb-viz-baseline-neat-tef"
+          style={{ left: `${baselineExtrapolatedPct}%`, width: `${neatTefBumpPct}%` }}
+        />
+      )}
+      {balance.usingProjectedBurn &&
+        activityProjectedPct != null &&
+        baselineProjectedPct != null && (
+          <div
+            className="ebb-viz-burn-activity"
+            style={{ left: `${baselineProjectedPct}%`, width: `${activityProjectedPct}%` }}
+          />
+        )}
+      {baselineExtrapolatedPct != null && (
+        <div
+          className="ebb-viz-baseline-divider"
+          style={{ left: `${baselineExtrapolatedPct}%` }}
+          aria-hidden
+        />
+      )}
+    </>
+  );
+
   if (hasBurn && showCap && cap != null) {
+    const placedMarkers = buildBurnMarkers(
+      balance,
+      burnPct,
+      eatenPct,
+      overCap,
+      cap,
+      capPct,
+      burn,
+      eaten,
+      true
+    );
+    const maxBelowRow = placedMarkers
+      .filter((m) => m.placement === 'below')
+      .reduce((max, m) => Math.max(max, m.row), 0);
+    const rowClass = vizMarkersClass(placedMarkers, maxBelowRow);
+
     return (
-      <div className="ebb-viz" role="img" aria-label={balanceAriaLabel(balance)}>
-        <div className="ebb-viz-track ebb-viz-track-cap">
-          <div className="ebb-viz-burn" style={{ width: `${burnPct}%` }} />
-          {balance.usingProjectedBurn && baselineProjectedPct != null && (
-            <div className="ebb-viz-burn-projected" style={{ width: `${baselineProjectedPct}%` }} />
-          )}
-          {balance.usingProjectedBurn && activityProjectedPct != null && baselineProjectedPct != null && (
-            <div
-              className="ebb-viz-burn-activity"
-              style={{ left: `${baselineProjectedPct}%`, width: `${activityProjectedPct}%` }}
-            />
-          )}
+      <div className={`ebb-viz${rowClass}`}>
+        <EnergyBalanceTrack
+          balance={balance}
+          trackClassName="ebb-viz-track-cap"
+          tooltip={vizTooltipText(balance, true, true)}
+          scale={scale}
+          markers={placedMarkers}
+        >
+          {burnLayers}
           <div className="ebb-viz-cap-band" style={{ width: `${capPct}%` }} />
           <div className="ebb-viz-eaten-ok" style={{ width: `${withinPct}%` }} />
           {overCap && (
@@ -182,96 +161,128 @@ function EnergyBalanceViz({
               style={{ left: `${capPct}%`, width: `${overWidthPct}%` }}
             />
           )}
-          <Marker pct={capPct} kind="cap" label={`${cap}`} sub="cap" align="center" />
-          <Marker pct={burnPct} kind="burn" label={`${burn}`} sub="WHOOP now" align="center" />
-          {burnProjectedPct != null && balance.caloriesBurnedProjected != null && balance.usingProjectedBurn && (
-            <Marker
-              pct={burnProjectedPct}
-              kind="burn-projected"
-              label={`~${balance.caloriesBurnedProjected}`}
-              sub={balance.activityBurnKcal ? 'projected' : 'baseline'}
-              align="center"
-            />
-          )}
-          <Marker
-            pct={eatenPct}
-            kind={overCap ? 'eaten-over' : 'eaten'}
-            label={`${eaten}`}
-            sub="eaten"
-            align="end"
-          />
-        </div>
-        <div className="ebb-viz-scale">
-          <span>0</span>
-          <span>{Math.round(scale)} kcal</span>
-        </div>
+        </EnergyBalanceTrack>
       </div>
     );
   }
 
   if (hasBurn) {
     const surplus = eaten > (burn ?? 0);
+    const placedMarkers = layoutMarkers(
+      [
+        {
+          pct: burnPct,
+          kind: 'burn',
+          label: `${burn}`,
+          sub: 'WHOOP',
+          priority: 1,
+        },
+        ...projectionMarkerSpecs(balance),
+        {
+          pct: eatenPct,
+          kind: surplus ? 'eaten-over' : 'eaten',
+          label: `${eaten}`,
+          sub: 'eaten',
+          priority: 5,
+        },
+      ]
+    );
+    const maxBelowRow = placedMarkers
+      .filter((m) => m.placement === 'below')
+      .reduce((max, m) => Math.max(max, m.row), 0);
+    const rowClass = vizMarkersClass(placedMarkers, maxBelowRow);
+
     return (
-      <div className="ebb-viz" role="img" aria-label={balanceAriaLabel(balance)}>
-        <div className="ebb-viz-track">
-          <div className="ebb-viz-burn" style={{ width: `${burnPct}%` }} />
-          {balance.usingProjectedBurn && baselineProjectedPct != null && (
-            <div className="ebb-viz-burn-projected" style={{ width: `${baselineProjectedPct}%` }} />
-          )}
-          {balance.usingProjectedBurn && activityProjectedPct != null && baselineProjectedPct != null && (
-            <div
-              className="ebb-viz-burn-activity"
-              style={{ left: `${baselineProjectedPct}%`, width: `${activityProjectedPct}%` }}
-            />
-          )}
+      <div className={`ebb-viz${rowClass}`}>
+        <EnergyBalanceTrack
+          balance={balance}
+          tooltip={vizTooltipText(balance, true, false)}
+          scale={scale}
+          markers={placedMarkers}
+        >
+          {burnLayers}
           <div
             className={`ebb-viz-eaten-ok${surplus ? ' ebb-viz-eaten-surplus' : ''}`}
             style={{ width: `${eatenPct}%` }}
           />
-          <Marker pct={burnPct} kind="burn" label={`${burn}`} sub="WHOOP" align="center" />
-          {burnProjectedPct != null && balance.caloriesBurnedProjected != null && balance.usingProjectedBurn && (
-            <Marker
-              pct={burnProjectedPct}
-              kind="burn-projected"
-              label={`~${balance.caloriesBurnedProjected}`}
-              sub="projected"
-              align="center"
-            />
-          )}
-          <Marker
-            pct={eatenPct}
-            kind={surplus ? 'eaten-over' : 'eaten'}
-            label={`${eaten}`}
-            sub="eaten"
-            align="end"
-          />
-        </div>
-        <div className="ebb-viz-scale">
-          <span>0</span>
-          <span>{Math.round(scale)} kcal</span>
-        </div>
+        </EnergyBalanceTrack>
       </div>
     );
   }
 
   const targetPct = balance.targetPct;
+  const placedMarkers = layoutMarkers([
+    {
+      pct: targetPct,
+      kind: 'target',
+      label: `${balance.caloriesTarget}`,
+      sub: 'target',
+      priority: 1,
+    },
+    {
+      pct: eatenPct,
+      kind: 'eaten',
+      label: `${eaten}`,
+      sub: 'eaten',
+      priority: 2,
+    },
+  ]);
+  const maxBelowRow = placedMarkers
+    .filter((m) => m.placement === 'below')
+    .reduce((max, m) => Math.max(max, m.row), 0);
+  const rowClass = vizMarkersClass(placedMarkers, maxBelowRow);
+
   return (
-    <div className="ebb-viz" role="img" aria-label={balanceAriaLabel(balance)}>
-      <div className="ebb-viz-track">
+    <div className={`ebb-viz${rowClass}`}>
+      <EnergyBalanceTrack
+        balance={balance}
+        tooltip={vizTooltipText(balance, false, false)}
+        scale={scale}
+        markers={placedMarkers}
+      >
         <div className="ebb-viz-eaten-ok" style={{ width: `${eatenPct}%` }} />
-        <Marker
-          pct={targetPct}
-          kind="target"
-          label={`${balance.caloriesTarget}`}
-          sub="target"
-          align="center"
-        />
-        <Marker pct={eatenPct} kind="eaten" label={`${eaten}`} sub="eaten" align="end" />
-      </div>
-      <div className="ebb-viz-scale">
-        <span>0</span>
-        <span>{Math.round(scale)} kcal</span>
-      </div>
+      </EnergyBalanceTrack>
+    </div>
+  );
+}
+
+function EnergyBalanceTrack({
+  balance,
+  trackClassName = '',
+  tooltip,
+  scale,
+  markers,
+  children,
+}: {
+  balance: EnergyBalance;
+  trackClassName?: string;
+  tooltip: string;
+  scale: number;
+  markers: PlacedMarker[];
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`ebb-viz-track ebb-viz-track-interactive ${trackClassName}`.trim()}
+      tabIndex={0}
+      role="img"
+      aria-label={balanceAriaLabel(balance)}
+    >
+      {children}
+      <VizScale max={scale} />
+      {markers.map((m) => (
+        <Marker key={`${m.kind}-${m.pct}-${m.label}`} {...m} />
+      ))}
+      <span className="ebb-viz-tip">{tooltip}</span>
+    </div>
+  );
+}
+
+function VizScale({ max }: { max: number }) {
+  return (
+    <div className="ebb-viz-scale" aria-hidden>
+      <span className="ebb-viz-scale-min">0</span>
+      <span className="ebb-viz-scale-max">{Math.round(max).toLocaleString()} kcal</span>
     </div>
   );
 }
@@ -282,14 +293,19 @@ function Marker({
   label,
   sub,
   align,
+  placement = 'below',
+  row = 0,
 }: {
   pct: number;
-  kind: 'cap' | 'burn' | 'burn-projected' | 'burn-activity' | 'eaten' | 'eaten-over' | 'target';
+  kind: MarkerKind;
   label: string;
   sub: string;
   align: 'start' | 'center' | 'end';
+  placement?: 'above' | 'below';
+  row?: number;
 }) {
-  const edge = pct >= 96 ? 'end' : pct <= 4 ? 'start' : align;
+  const rowClass = placement === 'below' ? ` ebb-viz-tag-row-${row}` : '';
+
   return (
     <>
       <div
@@ -297,7 +313,10 @@ function Marker({
         style={{ left: `${pct}%` }}
         aria-hidden
       />
-      <div className={`ebb-viz-tag ebb-viz-tag-${kind} ebb-viz-tag-${edge}`} style={{ left: `${pct}%` }}>
+      <div
+        className={`ebb-viz-tag ebb-viz-tag-${kind} ebb-viz-tag-${placement} ebb-viz-tag-${align}${rowClass}`}
+        style={{ left: `${pct}%` }}
+      >
         <span className="ebb-viz-tag-val">{label}</span>
         <span className="ebb-viz-tag-sub">{sub}</span>
       </div>
@@ -305,13 +324,243 @@ function Marker({
   );
 }
 
-const ON_TRACK_TOLERANCE = 80;
+const MARKER_LABEL_WIDTH_PCT = 13;
+/** Center-to-center distance below which markers flip above/below. */
+const MARKER_CLOSE_PCT = 5;
+const MAX_BELOW_ROWS = 4;
+
+type MarkerKind =
+  | 'cap'
+  | 'burn'
+  | 'baseline-extrapolated'
+  | 'baseline-projected'
+  | 'burn-projected'
+  | 'burn-activity'
+  | 'eaten'
+  | 'eaten-over'
+  | 'target';
+
+type MarkerSpec = {
+  pct: number;
+  kind: MarkerKind;
+  label: string;
+  sub: string;
+  priority: number;
+};
+
+type PlacedMarker = MarkerSpec & {
+  placement: 'above' | 'below';
+  row: number;
+  align: 'start' | 'center' | 'end';
+};
+
+function vizMarkersClass(markers: PlacedMarker[], maxBelowRow: number): string {
+  const parts: string[] = [];
+  if (markers.some((m) => m.placement === 'above')) parts.push('ebb-viz-has-above');
+  if (maxBelowRow > 0) parts.push(`ebb-viz-tag-rows-${maxBelowRow + 1}`);
+  return parts.length > 0 ? ` ${parts.join(' ')}` : '';
+}
+
+function edgeAlign(pct: number, preferred: 'start' | 'center' | 'end'): 'start' | 'center' | 'end' {
+  if (pct >= 96) return 'end';
+  if (pct <= 4) return 'start';
+  return preferred;
+}
+
+function markersOverlap(pctA: number, pctB: number): boolean {
+  return Math.abs(pctA - pctB) < MARKER_LABEL_WIDTH_PCT;
+}
+
+function layoutMarkers(markers: MarkerSpec[]): PlacedMarker[] {
+  const placements: Array<'above' | 'below'> = new Array(markers.length).fill('below');
+  const rowByIndex = new Array(markers.length).fill(0);
+
+  const byPct = markers
+    .map((m, i) => ({ ...m, i }))
+    .sort((a, b) => a.pct - b.pct || a.priority - b.priority);
+
+  type Placed = { i: number; pct: number; placement: 'above' | 'below'; row: number };
+  const placed: Placed[] = [];
+
+  const clashes = (pct: number, placement: 'above' | 'below', row: number) =>
+    placed.some(
+      (p) =>
+        p.placement === placement &&
+        (placement === 'above' || p.row === row) &&
+        markersOverlap(pct, p.pct)
+    );
+
+  for (const { pct, i } of byPct) {
+    let chosen: { placement: 'above' | 'below'; row: number } | null = null;
+
+    for (let row = 0; row < MAX_BELOW_ROWS; row++) {
+      if (!clashes(pct, 'below', row)) {
+        chosen = { placement: 'below', row };
+        break;
+      }
+    }
+
+    if (!chosen && !clashes(pct, 'above', 0)) {
+      chosen = { placement: 'above', row: 0 };
+    }
+
+    if (!chosen) {
+      chosen = { placement: 'below', row: MAX_BELOW_ROWS - 1 };
+    }
+
+    placements[i] = chosen.placement;
+    rowByIndex[i] = chosen.row;
+    placed.push({ i, pct, placement: chosen.placement, row: chosen.row });
+  }
+
+  // Very close markers: alternate above vs below so pins don't stack labels.
+  for (let ai = 0; ai < placed.length; ai++) {
+    for (let bi = ai + 1; bi < placed.length; bi++) {
+      const a = placed[ai];
+      const b = placed[bi];
+      if (Math.abs(a.pct - b.pct) >= MARKER_CLOSE_PCT) continue;
+      if (a.placement === b.placement) {
+        placements[b.i] = a.placement === 'below' ? 'above' : 'below';
+        rowByIndex[b.i] = 0;
+        b.placement = placements[b.i];
+        b.row = 0;
+      }
+    }
+  }
+
+  return markers.map((m, i) => {
+    const placement = placements[i];
+    const row = placement === 'below' ? rowByIndex[i] : 0;
+    const neighbors = markers.filter(
+      (other, oi) =>
+        oi !== i &&
+        placements[oi] === placement &&
+        (placement === 'below' ? rowByIndex[oi] === row : true)
+    );
+    const closeLeft = neighbors.some(
+      (n) => n.pct < m.pct && markersOverlap(n.pct, m.pct)
+    );
+    const closeRight = neighbors.some(
+      (n) => n.pct > m.pct && markersOverlap(n.pct, m.pct)
+    );
+
+    let align: 'start' | 'center' | 'end' = edgeAlign(m.pct, 'center');
+    if (closeLeft && !closeRight) align = edgeAlign(m.pct, 'end');
+    else if (closeRight && !closeLeft) align = edgeAlign(m.pct, 'start');
+    else if (closeLeft && closeRight) align = edgeAlign(m.pct, row % 2 === 0 ? 'start' : 'end');
+
+    return { ...m, placement, row, align };
+  });
+}
+
+function buildBurnMarkers(
+  balance: EnergyBalance,
+  burnPct: number,
+  eatenPct: number,
+  overCap: boolean,
+  cap: number | null,
+  capPct: number,
+  burn: number | null,
+  eaten: number,
+  showCap: boolean
+): PlacedMarker[] {
+  const markers: MarkerSpec[] = [];
+
+  if (showCap && cap != null) {
+    markers.push({ pct: capPct, kind: 'cap', label: `${cap}`, sub: 'eat target', priority: 1 });
+  }
+
+  if (burn != null) {
+    markers.push({
+      pct: burnPct,
+      kind: 'burn',
+      label: `${burn}`,
+      sub: showCap ? 'WHOOP now' : 'WHOOP',
+      priority: 2,
+    });
+  }
+
+  markers.push(...projectionMarkerSpecs(balance));
+
+  markers.push({
+    pct: eatenPct,
+    kind: overCap ? 'eaten-over' : 'eaten',
+    label: `${eaten}`,
+    sub: 'eaten',
+    priority: 6,
+  });
+
+  return layoutMarkers(markers);
+}
+
+function projectionMarkerSpecs(balance: EnergyBalance): MarkerSpec[] {
+  if (!balance.usingProjectedBurn) return [];
+
+  const specs: MarkerSpec[] = [];
+  const extrapolatedPct = balance.burnedBaselineExtrapolatedPct;
+  const extrapolatedKcal = balance.baselineBurnExtrapolatedKcal;
+  const neatTefPct = balance.burnedBaselineProjectedPct;
+  const neatTefKcal = balance.baselineBurnProjectedKcal;
+  const totalPct = balance.burnedProjectedPct;
+  const totalKcal = balance.caloriesBurnedProjected;
+  const activityKcal = balance.activityBurnKcal;
+
+  if (extrapolatedPct != null && extrapolatedKcal != null) {
+    specs.push({
+      pct: extrapolatedPct,
+      kind: 'baseline-extrapolated',
+      label: `~${extrapolatedKcal}`,
+      sub: 'baseline',
+      priority: 3,
+    });
+  }
+
+  if (
+    neatTefPct != null &&
+    neatTefKcal != null &&
+    (extrapolatedPct == null || neatTefPct !== extrapolatedPct)
+  ) {
+    specs.push({
+      pct: neatTefPct,
+      kind: 'baseline-projected',
+      label: `~${neatTefKcal}`,
+      sub: 'NEAT+TEF',
+      priority: 4,
+    });
+  }
+
+  if (
+    activityKcal != null &&
+    activityKcal > 0 &&
+    totalPct != null &&
+    totalKcal != null &&
+    totalPct !== neatTefPct
+  ) {
+    specs.push({
+      pct: totalPct,
+      kind: 'burn-projected',
+      label: `~${totalKcal}`,
+      sub: 'projected',
+      priority: 5,
+    });
+  } else if (extrapolatedPct == null && neatTefPct == null && totalPct != null && totalKcal != null) {
+    specs.push({
+      pct: totalPct,
+      kind: 'burn-projected',
+      label: `~${totalKcal}`,
+      sub: 'NEAT+TEF',
+      priority: 4,
+    });
+  }
+
+  return specs;
+}
 
 function balanceAriaLabel(balance: EnergyBalance): string {
   const goal = balance.goal;
   const goalBit = goal
     ? ` Goal ${goal.kgRemaining} kg ${goal.direction} to ${goal.targetWeightKg} kg, ${goal.requiredEnergyDeltaKcal} kcal daily pace${
-        goal.maxEatKcal != null ? `, fat-loss cap ${goal.maxEatKcal}` : ''
+        goal.maxEatKcal != null ? `, eat target ${goal.maxEatKcal}` : ''
       }.`
     : '';
 

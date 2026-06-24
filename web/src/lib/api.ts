@@ -296,14 +296,6 @@ export interface RunningPeriodStats {
   longestRun: RunningHighlight | null;
 }
 
-export interface RunningWeekBucket {
-  weekStart: string;
-  runs: number;
-  distanceKm: number;
-  movingMin: number;
-  elevationM: number;
-}
-
 export interface StravaRunTotals {
   count: number;
   distanceKm: number;
@@ -311,46 +303,118 @@ export interface StravaRunTotals {
   elevationM: number;
 }
 
+export interface RunningWeekBucket {
+  weekStart: string;
+  runs: number;
+  distanceKm: number;
+  movingMin: number;
+  elevationM: number;
+  distanceDeltaKm: number | null;
+}
+
+export interface RunningWeekOverWeek {
+  distanceKmDelta: number;
+  runsDelta: number;
+  movingMinDelta: number;
+  avgPaceDeltaSec: number | null;
+  volumeChangePct: number | null;
+}
+
+export interface RunningWeeklyTarget {
+  minutesGoal: number;
+  distanceKmGoal: number;
+  minutesRemaining: number;
+  distanceKmRemaining: number;
+}
+
+export interface RunningCoachContext {
+  recoveryBand: string;
+  whoopRecoveryPct: number | null;
+  strainToday: number | null;
+  cardioRecommendation: string;
+  weeklyCardioMinutes: number;
+  weeklyCardioGoalMinutes: number;
+  loadCaution: boolean;
+  nextAction: RunningNextAction | null;
+}
+
+export type RunningProgressChipTone = 'good' | 'warn' | 'neutral' | 'caution';
+
+export interface RunningProgressChip {
+  label: string;
+  tone: RunningProgressChipTone;
+}
+
+export interface RunningNextAction {
+  kind: 'rest' | 'easy' | 'quality';
+  label: string;
+  detail: string;
+  prefill: string;
+}
+
+export interface RunningPrs {
+  bestPace: (RunningHighlight & { qualifies5k: boolean }) | null;
+  longestRun: RunningHighlight | null;
+  longestDuration: RunningHighlight | null;
+}
+
+export interface RunningDashboardRun {
+  stravaId?: number;
+  name?: string;
+  sport: string;
+  date: string;
+  startTimeLocal?: string | null;
+  durationMin: number;
+  elapsedMin?: number | null;
+  distanceKm?: number | null;
+  calories?: number | null;
+  kilojoules?: number | null;
+  avgHr?: number | null;
+  maxHr?: number | null;
+  hasHeartrate?: boolean | null;
+  avgPaceMinPerKm?: number | null;
+  avgSpeedKmh?: number | null;
+  maxSpeedKmh?: number | null;
+  avgCadence?: number | null;
+  elevationM?: number | null;
+  elevHighM?: number | null;
+  elevLowM?: number | null;
+  relativeEffort?: number | null;
+  avgWatts?: number | null;
+  indoor?: boolean | null;
+  commute?: boolean | null;
+  sources: Array<'strava' | 'whoop'>;
+  whoopStrain?: number | null;
+  paceDeltaSecPerKm?: number | null;
+  hrDeltaBpm?: number | null;
+}
+
 export interface RunningDashboardResponse {
   connected: boolean;
+  stravaConnected: boolean;
+  whoopConnected: boolean;
+  hasRunData: boolean;
   configured: boolean;
   lastSyncAt: string | null;
   rangeDays: number;
   endDate: string;
   period: RunningPeriodStats;
   thisWeek: RunningPeriodStats;
+  lastWeek: RunningPeriodStats;
+  weekOverWeek: RunningWeekOverWeek;
+  weeklyTarget: RunningWeeklyTarget;
+  progressInsight: string;
+  progressChips: RunningProgressChip[];
+  fourWeekAvgDistanceKm: number | null;
+  coach: RunningCoachContext | null;
+  prs: RunningPrs;
   weeklyVolume: RunningWeekBucket[];
   stravaTotals: {
     recent4w: StravaRunTotals;
     ytd: StravaRunTotals;
     allTime: StravaRunTotals;
   } | null;
-  runs: Array<{
-    stravaId?: number;
-    name?: string;
-    sport: string;
-    date: string;
-    startTimeLocal?: string | null;
-    durationMin: number;
-    elapsedMin?: number | null;
-    distanceKm?: number | null;
-    calories?: number | null;
-    kilojoules?: number | null;
-    avgHr?: number | null;
-    maxHr?: number | null;
-    hasHeartrate?: boolean | null;
-    avgPaceMinPerKm?: number | null;
-    avgSpeedKmh?: number | null;
-    maxSpeedKmh?: number | null;
-    avgCadence?: number | null;
-    elevationM?: number | null;
-    elevHighM?: number | null;
-    elevLowM?: number | null;
-    relativeEffort?: number | null;
-    avgWatts?: number | null;
-    indoor?: boolean | null;
-    commute?: boolean | null;
-  }>;
+  runs: RunningDashboardRun[];
 }
 
 export interface TodayCardioSession {
@@ -422,6 +486,8 @@ export interface EnergyBalanceGoal {
   requiredWeeklyKg: number;
   requiredEnergyDeltaKcal: number;
   burnTargetKcal: number;
+  burnShortfallKcal?: number | null;
+  burnSurplusKcal?: number | null;
   maxEatKcal: number | null;
   lowBurnDay: boolean;
   budgetOverKcal: number | null;
@@ -450,7 +516,11 @@ export interface CalorieBurnSummary {
   projection: {
     dayProgress: number;
     baselineSoFarKcal: number;
+    /** Resting extrapolation to midnight (before ×1.2). */
+    baselineExtrapolatedKcal: number;
+    /** baselineExtrapolatedKcal × neatTefMultiplier. */
     baselineProjectedKcal: number;
+    neatTefMultiplier: number;
     whoopSoFarKcal: number;
     activitiesTotalKcal: number;
   } | null;
@@ -475,7 +545,9 @@ export interface EnergyBalance {
   caloriesBurnedSoFar: number | null;
   caloriesBurnedProjected: number | null;
   baselineBurnProjectedKcal: number | null;
+  baselineBurnExtrapolatedKcal: number | null;
   activityBurnKcal: number | null;
+  burnedBaselineExtrapolatedPct: number | null;
   burnedBaselineProjectedPct: number | null;
   burnedActivityProjectedPct: number | null;
   usingProjectedBurn: boolean;

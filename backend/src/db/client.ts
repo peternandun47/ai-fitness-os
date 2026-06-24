@@ -4,10 +4,24 @@ import * as path from 'path';
 
 let pool: Pool | null = null;
 
+function resolveDatabaseUrl(): string {
+  const url = process.env.DATABASE_URL?.trim();
+  if (url) return url;
+
+  const onHostedRuntime = process.env.NODE_ENV === 'production' || Boolean(process.env.RAILWAY_ENVIRONMENT);
+  if (onHostedRuntime) {
+    throw new Error(
+      'DATABASE_URL is not set. In Railway: add a Postgres database, then reference its DATABASE_URL on this service (Variables → Add reference).'
+    );
+  }
+
+  return 'postgresql://fitness:fitness@localhost:5432/ai_fitness_os';
+}
+
 export function getPool(): Pool {
   if (!pool) {
     pool = new Pool({
-      connectionString: process.env.DATABASE_URL || 'postgresql://fitness:fitness@localhost:5432/ai_fitness_os',
+      connectionString: resolveDatabaseUrl(),
     });
   }
   return pool;

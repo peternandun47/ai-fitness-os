@@ -29,7 +29,7 @@ export function ContextBar({ today }: { today: TodayResponse }) {
   );
 
   return (
-    <Link to="/" className="coach-context-bar" title="View Today dashboard">
+    <Link to="/today" className="coach-context-bar" title="View Today dashboard">
       <div className="coach-context-rings">
         <ProgressRing
           label=""

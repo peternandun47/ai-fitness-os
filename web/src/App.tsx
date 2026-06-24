@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Layout from './components/Layout';
 import RequireOnboarding from './components/RequireOnboarding';
+import LandingPage from './pages/Landing';
 import TodayPage from './pages/Today';
 import ChatPage from './pages/Chat';
 import NutritionDayPage from './pages/NutritionDay';
@@ -17,11 +18,12 @@ import PrivacyPage from './pages/Privacy';
 export default function App() {
   return (
     <Routes>
+      <Route path="/" element={<LandingPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/onboarding" element={<OnboardingPage />} />
       <Route element={<RequireOnboarding />}>
         <Route element={<Layout />}>
-          <Route path="/" element={<TodayPage />} />
+          <Route path="/today" element={<TodayPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/food" element={<NutritionDayPage />} />
           <Route path="/food/history" element={<NutritionHistoryPage />} />

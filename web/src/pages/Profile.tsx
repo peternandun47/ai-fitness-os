@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { api, type ProfileSnapshot, type ProfileUpdatePayload, type ProfileTimelineResponse } from '../lib/api';
 import { ProfileChatPanel } from '../components/ProfileChatPanel';
 import { ProfileTimeline } from '../components/ProfileTimeline';
 import { Alert } from '../components/ui/Alert';
-import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
+import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+import { Input, TextArea } from '../components/ui/Input';
 import { Panel } from '../components/ui/Panel';
 
 const PHASES = [
@@ -13,6 +13,10 @@ const PHASES = [
   { value: 'lean_bulk', label: 'Lean bulk' },
   { value: 'maintain', label: 'Maintain' },
 ];
+
+function phaseLabel(value: string) {
+  return PHASES.find((p) => p.value === value)?.label ?? value;
+}
 
 function snapshotToForm(s: ProfileSnapshot) {
   return {
@@ -68,6 +72,22 @@ export default function ProfilePage() {
     setForm((f) => ({ ...f, [key]: value }));
   };
 
+  const headerChips = useMemo(() => {
+    const chips: ReactNode[] = [<MetaChip key="phase">{phaseLabel(form.phaseType)}</MetaChip>];
+    if (form.weightKg) {
+      chips.push(<MetaChip key="weight">{form.weightKg} kg</MetaChip>);
+    }
+    if (form.targetWeightKg) {
+      const target = `${form.targetWeightKg} kg target`;
+      chips.push(
+        <MetaChip key="target">
+          {form.targetDate ? `${target} · ${form.targetDate}` : target}
+        </MetaChip>
+      );
+    }
+    return chips;
+  }, [form.phaseType, form.weightKg, form.targetWeightKg, form.targetDate]);
+
   const save = async () => {
     setSaving(true);
     setMsg('');
@@ -105,19 +125,32 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <div className="ui-page ui-page-utility profile-page">
+      <div className="ui-page profile-page">
+        <div className="profile-page-ambient" aria-hidden />
         <PageHeader eyebrow="Profile" title="Loading…" />
-        <div className="ui-skeleton" style={{ height: '12rem' }} aria-hidden />
+        <div className="ui-skeleton profile-skeleton-timeline" aria-hidden />
+        <div className="profile-plan-grid">
+          <div className="profile-plan-column">
+            <div className="profile-panel-row">
+              <div className="ui-skeleton" style={{ height: '14rem' }} aria-hidden />
+              <div className="ui-skeleton" style={{ height: '14rem' }} aria-hidden />
+            </div>
+            <div className="ui-skeleton" style={{ height: '12rem' }} aria-hidden />
+          </div>
+          <div className="ui-skeleton profile-skeleton-coach" aria-hidden />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="ui-page ui-page-utility profile-page">
+    <div className="ui-page profile-page">
+      <div className="profile-page-ambient" aria-hidden />
       <PageHeader
         eyebrow="Profile"
         title="Your plan & details"
         subtitle="Height, weight, goals, and calorie targets drive coaching and Today."
+        chips={headerChips}
         actions={
           <div className="profile-header-actions">
             <HeaderLink to="/settings">Settings</HeaderLink>
@@ -132,101 +165,122 @@ export default function ProfilePage() {
 
       {timeline && <ProfileTimeline data={timeline} />}
 
-      <div className="profile-layout">
-        <div className="profile-form-column">
-          <Panel title="Basics">
-            <div className="profile-fields profile-fields-2">
-              <Field label="Name">
-                <input className="ui-input input" value={form.name} onChange={(e) => setField('name', e.target.value)} />
-              </Field>
-              <Field label="Sex">
-                <select className="ui-input input" value={form.sex} onChange={(e) => setField('sex', e.target.value)}>
+      <div className="profile-plan-grid">
+        <div className="profile-plan-column">
+          <div className="profile-panel-row">
+            <Panel title="Basics">
+              <div className="profile-fields profile-fields-2">
+                <Input label="Name" value={form.name} onChange={(e) => setField('name', e.target.value)} />
+                <SelectField label="Sex" value={form.sex} onChange={(e) => setField('sex', e.target.value)}>
                   <option value="male">Male</option>
                   <option value="female">Female</option>
                   <option value="other">Other</option>
-                </select>
-              </Field>
-              <Field label="Birth date">
-                <input className="ui-input input" type="date" value={form.birthDate} onChange={(e) => setField('birthDate', e.target.value)} />
-              </Field>
-              <Field label="Height (cm)">
-                <input className="ui-input input" type="number" value={form.heightCm} onChange={(e) => setField('heightCm', e.target.value)} />
-              </Field>
-              <Field label="Weight (kg)">
-                <input className="ui-input input" type="number" step="0.1" value={form.weightKg} onChange={(e) => setField('weightKg', e.target.value)} />
-              </Field>
-            </div>
-          </Panel>
+                </SelectField>
+                <Input
+                  label="Birth date"
+                  type="date"
+                  value={form.birthDate}
+                  onChange={(e) => setField('birthDate', e.target.value)}
+                />
+                <Input
+                  label="Height (cm)"
+                  type="number"
+                  value={form.heightCm}
+                  onChange={(e) => setField('heightCm', e.target.value)}
+                />
+                <Input
+                  label="Weight (kg)"
+                  type="number"
+                  step="0.1"
+                  value={form.weightKg}
+                  onChange={(e) => setField('weightKg', e.target.value)}
+                />
+              </div>
+            </Panel>
 
-          <Panel title="Goals">
+            <Panel title="Calorie plan" accent="calories">
+              <div className="profile-fields profile-fields-3">
+                <Input
+                  label="Base calories (kcal)"
+                  type="number"
+                  value={form.baseCalories}
+                  onChange={(e) => setField('baseCalories', e.target.value)}
+                />
+                <Input
+                  label="Daily protein (g)"
+                  type="number"
+                  value={form.baseProtein}
+                  onChange={(e) => setField('baseProtein', e.target.value)}
+                />
+                <Input
+                  label="Leg day bump (kcal)"
+                  type="number"
+                  value={form.legDayBump}
+                  onChange={(e) => setField('legDayBump', e.target.value)}
+                />
+              </div>
+            </Panel>
+          </div>
+
+          <Panel title="Goals" accent="coach">
             <div className="profile-fields profile-fields-2">
-              <Field label="Phase">
-                <select className="ui-input input" value={form.phaseType} onChange={(e) => setField('phaseType', e.target.value)}>
-                  {PHASES.map((p) => (
-                    <option key={p.value} value={p.value}>{p.label}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Target weight (kg)">
-                <input className="ui-input input" type="number" step="0.1" value={form.targetWeightKg} onChange={(e) => setField('targetWeightKg', e.target.value)} />
-              </Field>
-              <Field label="Target date" wide>
-                <input
-                  className="ui-input input"
+              <SelectField label="Phase" value={form.phaseType} onChange={(e) => setField('phaseType', e.target.value)}>
+                {PHASES.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </SelectField>
+              <Input
+                label="Target weight (kg)"
+                type="number"
+                step="0.1"
+                value={form.targetWeightKg}
+                onChange={(e) => setField('targetWeightKg', e.target.value)}
+              />
+              <div className="profile-field-wide">
+                <Input
+                  label="Target date"
                   type="date"
                   value={form.targetDate}
                   onChange={(e) => setField('targetDate', e.target.value)}
+                  hint="Used on Today to calculate daily deficit and burn target for your goal."
                 />
-                <p className="field-hint">Used on Today to calculate daily deficit and burn target for your goal.</p>
-              </Field>
-              <Field label="Body composition goal" wide>
-                <textarea
-                  className="textarea"
+              </div>
+              <div className="profile-field-wide">
+                <TextArea
+                  label="Body composition goal"
                   rows={3}
                   value={form.primaryGoalNotes}
                   onChange={(e) => setField('primaryGoalNotes', e.target.value)}
                   placeholder="e.g. Recomp while keeping squat strength"
                 />
-              </Field>
-              <Field label="Strength goals" wide>
-                <textarea
-                  className="textarea"
+              </div>
+              <div className="profile-field-wide">
+                <TextArea
+                  label="Strength goals"
                   rows={3}
                   value={form.strengthGoalNotes}
                   onChange={(e) => setField('strengthGoalNotes', e.target.value)}
                   placeholder="e.g. Squat 140kg, bench 100kg, 4× strength per week"
                 />
-              </Field>
-              <Field label="Sports & activities" wide>
-                <input
-                  className="ui-input input"
+              </div>
+              <div className="profile-field-wide">
+                <Input
+                  label="Sports & activities"
                   value={form.sports}
                   onChange={(e) => setField('sports', e.target.value)}
                   placeholder="running, strength, pickleball"
                 />
-              </Field>
-            </div>
-          </Panel>
-
-          <Panel title="Calorie plan">
-            <div className="profile-fields profile-fields-3">
-              <Field label="Base calories (kcal)">
-                <input className="ui-input input" type="number" value={form.baseCalories} onChange={(e) => setField('baseCalories', e.target.value)} />
-              </Field>
-              <Field label="Daily protein (g)">
-                <input className="ui-input input" type="number" value={form.baseProtein} onChange={(e) => setField('baseProtein', e.target.value)} />
-              </Field>
-              <Field label="Leg day bump (kcal)">
-                <input className="ui-input input" type="number" value={form.legDayBump} onChange={(e) => setField('legDayBump', e.target.value)} />
-              </Field>
+              </div>
             </div>
           </Panel>
 
           {injuries.length > 0 && (
-            <Panel title="Injuries & constraints">
+            <Panel title="Injuries & constraints" accent="recovery">
               <ul className="profile-injury-list">
                 {injuries.map((i) => (
-                  <li key={i.body_area}>
+                  <li key={i.body_area} className="profile-injury-item">
                     <strong>{i.body_area}</strong> · {i.status}
                     {i.description && <span> — {i.description}</span>}
                   </li>
@@ -245,20 +299,27 @@ export default function ProfilePage() {
   );
 }
 
-function Field({
+function SelectField({
   label,
+  hint,
   wide,
   children,
-}: {
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
+  hint?: string;
   wide?: boolean;
   children: ReactNode;
 }) {
+  const id = label.toLowerCase().replace(/\s+/g, '-');
   return (
-    <div className={`profile-field${wide ? ' profile-field-wide' : ''}`}>
-      <label className="field-label">{label}</label>
-      {children}
-    </div>
+    <label className={`ui-field${wide ? ' profile-field-wide' : ''}`} htmlFor={id}>
+      <span className="ui-field-label">{label}</span>
+      <select id={id} className="ui-input input" {...props}>
+        {children}
+      </select>
+      {hint && <span className="ui-field-hint">{hint}</span>}
+    </label>
   );
 }
 

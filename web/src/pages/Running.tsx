@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { RunFeed } from '../components/running/RunFeed';
+import { RunningCoachStrip } from '../components/running/RunningCoachStrip';
 import { RunningHero } from '../components/running/RunningHero';
+import { RunningInsightChips } from '../components/running/RunningInsightChips';
+import { RunningPrsPanel } from '../components/running/RunningPrsPanel';
 import { RunningVolumeChart } from '../components/running/RunningVolumeChart';
-import { formatPace } from '../components/training/utils';
 import { IconRun } from '../components/Icons';
 import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
 import { Alert } from '../components/ui/Alert';
@@ -58,107 +60,103 @@ export default function RunningPage() {
         <PageHeader
           eyebrow="Running"
           title="Your runs"
-          subtitle="Connect Strava to import pace, distance, HR, elevation, and weekly volume."
-          actions={<HeaderLink to="/settings">Connect Strava</HeaderLink>}
+          subtitle="Connect Strava or WHOOP to track week-over-week progression."
+          actions={<HeaderLink to="/settings">Connect sources</HeaderLink>}
         />
         <section className="run-connect-hero">
           <div className="run-connect-icon" aria-hidden>
             <IconRun />
           </div>
-          <h2 className="run-connect-title">Strava powers your running dashboard</h2>
+          <h2 className="run-connect-title">Track progression, not just archives</h2>
           <p className="run-connect-copy">
             {data.configured
-              ? 'Link Strava to pull live runs — weekly volume, personal records, pace trends, and a full activity log.'
-              : 'Strava is not configured on this server. Ask your admin to set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET.'}
+              ? 'Link Strava for pace and distance, or WHOOP for cardio sessions — weekly deltas, coach context, and a merged activity log.'
+              : 'Strava is not configured on this server. WHOOP still works for cardio tracking; ask your admin to set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET for full Strava sync.'}
           </p>
-          {data.configured && (
-            <Link to="/settings" className="ui-btn ui-btn-primary run-connect-cta">
-              Connect in Settings
-            </Link>
-          )}
+          <Link to="/settings" className="ui-btn ui-btn-primary run-connect-cta">
+            Connect in Settings
+          </Link>
         </section>
       </div>
     );
   }
 
-  const period = data.period;
+  const weekLabel = formatWeekOf(data.endDate);
+  const sourceChips = (
+    <>
+      {data.stravaConnected && <MetaChip tone="good">Strava</MetaChip>}
+      {data.whoopConnected && <MetaChip tone="good">WHOOP</MetaChip>}
+      {syncLabel && <MetaChip tone="sync">{syncLabel}</MetaChip>}
+    </>
+  );
 
   return (
     <div className="ui-page run-page run-page-ambient">
       <PageHeader
         eyebrow="Running"
-        title="Your runs"
-        subtitle="Live from Strava"
-        chips={
-          <>
-            <MetaChip tone="good">Strava connected</MetaChip>
-            {syncLabel && <MetaChip tone="sync">{syncLabel}</MetaChip>}
-          </>
-        }
+        title="Week-over-week"
+        subtitle={weekLabel}
+        chips={sourceChips}
         actions={
           <>
-            <button type="button" className="ui-btn" onClick={() => void sync()} disabled={syncing}>
-              {syncing ? 'Syncing…' : 'Sync'}
-            </button>
+            {data.stravaConnected && (
+              <button type="button" className="ui-btn" onClick={() => void sync()} disabled={syncing}>
+                {syncing ? 'Syncing…' : 'Sync Strava'}
+              </button>
+            )}
             <HeaderLink to="/workout">Training</HeaderLink>
           </>
         }
       />
 
-      <RunningHero
-        week={data.thisWeek}
-        period={period}
-        rangeDays={rangeDays}
-        onRangeChange={setRangeDays}
-      />
+      <RunningHero data={data} />
+
+      {data.progressChips.length > 0 && <RunningInsightChips chips={data.progressChips} />}
+
+      {data.coach && <RunningCoachStrip coach={data.coach} />}
 
       <div className="run-bento">
-        <Panel title="Weekly volume" className="run-bento-chart">
-          <RunningVolumeChart weeks={data.weeklyVolume} />
+        <Panel title="8-week volume" className="run-bento-chart">
+          <RunningVolumeChart
+            weeks={data.weeklyVolume}
+            fourWeekAvgDistanceKm={data.fourWeekAvgDistanceKm}
+          />
         </Panel>
 
+        {data.hasRunData && (
+          <RunningPrsPanel prs={data.prs} rangeLabel="Best in the last 180 days" />
+        )}
+
         {data.stravaTotals && (
-          <Panel title="Strava totals" className="run-bento-totals">
+          <details className="run-more-stats run-bento-totals">
+            <summary className="run-more-stats-summary">More stats (Strava totals)</summary>
             <div className="run-totals-stack">
               <StravaTotalCard label="Last 4 weeks" totals={data.stravaTotals.recent4w} featured />
               <StravaTotalCard label="Year to date" totals={data.stravaTotals.ytd} />
               <StravaTotalCard label="All time" totals={data.stravaTotals.allTime} />
             </div>
-          </Panel>
-        )}
-
-        {(period.bestPace5k || period.longestRun) && (
-          <Panel title="Personal records" className="run-bento-prs">
-            <div className="run-prs">
-              {period.bestPace5k && (
-                <PrCard
-                  kind="pace"
-                  label="Best pace"
-                  hint="5k or longer"
-                  title={period.bestPace5k.name}
-                  value={period.bestPace5k.paceMinPerKm != null ? formatPace(period.bestPace5k.paceMinPerKm) : '—'}
-                  sub={`${period.bestPace5k.distanceKm} km · ${period.bestPace5k.durationMin} min`}
-                />
-              )}
-              {period.longestRun && (
-                <PrCard
-                  kind="distance"
-                  label="Longest run"
-                  title={period.longestRun.name}
-                  value={`${period.longestRun.distanceKm} km`}
-                  sub={
-                    period.longestRun.paceMinPerKm != null
-                      ? `${formatPace(period.longestRun.paceMinPerKm)} · ${period.longestRun.durationMin} min`
-                      : `${period.longestRun.durationMin} min`
-                  }
-                />
-              )}
-            </div>
-          </Panel>
+          </details>
         )}
       </div>
 
-      <Panel title="Activity log" className="run-bento-feed">
+      <section className="ui-panel run-bento-feed">
+        <div className="ui-panel-head run-feed-head">
+          <h2 className="ui-panel-title">Recent runs</h2>
+          <div className="run-hero-range" role="group" aria-label="Activity log range">
+            {([30, 90, 180] as RangeDays[]).map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={`run-range-btn${rangeDays === d ? ' run-range-btn-active' : ''}`}
+                onClick={() => setRangeDays(d)}
+                aria-pressed={rangeDays === d}
+              >
+                {d}d
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="ui-panel-body">
         {data.runs.length > 0 ? (
           <RunFeed runs={data.runs} />
         ) : (
@@ -167,10 +165,15 @@ export default function RunningPage() {
               <IconRun />
             </div>
             <p>No runs in the last {data.rangeDays} days.</p>
-            <span className="run-empty-hint">Head out — Strava will pick them up on your next sync.</span>
+            <span className="run-empty-hint">
+              {data.stravaConnected
+                ? 'Head out — Strava will pick them up on your next sync.'
+                : 'WHOOP cardio sessions will appear here after your next sync.'}
+            </span>
           </div>
         )}
-      </Panel>
+        </div>
+      </section>
     </div>
   );
 }
@@ -204,34 +207,6 @@ function StravaTotalCard({
   );
 }
 
-function PrCard({
-  kind,
-  label,
-  hint,
-  title,
-  value,
-  sub,
-}: {
-  kind: 'pace' | 'distance';
-  label: string;
-  hint?: string;
-  title: string;
-  value: string;
-  sub: string;
-}) {
-  return (
-    <div className={`run-pr-card run-pr-card-${kind}`}>
-      <div className="run-pr-head">
-        <span className="run-pr-label">{label}</span>
-        {hint && <span className="run-pr-hint">{hint}</span>}
-      </div>
-      <span className="run-pr-value">{value}</span>
-      <strong className="run-pr-title">{title}</strong>
-      <span className="run-pr-sub">{sub}</span>
-    </div>
-  );
-}
-
 function RunningSkeleton() {
   return (
     <div className="ui-page run-page run-page-ambient">
@@ -250,4 +225,9 @@ function formatSyncAge(iso: string): string {
   const hrs = Math.round(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function formatWeekOf(isoDate: string): string {
+  const d = new Date(isoDate + 'T12:00:00');
+  return `Week of ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
 }

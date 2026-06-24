@@ -1,23 +1,36 @@
 import type { RunningDashboardResponse } from '../../lib/api';
+import { MacroBar } from '../MacroBar';
 import { formatPace } from '../training/utils';
 
-type RangeDays = 30 | 90 | 180;
+function deltaTone(delta: number, invert = false): 'up' | 'down' | 'flat' {
+  if (Math.abs(delta) < 0.05) return 'flat';
+  const positive = delta > 0;
+  if (invert) return positive ? 'down' : 'up';
+  return positive ? 'up' : 'down';
+}
 
-export function RunningHero({
-  week,
-  period,
-  rangeDays,
-  onRangeChange,
-}: {
-  week: RunningDashboardResponse['thisWeek'];
-  period: RunningDashboardResponse['period'];
-  rangeDays: RangeDays;
-  onRangeChange: (days: RangeDays) => void;
-}) {
+function formatDeltaKm(delta: number): string {
+  const sign = delta > 0 ? '+' : '';
+  return `${sign}${delta} km`;
+}
+
+function formatDeltaMin(delta: number): string {
+  const sign = delta > 0 ? '+' : '';
+  return `${sign}${delta} min`;
+}
+
+function formatPaceDelta(sec: number | null): string | null {
+  if (sec == null || Math.abs(sec) < 3) return null;
+  if (sec < 0) return `${Math.round(-sec)}s/km faster`;
+  return `${Math.round(sec)}s/km slower`;
+}
+
+export function RunningHero({ data }: { data: RunningDashboardResponse }) {
+  const { thisWeek, lastWeek, weekOverWeek, weeklyTarget, progressInsight } = data;
   const movingLabel =
-    week.movingMin >= 60
-      ? `${Math.floor(week.movingMin / 60)}h ${week.movingMin % 60}m`
-      : `${week.movingMin} min`;
+    thisWeek.movingMin >= 60
+      ? `${Math.floor(thisWeek.movingMin / 60)}h ${thisWeek.movingMin % 60}m`
+      : `${thisWeek.movingMin} min`;
 
   return (
     <section className="run-hero" aria-label="Running summary">
@@ -29,9 +42,9 @@ export function RunningHero({
           <div className="run-hero-copy">
             <p className="run-hero-eyebrow">This week</p>
             <h2 className="run-hero-distance">
-              {week.distanceKm > 0 ? (
+              {thisWeek.distanceKm > 0 ? (
                 <>
-                  {week.distanceKm}
+                  {thisWeek.distanceKm}
                   <span className="run-hero-unit">km</span>
                 </>
               ) : (
@@ -39,63 +52,83 @@ export function RunningHero({
               )}
             </h2>
             <p className="run-hero-meta">
-              {week.runs > 0 ? (
+              {thisWeek.runs > 0 ? (
                 <>
-                  <span>{week.runs} run{week.runs === 1 ? '' : 's'}</span>
+                  <span>{thisWeek.runs} run{thisWeek.runs === 1 ? '' : 's'}</span>
                   <span className="run-hero-dot" aria-hidden />
-                  <span>{movingLabel} moving</span>
-                  {week.elevationM > 0 && (
-                    <>
-                      <span className="run-hero-dot" aria-hidden />
-                      <span>{week.elevationM} m gain</span>
-                    </>
-                  )}
+                  <span>{movingLabel}</span>
                 </>
               ) : (
                 'Lace up — your week starts here'
               )}
             </p>
-          </div>
-
-          <div className="run-hero-range" role="group" aria-label="Date range">
-            {([30, 90, 180] as RangeDays[]).map((d) => (
-              <button
-                key={d}
-                type="button"
-                className={`run-range-btn${rangeDays === d ? ' run-range-btn-active' : ''}`}
-                onClick={() => onRangeChange(d)}
-                aria-pressed={rangeDays === d}
-              >
-                {d}d
-              </button>
-            ))}
+            {progressInsight && <p className="run-hero-insight">{progressInsight}</p>}
           </div>
         </div>
 
-        <div className="run-hero-metrics">
-          <HeroMetric
+        <div className="run-wow-grid">
+          <WowCell
+            label="Distance"
+            value={thisWeek.distanceKm > 0 ? `${thisWeek.distanceKm} km` : '—'}
+            delta={
+              lastWeek.distanceKm > 0 || weekOverWeek.distanceKmDelta !== 0
+                ? formatDeltaKm(weekOverWeek.distanceKmDelta)
+                : null
+            }
+            tone={deltaTone(weekOverWeek.distanceKmDelta)}
+            sub={lastWeek.distanceKm > 0 ? `last wk ${lastWeek.distanceKm} km` : undefined}
+          />
+          <WowCell
+            label="Runs"
+            value={String(thisWeek.runs)}
+            delta={weekOverWeek.runsDelta !== 0 ? `${weekOverWeek.runsDelta > 0 ? '+' : ''}${weekOverWeek.runsDelta}` : null}
+            tone={deltaTone(weekOverWeek.runsDelta)}
+            sub={lastWeek.runs > 0 ? `last wk ${lastWeek.runs}` : undefined}
+          />
+          <WowCell
+            label="Minutes"
+            value={thisWeek.movingMin > 0 ? `${thisWeek.movingMin}` : '—'}
+            unit={thisWeek.movingMin > 0 ? 'min' : undefined}
+            delta={weekOverWeek.movingMinDelta !== 0 ? formatDeltaMin(weekOverWeek.movingMinDelta) : null}
+            tone={deltaTone(weekOverWeek.movingMinDelta)}
+            sub={lastWeek.movingMin > 0 ? `last wk ${lastWeek.movingMin} min` : undefined}
+          />
+          <WowCell
             label="Avg pace"
-            value={week.avgPaceMinPerKm != null ? formatPace(week.avgPaceMinPerKm).replace('/km', '') : '—'}
-            unit={week.avgPaceMinPerKm != null ? '/km' : undefined}
-            accent="pace"
+            value={thisWeek.avgPaceMinPerKm != null ? formatPace(thisWeek.avgPaceMinPerKm).replace('/km', '') : '—'}
+            unit={thisWeek.avgPaceMinPerKm != null ? '/km' : undefined}
+            delta={formatPaceDelta(weekOverWeek.avgPaceDeltaSec)}
+            tone={deltaTone(weekOverWeek.avgPaceDeltaSec ?? 0, true)}
+            sub={
+              lastWeek.avgPaceMinPerKm != null
+                ? `last wk ${formatPace(lastWeek.avgPaceMinPerKm)}`
+                : undefined
+            }
           />
-          <HeroMetric
-            label="Avg HR"
-            value={week.avgHr != null ? String(week.avgHr) : '—'}
-            unit={week.avgHr != null ? 'bpm' : undefined}
-            accent="hr"
+        </div>
+
+        <div className="run-hero-targets">
+          <MacroBar
+            label="Cardio minutes this week"
+            current={thisWeek.movingMin}
+            target={weeklyTarget.minutesGoal}
+            unit=" min"
+            color="var(--metric-cardio)"
+            remaining={weeklyTarget.minutesRemaining}
+            status={
+              weeklyTarget.minutesRemaining <= 0 && thisWeek.movingMin > 0 ? 'win' : 'neutral'
+            }
+            statusLabel={
+              weeklyTarget.minutesRemaining <= 0 && thisWeek.movingMin > 0 ? 'Goal met' : undefined
+            }
           />
-          <HeroMetric
-            label={`${rangeDays}-day distance`}
-            value={period.distanceKm > 0 ? String(period.distanceKm) : '—'}
-            unit={period.distanceKm > 0 ? 'km' : undefined}
-            accent="distance"
-          />
-          <HeroMetric
-            label={`${rangeDays}-day runs`}
-            value={String(period.runs)}
-            sub={period.avgPaceMinPerKm != null ? `avg ${formatPace(period.avgPaceMinPerKm)}` : undefined}
-            accent="runs"
+          <MacroBar
+            label="Distance this week"
+            current={thisWeek.distanceKm}
+            target={weeklyTarget.distanceKmGoal}
+            unit=" km"
+            color="var(--metric-strain)"
+            remaining={weeklyTarget.distanceKmRemaining}
           />
         </div>
       </div>
@@ -103,27 +136,30 @@ export function RunningHero({
   );
 }
 
-function HeroMetric({
+function WowCell({
   label,
   value,
   unit,
+  delta,
+  tone,
   sub,
-  accent,
 }: {
   label: string;
   value: string;
   unit?: string;
+  delta: string | null;
+  tone: 'up' | 'down' | 'flat';
   sub?: string;
-  accent: 'pace' | 'hr' | 'distance' | 'runs';
 }) {
   return (
-    <div className={`run-hero-metric run-hero-metric-${accent}`}>
-      <span className="run-hero-metric-label">{label}</span>
-      <span className="run-hero-metric-value">
+    <div className="run-wow-cell">
+      <span className="run-wow-label">{label}</span>
+      <span className="run-wow-value">
         {value}
         {unit && <small>{unit}</small>}
       </span>
-      {sub && <span className="run-hero-metric-sub">{sub}</span>}
+      {delta && <span className={`run-wow-delta run-wow-delta-${tone}`}>{delta}</span>}
+      {sub && <span className="run-wow-sub">{sub}</span>}
     </div>
   );
 }

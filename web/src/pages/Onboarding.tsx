@@ -179,7 +179,7 @@ export default function OnboardingPage() {
         ...(baseProtein ? { baseProtein: parseInt(baseProtein, 10) } : {}),
         wearableSource: profileDraft?.wearableSummary.source ?? null,
       });
-      navigate('/', { replace: true });
+      navigate('/today', { replace: true });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -223,7 +223,7 @@ export default function OnboardingPage() {
     <div className="onboarding-page">
       <div className="onboarding-card">
       {alreadyComplete && (
-        <button type="button" className="ui-btn" style={{ marginBottom: '1rem', width: '100%' }} onClick={() => navigate('/')}>
+        <button type="button" className="ui-btn" style={{ marginBottom: '1rem', width: '100%' }} onClick={() => navigate('/today')}>
           Back to app
         </button>
       )}
