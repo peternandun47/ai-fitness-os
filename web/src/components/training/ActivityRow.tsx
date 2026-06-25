@@ -4,9 +4,10 @@ import type { TrainingActivityDetail } from '../../lib/api';
 import {
   activityStats,
   capitalizeWords,
-  formatPace,
   sourceLabel,
 } from './utils';
+import { activityHasExpandableDetail, buildActivityPropertySections } from './activity-detail-utils';
+import { ActivityPropertyGrid } from './ActivityPropertyGrid';
 import { LiftSetList } from './LiftSetList';
 import { MetricPill } from './MetricPill';
 
@@ -33,17 +34,8 @@ export function ActivityRow({
   const hasLifts = (activity.workout?.exercises.length ?? 0) > 0;
   const stats = activityStats(activity);
   const title = capitalizeWords(activity.title);
-
-  const extraMetrics = [
-    activity.cardio?.avgPaceMinPerKm != null && { label: 'Pace', value: formatPace(activity.cardio.avgPaceMinPerKm) },
-    activity.cardio?.avgSpeedKmh != null && { label: 'Speed', value: `${activity.cardio.avgSpeedKmh} km/h` },
-    activity.cardio?.elevationM != null && activity.cardio.elevationM > 0 && { label: 'Elev', value: `${activity.cardio.elevationM} m` },
-    activity.cardio?.relativeEffort != null && { label: 'Effort', value: String(Math.round(activity.cardio.relativeEffort)) },
-    activity.cardio?.avgWatts != null && { label: 'Power', value: `${Math.round(activity.cardio.avgWatts)} W` },
-    activity.whoop?.maxHr != null && activity.cardio?.maxHr == null && { label: 'Max HR', value: `${Math.round(activity.whoop.maxHr)} bpm` },
-  ].filter(Boolean) as Array<{ label: string; value: string }>;
-
-  const expandable = hasLifts || extraMetrics.length > 0;
+  const propertySections = buildActivityPropertySections(activity);
+  const expandable = activityHasExpandableDetail(activity);
 
   return (
     <li
@@ -114,6 +106,10 @@ export function ActivityRow({
             {activity.kind === 'cardio' && activity.workout?.rawText?.trim() && (
               <p className="trn-row-note">{activity.workout.rawText.trim()}</p>
             )}
+
+            {expandable && !expanded && (
+              <p className="trn-row-hint">Tap for full activity details</p>
+            )}
           </div>
 
           {expandable && (
@@ -127,16 +123,9 @@ export function ActivityRow({
           </div>
         )}
 
-        {expanded && extraMetrics.length > 0 && (
+        {expanded && propertySections.length > 0 && (
           <div className="trn-row-expand">
-            <div className="trn-extra-stats">
-              {extraMetrics.map((m) => (
-                <span key={m.label} className="trn-extra-stat">
-                  <span className="trn-extra-label">{m.label}</span>
-                  {m.value}
-                </span>
-              ))}
-            </div>
+            <ActivityPropertyGrid sections={propertySections} />
           </div>
         )}
       </article>

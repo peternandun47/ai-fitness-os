@@ -103,7 +103,7 @@ export function TodayHero({
       verdict={verdict}
       headline={headline}
       headlineClassName={briefLoading ? 'tod-hero-headline-loading' : undefined}
-      belowHeadline={<EnergyBalanceBar balance={energyBalance} />}
+      belowHeadline={<EnergyBalanceBar balance={energyBalance} burn={calorieBurn} />}
     >
       <RingDock footer={<CalorieBurnBreakdown burn={calorieBurn} energyBalance={energyBalance} />}>
         {rings.map((ring, i) => (

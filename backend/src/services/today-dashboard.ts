@@ -15,6 +15,7 @@ import { getWhoopTrendExtrasByDates } from './whoop-detail';
 import { generateTodayCoachBrief, athleteContextToTodayBriefInput, rulesFallbackBrief } from './today-insights-llm';
 import { computeEnergyBalance } from './energy-balance';
 import { buildCalorieBurnSummary } from './calorie-burn';
+import { enrichActivitiesForDate } from './training-dashboard';
 
 function numOrNull(value: unknown): number | null {
   if (value == null || value === '') return null;
@@ -128,6 +129,17 @@ export async function buildTodayDashboard(
   const whoopDetail = athleteCtx.whoopDetail;
   const todayActivities = athleteCtx.todayActivities;
   const yesterdayActivities = athleteCtx.yesterdayActivities;
+  const yesterdayDate = (() => {
+    const d = new Date(date + 'T12:00:00');
+    d.setDate(d.getDate() - 1);
+    return d.toISOString().slice(0, 10);
+  })();
+  const [todayActivitiesDetailed, yesterdayActivitiesDetailed] = await Promise.all([
+    enrichActivitiesForDate(userId, date, todayActivities),
+    yesterdayActivities.length > 0
+      ? enrichActivitiesForDate(userId, yesterdayDate, yesterdayActivities)
+      : Promise.resolve([]),
+  ]);
   const weightTrend = athleteCtx.facts.weight.trendKgPerWeek;
   const latestWeight = athleteCtx.facts.weight.latestKg;
   const topSoreness = athleteCtx.topSoreness;
@@ -254,6 +266,8 @@ export async function buildTodayDashboard(
       })),
       todayActivities,
       yesterdayActivities,
+      todayActivitiesDetailed,
+      yesterdayActivitiesDetailed,
       yesterdayType: state.yesterdayWorkout?.workout_type ?? null,
     },
     weight: {

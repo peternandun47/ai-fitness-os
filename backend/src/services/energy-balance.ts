@@ -56,6 +56,8 @@ export interface EnergyBalanceResult {
   burnedActivityProjectedPct: number | null;
   /** True when goal pacing uses projected burn, not just so far. */
   usingProjectedBurn: boolean;
+  /** True when baseline / NEAT+TEF projection exists for the burn bar (independent of pacing gate). */
+  hasBurnProjection: boolean;
   whoopConnected: boolean;
   headline: string;
   detail: string;
@@ -239,6 +241,8 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
     burnedProjected != null &&
     burnedSoFar != null &&
     burnedProjected > burnedSoFar + 40;
+  const hasBurnProjection =
+    baselineProjected != null || baselineExtrapolated != null;
   const burnedForPacing = usingProjectedBurn ? burnedProjected : burnedSoFar;
 
   const goal = computeGoalEnergyPlan({
@@ -286,7 +290,14 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
       ? Math.min(100, (baselineProjected / scaleMax) * 100)
       : null;
   const burnedActivityProjectedPct =
-    activityBurn > 0 && scaleMax > 0 ? Math.min(100, (activityBurn / scaleMax) * 100) : null;
+    activityBurn > 0 &&
+    burnedProjectedPct != null &&
+    burnedBaselineProjectedPct != null &&
+    scaleMax > 0
+      ? Math.min(100, Math.max(0, burnedProjectedPct - burnedBaselineProjectedPct))
+      : activityBurn > 0 && scaleMax > 0
+        ? Math.min(100, (activityBurn / scaleMax) * 100)
+        : null;
   const targetPct = scaleMax > 0 ? Math.min(100, (target / scaleMax) * 100) : 0;
   const maxEatPct =
     goal?.maxEatKcal != null && scaleMax > 0
@@ -321,6 +332,7 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
       burnedBaselineProjectedPct: null,
       burnedActivityProjectedPct: null,
       usingProjectedBurn: false,
+      hasBurnProjection: false,
       whoopConnected: input.whoopConnected,
       headline: input.whoopConnected ? 'WHOOP burn syncing' : 'Connect WHOOP',
       detail: goal?.detail
@@ -381,6 +393,7 @@ export function computeEnergyBalance(input: EnergyBalanceInput): EnergyBalanceRe
     burnedBaselineProjectedPct,
     burnedActivityProjectedPct,
     usingProjectedBurn,
+    hasBurnProjection,
     whoopConnected: input.whoopConnected,
     headline: impact.headline,
     detail,

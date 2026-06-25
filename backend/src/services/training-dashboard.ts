@@ -353,6 +353,28 @@ function enrichActivities(
   });
 }
 
+/** Attach full workout / Strava / WHOOP payloads for activity detail UI. */
+export async function enrichActivitiesForDate(
+  userId: string,
+  date: string,
+  activities: TodayActivity[]
+): Promise<TrainingActivityDetail[]> {
+  if (activities.length === 0) return [];
+
+  const [wearableSnapshot, whoopDetail, detailedWorkouts] = await Promise.all([
+    getWearableCoachingSnapshot(userId, date),
+    getWhoopDayDetail(userId, date),
+    getDetailedWorkouts(userId, date),
+  ]);
+
+  return enrichActivities(
+    activities,
+    detailedWorkouts,
+    wearableSnapshot.cardioRaw.todaySessions,
+    whoopDetail?.workouts ?? []
+  );
+}
+
 function summarizeActivities(
   activities: TodayActivity[],
   workouts: TrainingWorkoutDetail[],

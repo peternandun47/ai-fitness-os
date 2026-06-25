@@ -10,7 +10,7 @@ export interface CalorieBurnActivity {
 }
 
 export interface BurnProjection {
-  /** Fraction of local calendar day elapsed (0.12–0.97). */
+  /** Fraction of local calendar day elapsed (0–0.97). */
   dayProgress: number;
   baselineSoFarKcal: number;
   /** Non-activity burn extrapolated to 24h (before NEAT+TEF multiplier). */
@@ -44,13 +44,19 @@ export function pickActivityCalories(
   return null;
 }
 
-const MIN_DAY_PROGRESS = 0.12;
 const MAX_DAY_PROGRESS = 0.97;
+/** Minimum divisor when extrapolating — avoids divide-by-zero, not a fake "hours elapsed". */
+const EXTRAPOLATION_MIN_PROGRESS = 0.04;
 
 /** Resting extrapolation × this factor for non-exercise activity + thermic effect of food. */
 export const NEAT_TEF_MULTIPLIER = 1.2;
 
-function localDayProgress(now: Date, timezone: string): number {
+/** Plausible passive burn rate used to clamp workout kcal mixed into WHOOP baseline. */
+const MAX_PASSIVE_KCAL_PER_HOUR = 130;
+const MAX_PASSIVE_KCAL_PER_DAY = MAX_PASSIVE_KCAL_PER_HOUR * 24;
+
+/** Fraction of local calendar day elapsed (0–1). */
+export function actualDayProgressFraction(now: Date, timezone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,
     hour: '2-digit',
@@ -60,8 +66,7 @@ function localDayProgress(now: Date, timezone: string): number {
   const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
   const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
   const elapsedMin = hour * 60 + minute;
-  const raw = elapsedMin / (24 * 60);
-  return Math.min(MAX_DAY_PROGRESS, Math.max(MIN_DAY_PROGRESS, raw));
+  return Math.min(1, Math.max(0, elapsedMin / (24 * 60)));
 }
 
 /** Elapsed fraction of a log date in the athlete's timezone (for burn extrapolation). */
@@ -72,8 +77,30 @@ export function dayProgressForLogDate(
 ): number {
   const today = localDateInTimezone(now, timezone);
   if (logDateIso < today) return 1;
-  if (logDateIso > today) return MIN_DAY_PROGRESS;
-  return localDayProgress(now, timezone);
+  if (logDateIso > today) return EXTRAPOLATION_MIN_PROGRESS;
+  return Math.min(MAX_DAY_PROGRESS, actualDayProgressFraction(now, timezone));
+}
+
+/**
+ * WHOOP open cycles can keep yesterday's cumulative burn on today's calendar row
+ * until the next sync/sleep. Skip baseline projection when burn is implausible
+ * for how much of the local day has actually elapsed.
+ */
+export function isStaleWhoopBurnForCalendarDay(input: {
+  whoopSoFarKcal: number;
+  logDateIso: string;
+  now: Date;
+  timezone: string;
+}): boolean {
+  const today = localDateInTimezone(input.now, input.timezone);
+  if (input.logDateIso !== today) return false;
+
+  const progress = actualDayProgressFraction(input.now, input.timezone);
+  if (progress >= 0.15) return false;
+
+  const hoursElapsed = Math.max(progress * 24, 0.25);
+  const maxPassiveSoFar = MAX_PASSIVE_KCAL_PER_HOUR * hoursElapsed;
+  return input.whoopSoFarKcal > maxPassiveSoFar + 180;
 }
 
 /** Extrapolate non-activity (baseline) burn to a full 24h day. Activity calories are excluded. */
@@ -82,11 +109,27 @@ export function projectBurnTo24h(input: {
   activitiesTotalKcal: number;
   dayProgress: number;
 }): BurnProjection | null {
-  if (input.dayProgress >= MAX_DAY_PROGRESS || input.whoopSoFarKcal <= 0) return null;
-  const baselineSoFar = input.whoopSoFarKcal - input.activitiesTotalKcal;
+  if (input.whoopSoFarKcal <= 0) return null;
+
+  let baselineSoFar = input.whoopSoFarKcal - input.activitiesTotalKcal;
   if (baselineSoFar <= 0) return null;
 
-  const baselineExtrapolated = Math.round(baselineSoFar / input.dayProgress);
+  const lateDay = input.dayProgress >= MAX_DAY_PROGRESS;
+
+  if (!lateDay) {
+    const hoursElapsed = Math.max(input.dayProgress * 24, 0.25);
+    const maxPassiveSoFar = Math.round(MAX_PASSIVE_KCAL_PER_HOUR * hoursElapsed);
+    if (baselineSoFar > maxPassiveSoFar) {
+      baselineSoFar = maxPassiveSoFar;
+    }
+  } else {
+    baselineSoFar = Math.min(baselineSoFar, MAX_PASSIVE_KCAL_PER_DAY);
+  }
+
+  const extrapolationDivisor = Math.max(input.dayProgress, EXTRAPOLATION_MIN_PROGRESS);
+  const baselineExtrapolated = lateDay
+    ? baselineSoFar
+    : Math.min(Math.round(baselineSoFar / extrapolationDivisor), MAX_PASSIVE_KCAL_PER_DAY);
   const baselineProjected = Math.round(baselineExtrapolated * NEAT_TEF_MULTIPLIER);
 
   return {
@@ -138,6 +181,10 @@ export function buildCalorieBurnSummary(input: {
     (a) => a.caloriesKcal == null || a.caloriesKcal <= 0
   ).length;
 
+  const timezone = input.timezone ?? 'UTC';
+  const now = input.now ?? new Date();
+  const logDate = input.logDate ?? localDateInTimezone(now, timezone);
+
   let baselineKcal: number | null = null;
   let note: string | null = null;
 
@@ -155,16 +202,25 @@ export function buildCalorieBurnSummary(input: {
 
   let projection: BurnProjection | null = null;
   if (whoopTotalKcal != null && baselineKcal != null && baselineKcal > 0) {
-    const dayProgress = dayProgressForLogDate(
-      input.logDate ?? localDateInTimezone(input.now ?? new Date(), input.timezone ?? 'UTC'),
-      input.now ?? new Date(),
-      input.timezone ?? 'UTC'
-    );
-    projection = projectBurnTo24h({
-      whoopSoFarKcal: whoopTotalKcal,
-      activitiesTotalKcal,
-      dayProgress,
-    });
+    if (
+      isStaleWhoopBurnForCalendarDay({
+        whoopSoFarKcal: whoopTotalKcal,
+        logDateIso: logDate,
+        now,
+        timezone,
+      })
+    ) {
+      note =
+        note ??
+        'WHOOP burn still reflects your previous cycle. Baseline and NEAT+TEF projection resume after your next sync.';
+    } else {
+      const dayProgress = dayProgressForLogDate(logDate, now, timezone);
+      projection = projectBurnTo24h({
+        whoopSoFarKcal: whoopTotalKcal,
+        activitiesTotalKcal,
+        dayProgress,
+      });
+    }
   }
 
   return {

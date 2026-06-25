@@ -10,7 +10,6 @@ import { generateWeeklyReview, approveWeeklyAdjustments, aggregateWeeklyMetrics 
 import { upsertWearableMetrics, normalizeHealthKitPayload, HEALTHKIT_PERMISSIONS } from '../services/healthkit';
 import {
   getChatHistory,
-  buildChatSuggestions,
   getRecentFoodExamples,
   getRecentWorkoutExamples,
 } from '../services/ui-context';
@@ -179,10 +178,9 @@ router.get('/chat/bootstrap', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
     const date = await resolveAthleteLocalDate(userId);
-    const [messages, suggestions, greeting] = await Promise.all([
-      getChatHistory(userId, 100, { excludeProfile: true }),
-      buildChatSuggestions(userId),
-      generateChatGreeting(userId, date),
+    const [messages, greeting] = await Promise.all([
+      getChatHistory(userId, 50, { excludeProfile: true }),
+      generateChatGreeting(userId, date, { fast: true }),
     ]);
     res.json({
       messages: messages.map((m) => {
@@ -198,7 +196,7 @@ router.get('/chat/bootstrap', async (req, res) => {
           actions: Array.isArray(meta.weeklyReviewActions) ? meta.weeklyReviewActions : undefined,
         };
       }),
-      suggestions,
+      suggestions: [],
       greeting,
     });
   } catch (e) {

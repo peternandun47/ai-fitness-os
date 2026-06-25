@@ -37,6 +37,7 @@ export default function ChatPage() {
   const [input, setInput] = useState(prefill ?? '');
   const [loading, setLoading] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
+  const [todayLoading, setTodayLoading] = useState(true);
   const [error, setError] = useState('');
   const [streamingId, setStreamingId] = useState<string | null>(null);
 
@@ -48,8 +49,12 @@ export default function ChatPage() {
   }, []);
 
   useEffect(() => {
-    Promise.all([api.getChatBootstrap(), api.getToday()])
-      .then(([boot, todayData]) => {
+    let cancelled = false;
+
+    api
+      .getChatBootstrap()
+      .then((boot) => {
+        if (cancelled) return;
         const loaded: Msg[] = boot.messages.map((m) => ({
           id: m.id,
           role: m.role,
@@ -62,10 +67,30 @@ export default function ChatPage() {
           loaded.unshift({ id: 'greeting', role: 'assistant', content: boot.greeting });
         }
         setMessages(loaded);
-        setToday(todayData);
+        setBootLoading(false);
       })
-      .catch((e) => setError(String(e)))
-      .finally(() => setBootLoading(false));
+      .catch((e) => {
+        if (!cancelled) setError(String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setBootLoading(false);
+      });
+
+    api
+      .getToday({ brief: 'fast' })
+      .then((todayData) => {
+        if (!cancelled) setToday(todayData);
+      })
+      .catch(() => {
+        /* context bar is optional on first paint */
+      })
+      .finally(() => {
+        if (!cancelled) setTodayLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -124,7 +149,7 @@ export default function ChatPage() {
           setStreamingId(null);
         },
       });
-      const todayData = await api.getToday();
+      const todayData = await api.getToday({ brief: 'fast' });
       setToday(todayData);
     } catch (e) {
       updateAssistant(assistantId, {
@@ -145,7 +170,13 @@ export default function ChatPage() {
   return (
     <div className="coach-page coach-page-ambient">
       <div className="coach-panel">
-        {today && <ContextBar today={today} />}
+        {today ? (
+          <ContextBar today={today} />
+        ) : todayLoading ? (
+          <div className="coach-context-bar" aria-hidden>
+            <div className="skeleton" style={{ height: 48, width: '100%', borderRadius: 8 }} />
+          </div>
+        ) : null}
 
         <div className="coach-messages" ref={messagesRef}>
           {messages.map((m) => (

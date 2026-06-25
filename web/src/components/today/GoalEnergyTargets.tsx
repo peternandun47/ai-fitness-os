@@ -1,13 +1,19 @@
-import type { EnergyBalance } from '../../lib/api';
+import type { CalorieBurnSummary, EnergyBalance } from '../../lib/api';
 import { formatBurnTargetHint } from './activityPace';
 
-export function GoalEnergyTargets({ balance }: { balance: EnergyBalance }) {
+export function GoalEnergyTargets({
+  balance,
+  burn,
+}: {
+  balance: EnergyBalance;
+  burn?: CalorieBurnSummary | null;
+}) {
   const goal = balance.goal;
   if (!goal) return null;
 
   const hasBurn = balance.caloriesBurned != null && balance.burnedPct != null;
   const showCap = goal.direction === 'lose' && goal.maxEatKcal != null;
-  const burnHint = showCap && hasBurn ? formatBurnTargetHint(balance) : null;
+  const burnHint = showCap && hasBurn ? formatBurnTargetHint(balance, burn) : null;
 
   return (
     <div className={`ebb-goal-targets cal-burn-goal-targets${showCap ? ' ebb-goal-targets-cap' : ''}`}>

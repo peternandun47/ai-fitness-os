@@ -96,7 +96,7 @@ export function activityStats(activity: TrainingActivityDetail) {
   const strain = activity.whoop?.strain ?? null;
   const hr = activity.cardio?.avgHr ?? activity.whoop?.avgHr ?? null;
   const kcal = activity.cardio?.calories ?? activity.whoop?.calories ?? null;
-  const distance = activity.cardio?.distanceKm ?? null;
+  const distance = activity.cardio?.distanceKm ?? activity.whoop?.distanceKm ?? null;
   const time =
     formatActivityTime(activity.startTime) ??
     formatActivityTime(activity.cardio?.startTimeLocal) ??

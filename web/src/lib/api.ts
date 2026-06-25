@@ -324,6 +324,15 @@ export interface TrainingCardioDetail {
   summary: string;
 }
 
+export interface WhoopZoneDurationsMs {
+  zone0Ms: number;
+  zone1Ms: number;
+  zone2Ms: number;
+  zone3Ms: number;
+  zone4Ms: number;
+  zone5Ms: number;
+}
+
 export interface TrainingWhoopDetail {
   type: string;
   durationMin: number;
@@ -332,6 +341,8 @@ export interface TrainingWhoopDetail {
   maxHr: number | null;
   calories: number | null;
   startTimeLocal: string | null;
+  distanceKm: number | null;
+  zoneDurations: WhoopZoneDurationsMs | null;
 }
 
 export interface TrainingActivityDetail extends TodayActivity {
@@ -729,6 +740,7 @@ export interface EnergyBalance {
   burnedBaselineProjectedPct: number | null;
   burnedActivityProjectedPct: number | null;
   usingProjectedBurn: boolean;
+  hasBurnProjection: boolean;
   whoopConnected: boolean;
   headline: string;
   detail: string;
@@ -806,6 +818,8 @@ export interface TodayResponse {
     }>;
     todayActivities: TodayActivity[];
     yesterdayActivities: TodayActivity[];
+    todayActivitiesDetailed?: TrainingActivityDetail[];
+    yesterdayActivitiesDetailed?: TrainingActivityDetail[];
     yesterdayType: string | null;
   };
   weight: {

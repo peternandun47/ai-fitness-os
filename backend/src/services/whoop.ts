@@ -274,7 +274,7 @@ export function whoopCycleMetricDate(cycle: WhoopCycleRecord): string {
   return whoopMetricDate(cycle.start, cycle.timezone_offset);
 }
 
-/** Copy open-cycle strain onto the member's local calendar today (in-progress day). */
+/** Copy open-cycle strain onto the in-progress WHOOP day (not the next calendar day). */
 export function applyOpenCycleStrainToToday(
   dayMap: Map<string, WearableImportPayload>,
   cycles: WhoopCycleRecord[]
@@ -285,13 +285,18 @@ export function applyOpenCycleStrainToToday(
 
     const strain = c.score!.strain!;
     const kcal = kjToKcal(c.score!.kilojoule);
-    const userToday = whoopMetricDate(new Date().toISOString(), c.timezone_offset);
+    const cycleDate = whoopCycleMetricDate(c);
+    const whoopToday = whoopMetricDate(new Date().toISOString(), c.timezone_offset);
 
-    for (const date of new Set([whoopCycleMetricDate(c), userToday])) {
-      const existing = dayMap.get(date) ?? { date };
-      existing.strainScore = strain;
-      if (kcal != null) existing.activeCalories = kcal;
-      dayMap.set(date, existing);
+    const cycleEntry = dayMap.get(cycleDate) ?? { date: cycleDate };
+    cycleEntry.strainScore = strain;
+    if (kcal != null) cycleEntry.activeCalories = kcal;
+    dayMap.set(cycleDate, cycleEntry);
+
+    if (whoopToday !== cycleDate) {
+      const todayEntry = dayMap.get(whoopToday) ?? { date: whoopToday };
+      todayEntry.strainScore = strain;
+      dayMap.set(whoopToday, todayEntry);
     }
   }
 }

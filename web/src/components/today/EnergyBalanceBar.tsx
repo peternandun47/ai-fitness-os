@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import type { EnergyBalance } from '../../lib/api';
+import type { CalorieBurnSummary, EnergyBalance } from '../../lib/api';
+import { isWhoopStaleCycleNote } from './ActivityBurnBar';
 
 function vizTooltipText(balance: EnergyBalance, hasBurn: boolean, showCap: boolean): string {
   if (showCap && hasBurn) {
-    if (balance.usingProjectedBurn) {
+    if (balance.hasBurnProjection) {
       return 'Burn vs intake: amber is WHOOP so far, purple is projected NEAT+TEF, blue is food logged. Green marks your eat target; scale runs to tonight’s burn goal.';
     }
     return 'Burn vs intake: compares WHOOP burn and calories eaten. Green zone is your daily eat target.';
@@ -14,11 +15,18 @@ function vizTooltipText(balance: EnergyBalance, hasBurn: boolean, showCap: boole
   return 'Intake progress: how much of today’s calorie target you’ve eaten so far.';
 }
 
-export function EnergyBalanceBar({ balance }: { balance: EnergyBalance }) {
+export function EnergyBalanceBar({
+  balance,
+  burn,
+}: {
+  balance: EnergyBalance;
+  burn?: CalorieBurnSummary;
+}) {
   const hasBurn = balance.caloriesBurned != null && balance.burnedPct != null;
   const bandClass = balance.band ?? 'pending';
   const goal = balance.goal;
   const showCap = goal?.direction === 'lose' && goal.maxEatKcal != null;
+  const staleCycleNote = isWhoopStaleCycleNote(burn?.note) ? burn!.note : null;
 
   return (
     <div
@@ -38,7 +46,11 @@ export function EnergyBalanceBar({ balance }: { balance: EnergyBalance }) {
         </div>
       )}
 
-      {balance.lowBurnDay && goal && !balance.usingProjectedBurn && (
+      {staleCycleNote && (
+        <p className="ebb-low-burn-note ebb-projection-note">{staleCycleNote}</p>
+      )}
+
+      {balance.lowBurnDay && goal && !balance.usingProjectedBurn && !staleCycleNote && (
         <p className="ebb-low-burn-note">
           Low-burn day so far: {balance.caloriesBurned} kcal WHOOP vs {goal.burnTargetKcal.toLocaleString()} kcal burn
           target ({balance.caloriesTarget.toLocaleString()} eat + {goal.requiredEnergyDeltaKcal} deficit).
@@ -46,6 +58,52 @@ export function EnergyBalanceBar({ balance }: { balance: EnergyBalance }) {
       )}
 
       <EnergyBalanceViz balance={balance} hasBurn={hasBurn} showCap={Boolean(showCap)} />
+      <EnergyBalanceLegend balance={balance} hasBurn={hasBurn} showCap={Boolean(showCap)} />
+    </div>
+  );
+}
+
+function EnergyBalanceLegend({
+  balance,
+  hasBurn,
+  showCap,
+}: {
+  balance: EnergyBalance;
+  hasBurn: boolean;
+  showCap: boolean;
+}) {
+  const showProjection = balance.hasBurnProjection;
+
+  return (
+    <div className="ebb-legend">
+      {hasBurn && (
+        <span className="ebb-legend-item">
+          <span className="ebb-swatch ebb-swatch-burned" /> WHOOP now
+        </span>
+      )}
+      {showProjection && balance.baselineBurnExtrapolatedKcal != null && (
+        <span className="ebb-legend-item">
+          <span className="ebb-swatch ebb-swatch-baseline" /> Baseline
+        </span>
+      )}
+      {showProjection && balance.baselineBurnProjectedKcal != null && (
+        <span className="ebb-legend-item">
+          <span className="ebb-swatch ebb-swatch-neat-tef" /> NEAT+TEF
+        </span>
+      )}
+      {showProjection && balance.caloriesBurnedProjected != null && (
+        <span className="ebb-legend-item">
+          <span className="ebb-swatch ebb-swatch-projected" /> Projected tonight
+        </span>
+      )}
+      <span className="ebb-legend-item">
+        <span className="ebb-swatch ebb-swatch-eaten" /> Eaten
+      </span>
+      {showCap && (
+        <span className="ebb-legend-item">
+          <span className="ebb-swatch ebb-swatch-cap" /> Eat target
+        </span>
+      )}
     </div>
   );
 }
@@ -74,12 +132,14 @@ function EnergyBalanceViz({
   const activityProjectedPct = balance.burnedActivityProjectedPct;
   const capPct = balance.maxEatPct ?? 0;
 
+  const showProjection = balance.hasBurnProjection;
+
   const baselineRestExtPct =
-    balance.usingProjectedBurn && baselineExtrapolatedPct != null
+    showProjection && baselineExtrapolatedPct != null
       ? Math.max(0, baselineExtrapolatedPct - burnPct)
       : null;
   const neatTefBumpPct =
-    balance.usingProjectedBurn &&
+    showProjection &&
     baselineExtrapolatedPct != null &&
     baselineProjectedPct != null
       ? Math.max(0, baselineProjectedPct - baselineExtrapolatedPct)
@@ -92,7 +152,7 @@ function EnergyBalanceViz({
 
   const burnLayers = (
     <>
-      {balance.usingProjectedBurn && baselineProjectedPct != null && (
+      {showProjection && baselineProjectedPct != null && (
         <div className="ebb-viz-baseline-full" style={{ width: `${baselineProjectedPct}%` }} />
       )}
       <div className="ebb-viz-burn" style={{ width: `${burnPct}%` }} />
@@ -108,9 +168,10 @@ function EnergyBalanceViz({
           style={{ left: `${baselineExtrapolatedPct}%`, width: `${neatTefBumpPct}%` }}
         />
       )}
-      {balance.usingProjectedBurn &&
+      {showProjection &&
         activityProjectedPct != null &&
-        baselineProjectedPct != null && (
+        baselineProjectedPct != null &&
+        activityProjectedPct > 0 && (
           <div
             className="ebb-viz-burn-activity"
             style={{ left: `${baselineProjectedPct}%`, width: `${activityProjectedPct}%` }}
@@ -494,7 +555,7 @@ function buildBurnMarkers(
 }
 
 function projectionMarkerSpecs(balance: EnergyBalance): MarkerSpec[] {
-  if (!balance.usingProjectedBurn) return [];
+  if (!balance.hasBurnProjection) return [];
 
   const specs: MarkerSpec[] = [];
   const extrapolatedPct = balance.burnedBaselineExtrapolatedPct;

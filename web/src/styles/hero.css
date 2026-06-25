@@ -506,7 +506,8 @@
 
 .cal-burn-seg-goal-remainder {
   margin-left: 0;
-  min-width: 0;
+  min-width: 4px;
+  flex: 1 1 auto;
   border-radius: 0 999px 999px 0;
   cursor: default;
   background: repeating-linear-gradient(
@@ -1764,6 +1765,9 @@
 .ebb-swatch-eaten { background: var(--metric-calories); }
 .ebb-swatch-burned { background: var(--metric-strain); }
 .ebb-swatch-target { background: var(--text-tertiary); opacity: 0.65; }
+.ebb-swatch-baseline { background: rgba(167, 139, 250, 0.55); }
+.ebb-swatch-neat-tef { background: rgba(201, 176, 255, 0.78); }
+.ebb-swatch-projected { background: #2dd4bf; }
 
 .ebb-impact {
   margin: 10px 0 0;

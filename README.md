@@ -1,18 +1,40 @@
 # Apex
 
-**Train · Fuel · Recover** — AI coaching, nutrition, and wearable-aware training.
+**Train · Fuel · Recover.** AI coaching, nutrition, and wearable-aware training.
 
-A chat-first fitness OS with a structured ledger and deterministic data layer. WHOOP, Strava, meals, lifts, and injuries feed one athlete snapshot; the LLM coaches on top of real numbers — not hallucinated macros.
+A chat-first fitness OS with a structured ledger and deterministic data layer. WHOOP, Strava, meals, lifts, and injuries feed one athlete snapshot. The LLM coaches on top of real numbers, not guessed macros.
 
 ## What you get
 
-- **Unified coach chat** — log food and workouts, ask training questions, get weekly reviews; streaming replies on web and mobile
-- **Today dashboard** — recovery-aware brief, energy balance, training card (coach model by default)
-- **Running & training** — Strava history, volume, PRs; lift progression
-- **Profile coach** — goals, targets, schedule; durable memory across sessions
-- **Wearables** — WHOOP + Strava OAuth sync into the same snapshot chat uses
+### Web app (full product)
 
-Postgres is the source of truth. The LLM routes, reasons, and writes diary actions — it does not own your macro math.
+| Area | Features |
+|------|----------|
+| **Today** | Recovery-aware brief, WHOOP readiness, energy balance, calorie burn breakdown, HR zones (Z1–3 vs Z4–5), training activity feed with expandable full detail |
+| **Coach chat** | Streaming replies, history bootstrap, context-aware triage, food/workout logging via natural language |
+| **Training** | Day view with load hero, merged WHOOP + Strava + logged sessions, lift set detail, coach log panel, history |
+| **Running** | Strava dashboard: volume, PRs, weekly breakdown, coach insights, 30/90/180-day ranges |
+| **Nutrition** | Day view with macros, meal history, LLM day insights |
+| **Profile** | Targets, weight timeline, profile coach chat with durable memory |
+| **Settings** | WHOOP + Strava OAuth, sync controls, integration status |
+
+**Routes:** `/today` · `/chat` · `/food` · `/workout` · `/running` · `/profile` · `/settings` · `/progress`
+
+### Mobile app (Expo, companion MVP)
+
+Six tabs: Today, Chat, Food, Workout, Progress, Settings. Focused on logging and coach chat.
+
+- Uses demo auth (`POST /auth/session` on web uses a persistent anonymous user)
+- No WHOOP/Strava UI, running dashboard, or enriched activity detail yet
+- See `mobile/.env.example` for `EXPO_PUBLIC_API_URL`
+
+### Backend
+
+Postgres is the source of truth. The LLM routes, reasons, and writes diary actions. It does not own your macro math.
+
+- **Wearables:** WHOOP (recovery, strain, sleep, workouts, HR zones) and Strava (runs, rides, pace, distance) sync into the same snapshot
+- **Dedup:** WHOOP walks excluded from cardio totals when Strava is connected; Strava/WHOOP sessions matched to avoid double-counting
+- **117+ tests** across backend workspaces (vitest)
 
 ## Repo layout
 
@@ -20,14 +42,14 @@ Postgres is the source of truth. The LLM routes, reasons, and writes diary actio
 |------|---------|
 | `backend/` | Express API, athlete snapshot, chat pipeline, wearables sync |
 | `web/` | Vite + React browser app |
-| `mobile/` | Expo React Native app (iOS-first, HealthKit) |
+| `mobile/` | Expo React Native app (iOS-first, HealthKit stub) |
 | `packages/shared/` | Shared TypeScript types and JSON schemas |
 | `supabase/migrations/` | PostgreSQL schema |
 | `docs/` | Architecture and product scope |
 
 ## Architecture (short)
 
-Three layers — see **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full picture.
+Three layers. See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full picture.
 
 ```
 DATA     →  WHOOP, Strava, ledger, deterministic math
@@ -36,6 +58,8 @@ COACH    →  triage → stream / actions → memory → SSE
 ```
 
 **Chat turn (streamed):** fast-model triage → shared `contextBlock` → coach stream (strong model) and/or action extract (fast model) → dual coach-model memory extract → client.
+
+**Activity detail:** Training and Today activity rows expand to show all properties by source (logged session, Strava, WHOOP including per-zone HR when scored).
 
 ## Quick start (local PostgreSQL)
 
@@ -81,7 +105,7 @@ npm run db:seed       # seed data
 
 ## Environment variables
 
-Templates: `backend/.env.example` (API) and `mobile/.env.example` (Expo).
+Templates: `backend/.env.example` (API) and `mobile/.env.example` (Expo). Do not commit `.env`.
 
 ### Required for coaching
 
@@ -100,7 +124,7 @@ Templates: `backend/.env.example` (API) and `mobile/.env.example` (Expo).
 | `DATABASE_URL` | Reference from Railway Postgres plugin |
 | `NODE_ENV` | `production` |
 | `APP_URL` | Public HTTPS origin, e.g. `https://your-app.up.railway.app` |
-| `WHOOP_TOKEN_ENCRYPTION_KEY` | `openssl rand -hex 32` — required in prod for WHOOP tokens |
+| `WHOOP_TOKEN_ENCRYPTION_KEY` | `openssl rand -hex 32`. Required in prod for WHOOP tokens |
 
 Also set WHOOP/Strava OAuth credentials with **production** redirect URIs pointing at your API host (`…/api/wearables/whoop/callback`, etc.).
 
@@ -111,17 +135,19 @@ Also set WHOOP/Strava OAuth credentials with **production** redirect URIs pointi
 | `MEAL_VALIDATION_ENABLED` | Second LLM pass on food logs (default on when API key set) |
 | `MEAL_VALIDATION_MODEL` | Override validation model |
 | `WHOOP_WEBHOOK_URL` | Instant WHOOP updates instead of poll-only |
+| `WHOOP_POLL_INTERVAL_MINUTES` | Background WHOOP sync (default 3) |
+| `STRAVA_POLL_INTERVAL_MINUTES` | Background Strava sync (default 15) |
 | `EXPO_PUBLIC_API_URL` | Mobile app API base (see `mobile/.env.example`) |
 
 Full list and comments: **`backend/.env.example`**.
 
 ## Core principles
 
-1. **Ledger is source of truth** — meal macros come from the food DB and structured logs, not LLM guesses alone.
-2. **Deterministic data layer** — wearables sync, macro math, readiness signals (`push` / `cap` / `recover`).
-3. **One athlete snapshot** — chat, Today brief, and profile coach share the same context builders.
-4. **Tiered models** — fast LLM for routing and diary extraction; coach model for voice and memory.
-5. **Indian home food** — uncertainty ranges and parser clarification where portions are ambiguous.
+1. **Ledger is source of truth.** Meal macros come from the food DB and structured logs, not LLM guesses alone.
+2. **Deterministic data layer.** Wearables sync, macro math, readiness signals (`push` / `cap` / `recover`).
+3. **One athlete snapshot.** Chat, Today brief, and profile coach share the same context builders.
+4. **Tiered models.** Fast LLM for routing and diary extraction; coach model for voice and memory.
+5. **Indian home food.** Uncertainty ranges and parser clarification where portions are ambiguous.
 
 Product definition: **[docs/PRODUCT_SCOPE.md](docs/PRODUCT_SCOPE.md)**.
 
@@ -129,10 +155,13 @@ Product definition: **[docs/PRODUCT_SCOPE.md](docs/PRODUCT_SCOPE.md)**.
 
 | Method | Path | Notes |
 |--------|------|-------|
-| `POST` | `/api/chat/stream` | Main coach — SSE (`token`, `meta`, `done`) |
+| `POST` | `/api/chat/stream` | Main coach. SSE (`token`, `meta`, `done`) |
 | `POST` | `/api/chat` | Non-streaming fallback |
 | `GET` | `/api/chat/bootstrap` | History + greeting + suggestions |
-| `POST` | `/api/profile/chat/stream` | Profile coach — SSE |
-| `POST` | `/api/profile/chat` | Profile coach — JSON |
+| `POST` | `/api/profile/chat/stream` | Profile coach. SSE |
+| `POST` | `/api/profile/chat` | Profile coach. JSON |
+| `GET` | `/api/today` | Today dashboard payload |
+| `GET` | `/api/training/day` | Training day with enriched activity detail |
+| `GET` | `/api/running` | Running dashboard |
 
-Send `X-User-Id` in production (see `NODE_ENV` in `.env.example`).
+Send `X-User-Id` in production (see `NODE_ENV` in `.env.example`). Web creates a persistent session via `POST /api/auth/session`.

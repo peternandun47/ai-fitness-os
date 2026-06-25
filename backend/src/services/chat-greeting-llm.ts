@@ -15,7 +15,11 @@ const greetingCache = new Map<string, { greeting: string; at: number }>();
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
 /** LLM-generated first-open greeting — cached per user/day. */
-export async function generateChatGreeting(userId: string, date: string): Promise<string | null> {
+export async function generateChatGreeting(
+  userId: string,
+  date: string,
+  opts?: { fast?: boolean }
+): Promise<string | null> {
   const history = await getChatHistory(userId, 1, { excludeProfile: true });
   if (history.length > 0) return null;
 
@@ -25,8 +29,10 @@ export async function generateChatGreeting(userId: string, date: string): Promis
     return cached.greeting;
   }
 
-  if (!isLlmConfigured()) {
-    return buildChatGreetingFallback(userId);
+  if (!isLlmConfigured() || opts?.fast) {
+    const fallback = await buildChatGreetingFallback(userId);
+    if (fallback) greetingCache.set(cacheKey, { greeting: fallback, at: Date.now() });
+    return fallback;
   }
 
   try {

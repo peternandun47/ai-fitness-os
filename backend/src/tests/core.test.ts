@@ -1235,21 +1235,29 @@ describe('whoop strain resolve', () => {
     ).toBe('2026-06-22');
   });
 
-  it('applies open cycle strain to member local today', async () => {
-    const { applyOpenCycleStrainToToday, shouldImportWhoopCycleStrain } = await import('../services/whoop');
+  it('applies open cycle strain to cycle day without copying calories to next WHOOP day', async () => {
+    const { applyOpenCycleStrainToToday, shouldImportWhoopCycleStrain, whoopCycleMetricDate } =
+      await import('../services/whoop');
     const dayMap = new Map();
     const open = {
       id: 1,
-      start: '2026-06-22T22:00:00.000Z',
+      start: '2026-06-23T06:00:00.000Z',
       score_state: 'SCORED',
       timezone_offset: '-05:00',
       score: { strain: 9.5, kilojoule: 3000 },
     };
     expect(shouldImportWhoopCycleStrain(open)).toBe(true);
     applyOpenCycleStrainToToday(dayMap as never, [open]);
-    const dates = Array.from(dayMap.keys());
-    expect(dates.length).toBeGreaterThan(0);
-    expect([...dayMap.values()].some((d) => d.strainScore === 9.5)).toBe(true);
+
+    const cycleDate = whoopCycleMetricDate(open);
+    expect(dayMap.get(cycleDate)?.strainScore).toBe(9.5);
+    expect(dayMap.get(cycleDate)?.activeCalories).toBe(Math.round(3000 / 4.184));
+
+    for (const [date, entry] of dayMap.entries()) {
+      if (date !== cycleDate) {
+        expect(entry.activeCalories).toBeUndefined();
+      }
+    }
   });
 });
 
@@ -2233,6 +2241,7 @@ describe('goal energy plan', () => {
       targetDate: '2026-09-01',
     });
     expect(result.usingProjectedBurn).toBe(true);
+    expect(result.hasBurnProjection).toBe(true);
     expect(result.baselineBurnExtrapolatedKcal).toBe(1993);
     expect(result.baselineBurnProjectedKcal).toBe(2392);
     expect(result.activityBurnKcal).toBe(285);
@@ -2241,6 +2250,30 @@ describe('goal energy plan', () => {
     expect(result.goal?.maxEatKcal).toBe(2295);
     expect(result.goal?.burnSurplusKcal).toBeGreaterThan(0);
     expect(result.goal?.actualEnergyDeltaKcal).toBe(1795 - 2143);
+  });
+
+  it('keeps burn projection visible when projected burn is within 40 kcal of so far', () => {
+    const result = computeEnergyBalance({
+      today: '2026-06-21',
+      caloriesEaten: 2143,
+      caloriesTarget: 2295,
+      whoopBurnKcal: 2650,
+      baselineBurnExtrapolatedKcal: 1993,
+      baselineBurnProjectedKcal: 2392,
+      activityBurnKcal: 285,
+      whoopConnected: true,
+      phase: 'cut',
+      proteinEaten: 163,
+      proteinTarget: 150,
+      currentWeightKg: 75.1,
+      targetWeightKg: 73,
+      targetDate: '2026-09-01',
+    });
+    expect(result.caloriesBurnedProjected).toBe(2677);
+    expect(result.usingProjectedBurn).toBe(false);
+    expect(result.hasBurnProjection).toBe(true);
+    expect(result.burnedBaselineExtrapolatedPct).not.toBeNull();
+    expect(result.burnedBaselineProjectedPct).not.toBeNull();
   });
 });
 

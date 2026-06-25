@@ -4,6 +4,7 @@ import { formatCardioSummary, normalizeSport } from './cardio-context';
 import { sessionOverlapsWhoopWorkout } from './wearable-dedup';
 import { sportFamily, durationTolerance } from './wearable-dedup';
 import { getWhoopDayDetail, normalizeLocalTime, type WhoopWorkoutDetail } from './whoop-detail';
+import type { WhoopZoneDurationsMs } from './hr-zones';
 import { getWearableCoachingSnapshot } from './wearable-coaching';
 
 export interface WhoopWorkoutLink {
@@ -14,6 +15,8 @@ export interface WhoopWorkoutLink {
   maxHr: number | null;
   calories: number | null;
   startTimeLocal: string | null;
+  distanceKm?: number | null;
+  zoneDurations?: WhoopZoneDurationsMs | null;
 }
 
 export interface StravaSessionLink {
@@ -348,6 +351,8 @@ export function whoopDetailToLink(whoop: WhoopWorkoutDetail): WhoopWorkoutLink {
     maxHr: whoop.maxHr,
     calories: whoop.calories,
     startTimeLocal: whoop.startTimeLocal,
+    distanceKm: whoop.distanceKm,
+    zoneDurations: whoop.zoneDurations,
   };
 }
 

@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { HrZonesBucketSummary, TodayActivity, TodayResponse } from '../../lib/api';
+import type { HrZonesBucketSummary, TodayActivity, TodayResponse, TrainingActivityDetail } from '../../lib/api';
 
 import { formatStrain, toNum } from '../../lib/format';
 
@@ -7,6 +8,7 @@ import { IconActivity, IconLift, IconRun } from '../Icons';
 
 import { Panel } from '../ui/Panel';
 
+import { ActivityRow } from '../training/ActivityRow';
 import { formatActivityTime } from '../training/utils';
 
 import { TodaySyncBanner } from './TodaySyncBanner';
@@ -175,7 +177,10 @@ export function TodayTrainingCard({
 
         <div className="tod-train-feed">
 
-          <ActivitySection activities={training.todayActivities} />
+          <ActivitySection
+            activities={training.todayActivities}
+            detailed={training.todayActivitiesDetailed}
+          />
 
           <Link to="/workout/history" className="tod-panel-foot-link">
 
@@ -243,26 +248,51 @@ export function TodayTrainingCard({
 
 
 
-function ActivitySection({ activities }: { activities: TodayActivity[] }) {
+function ActivitySection({
+  activities,
+  detailed,
+}: {
+  activities: TodayActivity[];
+  detailed?: TrainingActivityDetail[];
+}) {
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  const toggleExpanded = (id: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  if (detailed && detailed.length > 0) {
+    return (
+      <section className="tod-train-section tod-train-section-detailed">
+        <ul className="trn-feed-list">
+          {detailed.map((activity, index) => (
+            <ActivityRow
+              key={activity.id}
+              activity={activity}
+              expanded={expanded.has(activity.id)}
+              onToggle={() => toggleExpanded(activity.id)}
+              index={index}
+            />
+          ))}
+        </ul>
+      </section>
+    );
+  }
 
   return (
-
     <section className="tod-train-section">
-
       <ul className="tod-train-timeline">
-
         {activities.map((a) => (
-
           <TodayActivityRow key={a.id} activity={a} />
-
         ))}
-
       </ul>
-
     </section>
-
   );
-
 }
 
 
