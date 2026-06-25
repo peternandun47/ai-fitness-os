@@ -148,7 +148,7 @@ export const COACH_OUTPUT_SCHEMA = {
       coach_message: {
         type: 'string',
         description:
-          'What the athlete reads in chat: 2-4 short paragraphs, natural coaching voice, no section headers or bullet lists.',
+          'What the athlete reads in chat: natural coaching voice, depth matched to the question — thorough when needed, concise when not. No section headers or bullet lists unless they asked.',
       },
       recommendation: { type: 'object', additionalProperties: true },
       rationale_bullets: { type: 'array', items: { type: 'string' } },
@@ -210,7 +210,8 @@ export const OPEN_CHAT_OUTPUT_SCHEMA = {
     properties: {
       coach_message: {
         type: 'string',
-        description: 'Natural conversational reply — 2-4 paragraphs, no headers or bullet lists.',
+        description:
+          'Natural conversational reply — depth matched to the question; as long as needed to explain well, no filler. No headers or bullet lists unless they asked.',
       },
       memory_updates: {
         type: 'array',
@@ -244,6 +245,99 @@ export const OPEN_CHAT_OUTPUT_SCHEMA = {
   },
 };
 
+export const CHAT_GREETING_SCHEMA = {
+  name: 'chat_greeting',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      greeting: {
+        type: 'string',
+        description:
+          '2–3 natural sentences welcoming the athlete to chat. Cite recovery/nutrition numbers from context. Conversational, not a stat dump.',
+      },
+    },
+    required: ['greeting'],
+    additionalProperties: false,
+  },
+};
+
+const memoryUpdateItemSchema = {
+  type: 'object',
+  properties: {
+    store: {
+      type: 'string',
+      enum: [
+        'rolling_summary',
+        'goal_notes',
+        'preference',
+        'weekly_carry_forward',
+        'open_loop',
+        'daily_note',
+        'illness_flag',
+      ],
+    },
+    action: { type: 'string', enum: ['set', 'append', 'resolve'] },
+    key: { type: ['string', 'null'] },
+    value: { type: 'string' },
+  },
+  required: ['store', 'action', 'key', 'value'],
+  additionalProperties: false,
+};
+
+/** Post-stream memory extraction after plain-text coach reply. */
+export const CHAT_MEMORY_EXTRACT_SCHEMA = {
+  name: 'chat_memory_extract',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      memory_updates: {
+        type: 'array',
+        maxItems: 6,
+        items: memoryUpdateItemSchema,
+      },
+    },
+    required: ['memory_updates'],
+    additionalProperties: false,
+  },
+};
+
+/** Fast routing — which LLM calls to run this turn. */
+export const CHAT_TRIAGE_SCHEMA = {
+  name: 'chat_triage',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      plan: {
+        type: 'string',
+        enum: ['coach', 'actions', 'both'],
+        description:
+          'coach = advice/questions only, no diary changes. actions = logging/review/approve only. both = logging AND coaching in the same message.',
+      },
+      context_slices: {
+        type: 'array',
+        maxItems: 3,
+        items: {
+          type: 'string',
+          enum: [
+            'running',
+            'nutrition_week',
+            'nutrition_month',
+            'training_history',
+            'lift_progression',
+          ],
+        },
+        description:
+          'Extra data to fetch for this question. Base snapshot always included. running = 90d runs/PRs/volume. nutrition_week/month = daily macro history. training_history = 14d sessions. lift_progression = recent lift trends. Empty array if base context is enough.',
+      },
+    },
+    required: ['plan', 'context_slices'],
+    additionalProperties: false,
+  },
+};
+
 export const CHAT_AGENT_SCHEMA = {
   name: 'chat_agent_turn',
   strict: true,
@@ -252,7 +346,8 @@ export const CHAT_AGENT_SCHEMA = {
     properties: {
       coach_message: {
         type: 'string',
-        description: 'Natural reply the athlete reads. No markdown tables for meal macros.',
+        description:
+          'Natural reply the athlete reads. Match depth to the question — explain fully when warranted. No markdown tables for meal macros.',
       },
       log_meal: {
         type: ['object', 'null'],
@@ -428,6 +523,170 @@ export const CHAT_AGENT_SCHEMA = {
       'clear_day_meals',
       'macro_day_totals',
       'memory_updates',
+    ],
+    additionalProperties: false,
+  },
+};
+
+/** Structured logging / diary actions — no memory; used with fast model. */
+export const CHAT_ACTION_SCHEMA = {
+  name: 'chat_action_turn',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      coach_message: {
+        type: 'string',
+        description:
+          'Brief acknowledgment for pure log turns (1 sentence). Empty string when a separate coach call handles the reply.',
+      },
+      log_meal: {
+        type: ['object', 'null'],
+        description:
+          'REQUIRED to log food: macro estimate for one meal. Maps to meals table. Null when not logging food, clearing day, or setting day total.',
+        properties: {
+          description: {
+            type: 'string',
+            description: 'What they ate (plain language). Stored as raw_input_text.',
+          },
+          meal_type: {
+            type: ['string', 'null'],
+            enum: ['breakfast', 'lunch', 'dinner', 'snack', null],
+            description: 'Meal slot; null → lunch.',
+          },
+          calories_kcal: { type: 'number', description: 'Best estimate kcal → calories_best.' },
+          protein_g: { type: 'number', description: 'Protein grams → protein_best.' },
+          carbs_g: { type: ['number', 'null'], description: 'Carbs grams → carbs_best.' },
+          fat_g: { type: ['number', 'null'], description: 'Fat grams → fat_best.' },
+          confidence: {
+            type: ['number', 'null'],
+            description: '0.5–0.95 estimate confidence; null → 0.78.',
+          },
+        },
+        required: ['description', 'meal_type', 'calories_kcal', 'protein_g', 'carbs_g', 'fat_g', 'confidence'],
+        additionalProperties: false,
+      },
+      log_workout: {
+        type: ['object', 'null'],
+        description:
+          'Structured workout to save. Null when not logging a session. Chat agent must extract exercises/sets — do not pass raw text.',
+        properties: {
+          exercises: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                canonical_id: { type: ['string', 'null'] },
+                muscle_groups: { type: 'array', items: { type: 'string' } },
+                sets: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      reps: { type: ['number', 'null'] },
+                      load_kg: { type: ['number', 'null'] },
+                      rpe: { type: ['number', 'null'] },
+                      is_warmup: { type: 'boolean' },
+                      is_failure: { type: 'boolean' },
+                      is_drop_set: { type: 'boolean' },
+                      side: { type: ['string', 'null'], enum: ['left', 'right', 'both', null] },
+                    },
+                    required: ['reps', 'load_kg', 'rpe', 'is_warmup', 'is_failure', 'is_drop_set', 'side'],
+                    additionalProperties: false,
+                  },
+                },
+                notes: { type: ['string', 'null'] },
+              },
+              required: ['name', 'canonical_id', 'muscle_groups', 'sets', 'notes'],
+              additionalProperties: false,
+            },
+          },
+          workout_type: { type: ['string', 'null'], enum: ['lift', 'cardio', 'sport', 'walk', null] },
+          tags: { type: 'array', items: { type: 'string' } },
+          needs_clarification: { type: 'array', items: { type: 'string' } },
+          duration_min: { type: ['number', 'null'] },
+          raw_summary: { type: ['string', 'null'], description: 'Short echo of what they did for raw_input_text.' },
+        },
+        required: ['exercises', 'workout_type', 'tags', 'needs_clarification', 'duration_min', 'raw_summary'],
+        additionalProperties: false,
+      },
+      log_soreness: {
+        type: ['object', 'null'],
+        description: 'Structured soreness entries to save. Null when not logging soreness.',
+        properties: {
+          entries: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                muscle_group: { type: 'string' },
+                score: { type: 'number' },
+                pain_vs_soreness: { type: 'string', enum: ['sore', 'pain'] },
+              },
+              required: ['muscle_group', 'score', 'pain_vs_soreness'],
+              additionalProperties: false,
+            },
+          },
+          needs_clarification: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['entries', 'needs_clarification'],
+        additionalProperties: false,
+      },
+      injury_update: {
+        type: ['object', 'null'],
+        description: 'Injury status change to persist. Null when not updating injuries.',
+        properties: {
+          body_area: { type: 'string', description: 'e.g. shoulder, knee, achilles, lower_back' },
+          status: { type: 'string', enum: ['active', 'monitor', 'resolved'] },
+          description: { type: 'string' },
+        },
+        required: ['body_area', 'status', 'description'],
+        additionalProperties: false,
+      },
+      request_weekly_review: {
+        type: 'boolean',
+        description: 'True when athlete asks for week recap / weekly review / how the week went.',
+      },
+      approve_weekly_review: {
+        type: 'boolean',
+        description: 'True when athlete approves pending weekly calorie adjustment.',
+      },
+      apply_macro_day_total: {
+        type: 'boolean',
+        description:
+          'True when athlete wants macro totals saved as today\'s diary day-total. Includes first-time requests AND follow-up confirmations. False for check-in only. Use clear_day_meals instead for empty day.',
+      },
+      clear_day_meals: {
+        type: 'boolean',
+        description:
+          'True when athlete ate nothing today, wants today\'s food diary wiped, undo mistaken logs, or start fresh with 0 kcal. Deletes all meals for today — do not set log_meal or apply_macro_day_total.',
+      },
+      macro_day_totals: {
+        type: ['object', 'null'],
+        description:
+          'Required when apply_macro_day_total is true. Midpoint kcal/macros to write — from this message or recent chat. Null when apply_macro_day_total is false.',
+        properties: {
+          calories_kcal: { type: 'number' },
+          protein_g: { type: 'number' },
+          carbs_g: { type: ['number', 'null'] },
+          fat_g: { type: ['number', 'null'] },
+        },
+        required: ['calories_kcal', 'protein_g', 'carbs_g', 'fat_g'],
+        additionalProperties: false,
+      },
+    },
+    required: [
+      'coach_message',
+      'log_meal',
+      'log_workout',
+      'log_soreness',
+      'injury_update',
+      'request_weekly_review',
+      'approve_weekly_review',
+      'apply_macro_day_total',
+      'clear_day_meals',
+      'macro_day_totals',
     ],
     additionalProperties: false,
   },

@@ -2,7 +2,7 @@ import type { TodayCoachBrief, TodayInsightSection } from '@ai-fitness-os/shared
 import { TODAY_INSIGHTS_SCHEMA } from '@ai-fitness-os/shared';
 import { underscoreToSpace } from '@ai-fitness-os/shared';
 import OpenAI from 'openai';
-import { isLlmConfigured, llmModel, logLlmError } from './llm-config';
+import { isLlmConfigured, llmBriefModel, logLlmError } from './llm-config';
 import { jsonSchemaResponseFormat } from './llm-response-format';
 import { TODAY_INSIGHTS_SYSTEM_PROMPT } from '../prompts';
 import type { WhoopDayDetail } from './whoop-detail';
@@ -538,7 +538,7 @@ export async function generateTodayCoachBrief(
         : '',
     ].join('\n');
     const response = await openai.chat.completions.create({
-      model: llmModel(),
+      model: llmBriefModel(),
       messages: [
         { role: 'system', content: TODAY_INSIGHTS_SYSTEM_PROMPT },
         {

@@ -171,17 +171,6 @@ export function buildWearableTrainingStats(week: WearableDailyMetrics[], date: s
   };
 }
 
-/** Extra kcal allowance from WHOOP day strain (0–200). */
-export function strainCalorieAdjustment(strainToday: number | null, recoveryPct: number | null): number {
-  if (strainToday == null) return 0;
-  let bump = 0;
-  if (strainToday >= 18) bump = 200;
-  else if (strainToday >= 14) bump = 150;
-  else if (strainToday >= 10) bump = 75;
-  if (recoveryPct != null && recoveryPct < 34) bump = Math.round(bump * 0.5);
-  return bump;
-}
-
 export function enrichHrvBaseline(wearable: WearableDailyMetrics | null, week: WearableDailyMetrics[]): WearableDailyMetrics | null {
   if (!wearable) return null;
   if (wearable.hrvVsBaselinePct != null) return wearable;

@@ -7,6 +7,8 @@ import {
 import { APP_NAME, APP_TAGLINE } from '../lib/brand';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { StravaConnectButton } from '../components/strava/StravaConnectButton';
+import { WhoopPuck } from '../components/whoop/WhoopPuck';
 
 const STEPS = 5;
 
@@ -282,25 +284,44 @@ export default function OnboardingPage() {
           <h1 className="ui-title">Choose your device</h1>
           <p className="ui-subtitle">We pull recent metrics and pre-fill your profile. You can edit before finishing.</p>
           <div className="wearable-grid">
-            {providers.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className="wearable-card"
-                disabled={!p.available || connecting != null}
-                onClick={() => connectWearable(p.id)}
-              >
-                <span className="wearable-name">{p.name}</span>
-                <span className="wearable-desc">{p.description}</span>
-                {connecting === p.id ? (
-                  <span className="wearable-status">Connecting…</span>
-                ) : p.id === 'whoop' || p.id === 'strava' ? (
-                  <span className="wearable-status">Sign in with {p.name}</span>
-                ) : (
-                  <span className="wearable-status">Connect</span>
-                )}
-              </button>
-            ))}
+            {providers.map((p) =>
+              p.id === 'strava' ? (
+                <div key={p.id} className="wearable-card wearable-card-strava">
+                  <span className="wearable-name">{p.name}</span>
+                  <span className="wearable-desc">{p.description}</span>
+                  {connecting === p.id ? (
+                    <span className="wearable-status">Connecting…</span>
+                  ) : (
+                    <StravaConnectButton
+                      onClick={() => connectWearable('strava')}
+                      disabled={!p.available || connecting != null}
+                      size="sm"
+                    />
+                  )}
+                </div>
+              ) : (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`wearable-card${p.id === 'whoop' ? ' wearable-card-whoop' : ''}`}
+                  disabled={!p.available || connecting != null}
+                  onClick={() => connectWearable(p.id)}
+                >
+                  <span className="wearable-name">{p.name}</span>
+                  <span className="wearable-desc">{p.description}</span>
+                  {connecting === p.id ? (
+                    <span className="wearable-status">Connecting…</span>
+                  ) : p.id === 'whoop' ? (
+                    <>
+                      <WhoopPuck size={30} />
+                      <span className="wearable-status">Sign in with WHOOP</span>
+                    </>
+                  ) : (
+                    <span className="wearable-status">Connect</span>
+                  )}
+                </button>
+              ),
+            )}
           </div>
           {error && <Alert tone="error">{error}</Alert>}
         </>

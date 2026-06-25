@@ -26,11 +26,92 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json();
 }
 
+async function sseChatRequest(
+  path: string,
+  message: string,
+  handlers: {
+    onToken?: (text: string) => void;
+    onMeta?: (metadata: Record<string, unknown>) => void;
+    onError?: (error: string) => void;
+    onDone?: (result: ChatResponse) => void;
+  }
+): Promise<ChatResponse> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const uid = getUserId();
+  if (uid) headers['X-User-Id'] = uid;
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ message }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || 'Request failed');
+  }
+
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error('Streaming not supported');
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalResult: ChatResponse = { response: '', metadata: {} };
+
+  const dispatch = (block: string) => {
+    const lines = block.split('\n');
+    let event = 'message';
+    let data = '';
+    for (const line of lines) {
+      if (line.startsWith('event: ')) event = line.slice(7).trim();
+      else if (line.startsWith('data: ')) data = line.slice(6);
+    }
+    if (!data) return;
+    const parsed = JSON.parse(data) as Record<string, unknown>;
+    if (event === 'token' && typeof parsed.text === 'string') {
+      handlers.onToken?.(parsed.text);
+    } else if (event === 'meta') {
+      handlers.onMeta?.(parsed as Record<string, unknown>);
+    } else if (event === 'error' && typeof parsed.error === 'string') {
+      handlers.onError?.(parsed.error);
+    } else if (event === 'done') {
+      finalResult = {
+        response: String(parsed.response ?? ''),
+        metadata: (parsed.metadata as Record<string, unknown>) ?? {},
+      };
+      handlers.onDone?.(finalResult);
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split('\n\n');
+    buffer = parts.pop() ?? '';
+    for (const part of parts) {
+      if (part.trim()) dispatch(part);
+    }
+  }
+  if (buffer.trim()) dispatch(buffer);
+
+  return finalResult;
+}
+
 export const api = {
   health: () => request<{ status: string }>('/health'),
   demoAuth: () => request<{ userId: string; email: string; name: string }>('/auth/demo', { method: 'POST' }),
   getToday: (date?: string) => request<TodayResponse>(`/today${date ? `?date=${date}` : ''}`),
   chat: (message: string) => request<ChatResponse>('/chat', { method: 'POST', body: JSON.stringify({ message }) }),
+  chatStream: (
+    message: string,
+    handlers: {
+      onToken?: (text: string) => void;
+      onMeta?: (metadata: Record<string, unknown>) => void;
+      onError?: (error: string) => void;
+      onDone?: (result: ChatResponse) => void;
+    }
+  ) => sseChatRequest('/chat/stream', message, handlers),
   logFood: (text: string, mealType?: string) =>
     request('/food/log', { method: 'POST', body: JSON.stringify({ text, mealType }) }),
   logWorkout: (text: string) => request('/workout/log', { method: 'POST', body: JSON.stringify({ text }) }),

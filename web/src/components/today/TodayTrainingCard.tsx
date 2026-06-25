@@ -11,6 +11,8 @@ import { Panel } from '../ui/Panel';
 
 import { formatActivityTime } from '../training/utils';
 
+import { TodaySyncBanner } from './TodaySyncBanner';
+
 
 
 export function TodayTrainingCard({
@@ -27,6 +29,8 @@ export function TodayTrainingCard({
 
   stravaConnected,
 
+  syncing = false,
+
 }: {
 
   training: TodayResponse['training'];
@@ -41,9 +45,12 @@ export function TodayTrainingCard({
 
   stravaConnected: boolean;
 
+  syncing?: boolean;
+
 }) {
 
   const strainN = toNum(load.strainToday);
+  const stravaSyncing = syncing && stravaConnected && training.todayActivities.length === 0;
 
   const cardioRemaining = Math.max(0, load.weeklyCardioGoalMinutes - load.weeklyCardioMinutes);
 
@@ -76,6 +83,8 @@ export function TodayTrainingCard({
       className="tod-tri-panel tod-tri-training"
 
     >
+
+      {stravaSyncing ? <TodaySyncBanner label="Syncing Strava activities…" /> : null}
 
       <div className="tod-panel-hero-metrics tod-panel-hero-metrics-training">
 

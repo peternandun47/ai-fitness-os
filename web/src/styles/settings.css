@@ -89,8 +89,25 @@
   box-shadow: var(--shadow-sm);
 }
 
-.integration-logo-whoop { background: linear-gradient(135deg, #1a1a1a, #333); }
-.integration-logo-strava { background: linear-gradient(135deg, #fc4c02, #e34402); }
+.integration-logo-whoop {
+  background: #000000;
+  color: #ffffff;
+  border: 1px solid color-mix(in srgb, #ffffff 12%, transparent);
+}
+
+.integration-logo-whoop.integration-logo-wordmark {
+  width: auto;
+  min-width: 2.5rem;
+  padding: 0 0.4rem;
+  font-size: 0.46rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.integration-logo-strava {
+  background: #000000;
+  color: #ffffff;
+  padding: 0 0.35rem;
+}
 .integration-logo-healthkit { background: linear-gradient(135deg, #ff2d55, #ff6482); }
 .integration-logo-garmin { background: linear-gradient(135deg, #007cc3, #0095d9); }
 .integration-logo-oura { background: linear-gradient(135deg, #1a1a2e, #2d2d44); }

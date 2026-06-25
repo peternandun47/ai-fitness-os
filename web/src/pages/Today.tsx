@@ -13,6 +13,7 @@ import { Panel } from '../components/ui/Panel';
 import { Alert } from '../components/ui/Alert';
 import { TodayCoachBlock } from '../components/today/TodayCoachBlock';
 import { underscoreToSpace } from '../lib/string-utils';
+
 const LIVE_REFRESH_MS = 45_000;
 const WHOOP_MIN_AGE_SEC = 40;
 const STRAVA_MIN_AGE_SEC = 280;
@@ -20,31 +21,70 @@ const STRAVA_MIN_AGE_SEC = 280;
 export default function TodayPage() {
   const [data, setData] = useState<TodayResponse | null>(null);
   const [error, setError] = useState('');
+  const [briefLoading, setBriefLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [selectedWhoopDay, setSelectedWhoopDay] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
-    const refresh = async () => {
-      if (document.hidden) return;
+    const loadBrief = async (date?: string) => {
+      setBriefLoading(true);
       try {
+        const briefPayload = await api.getTodayBrief(date);
         if (!cancelled) {
-          setData(await api.getToday());
-          setError('');
+          setData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  coachBrief: briefPayload.coachBrief,
+                  athleteFacts: briefPayload.athleteFacts ?? prev.athleteFacts,
+                  athleteSnippets: briefPayload.athleteSnippets ?? prev.athleteSnippets,
+                }
+              : prev
+          );
         }
+      } catch {
+        // Keep rules-based brief from the fast payload.
+      } finally {
+        if (!cancelled) setBriefLoading(false);
+      }
+    };
+
+    const syncWearables = async (date?: string) => {
+      setSyncing(true);
+      try {
         await Promise.all([
           withTimeout(api.syncWhoopIfStale(WHOOP_MIN_AGE_SEC), 12_000).catch(() => {}),
           withTimeout(api.syncStravaIfStale(STRAVA_MIN_AGE_SEC), 12_000).catch(() => {}),
         ]);
-        if (!cancelled) setData(await api.getToday());
+        if (!cancelled) {
+          setData(await api.getToday({ date, brief: 'fast' }));
+        }
+      } finally {
+        if (!cancelled) setSyncing(false);
+      }
+    };
+
+    const refresh = async (opts?: { loadBrief?: boolean; syncWearables?: boolean }) => {
+      if (document.hidden) return;
+      try {
+        const next = await api.getToday({ brief: 'fast' });
+        if (cancelled) return;
+        setData(next);
+        setError('');
+        if (opts?.loadBrief) void loadBrief(next.date);
+        if (opts?.syncWearables) void syncWearables(next.date);
       } catch (e) {
         if (!cancelled) setError(String(e));
       }
     };
 
-    void refresh();
+    void refresh({ loadBrief: true, syncWearables: true });
     const interval = setInterval(() => refresh(), LIVE_REFRESH_MS);
-    const onVisible = () => { if (!document.hidden) void refresh(); };
+    const onVisible = () => {
+      if (!document.hidden) void refresh({ syncWearables: true });
+    };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
@@ -60,7 +100,7 @@ export default function TodayPage() {
     }
   }, [data?.date, data?.wearable.trend, selectedWhoopDay]);
 
-  if (error) return <Alert tone="error">{error}</Alert>;
+  if (error && !data) return <Alert tone="error">{error}</Alert>;
   if (!data) return <TodaySkeleton />;
 
   const strainMax = data.whoopScales.strainMax;
@@ -88,7 +128,12 @@ export default function TodayPage() {
 
   return (
     <div className="trn-page tod-page hero-page-ambient">
-      <TodayHeader data={data} syncLabel={syncLabel} strainMax={strainMax} />
+      <TodayHeader
+        data={data}
+        syncLabel={syncLabel}
+        strainMax={strainMax}
+        syncing={syncing}
+      />
 
       <div className="tod-above-fold">
         <TodayHero
@@ -103,6 +148,8 @@ export default function TodayPage() {
           strainScore={data.wearable.strainScore}
           strainMax={strainMax}
           whoopConnected={data.wearable.whoopConnected}
+          briefLoading={briefLoading}
+          syncing={syncing}
         />
       </div>
 
@@ -118,6 +165,7 @@ export default function TodayPage() {
             showSleepEmpty={showSleepEmpty}
             sleepDateLabel={sleepDateLabel}
             footerSleepHours={footerSleepHours}
+            syncing={syncing}
           />
           <TodayTrainingCard
             training={data.training}
@@ -126,6 +174,7 @@ export default function TodayPage() {
             strainMax={strainMax}
             whoopConnected={data.wearable.whoopConnected}
             stravaConnected={Boolean(data.cardio?.connected)}
+            syncing={syncing}
           />
         </div>
       </div>
@@ -179,7 +228,7 @@ export default function TodayPage() {
         )}
       </div>
 
-      <TodayBrief data={data} />
+      <TodayBrief data={data} briefLoading={briefLoading} />
     </div>
   );
 }

@@ -1257,8 +1257,8 @@
   background: var(--surface-0);
 }
 
-.tod-source-whoop { color: #c9a227; border-color: rgba(201, 162, 39, 0.35); }
-.tod-source-strava { color: #fc4c02; border-color: rgba(252, 76, 2, 0.35); }
+.tod-source-whoop { color: #ffffff; border-color: rgba(255, 255, 255, 0.32); background: rgba(0, 0, 0, 0.35); }
+.tod-source-strava { color: var(--strava-orange); border-color: var(--strava-orange-muted); }
 .tod-source-logged { color: var(--accent-text); border-color: rgba(45, 212, 191, 0.3); }
 
 .tod-coach-note {
@@ -1484,8 +1484,8 @@
   background: var(--surface-0);
 }
 
-.tod-page .activity-source-whoop { color: #c9a227; border-color: rgba(201, 162, 39, 0.35); }
-.tod-page .activity-source-strava { color: #fc4c02; border-color: rgba(252, 76, 2, 0.35); }
+.tod-page .activity-source-whoop { color: #ffffff; border-color: rgba(255, 255, 255, 0.32); background: rgba(0, 0, 0, 0.35); }
+.tod-page .activity-source-strava { color: var(--strava-orange); border-color: var(--strava-orange-muted); }
 .tod-page .activity-source-logged { color: var(--accent-text); border-color: rgba(45, 212, 191, 0.3); }
 
 /* Coach */
@@ -2009,6 +2009,36 @@
 .tod-skeleton-brief {
   min-height: 140px;
   border-radius: var(--radius);
+}
+
+.tod-sync-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.tod-panel-metrics-syncing {
+  opacity: 0.72;
+}
+
+.tod-hero-headline-loading {
+  opacity: 0.88;
+}
+
+.tod-brief-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: 0.45rem;
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 /* Dark — solid black bento cards (no grey slabs) */

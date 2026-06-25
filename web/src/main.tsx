@@ -12,6 +12,8 @@ import './styles/nutrition.css';
 import './styles/progress.css';
 import './styles/onboarding.css';
 import './styles/landing.css';
+import './styles/strava-brand.css';
+import './styles/whoop-brand.css';
 import './styles/profile-timeline.css';
 import './styles/profile.css';
 import React from 'react';

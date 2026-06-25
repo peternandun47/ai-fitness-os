@@ -1,17 +1,12 @@
 /**
- * Unified chat — one LLM turn with full athlete context.
+ * Unified chat — LLM triage + tiered coach/action calls (sequential or parallel).
  */
 
-import { CHAT_AGENT_SCHEMA } from '@ai-fitness-os/shared';
-import OpenAI from 'openai';
-import { CHAT_AGENT_SYSTEM_PROMPT } from '../prompts';
 import { buildAthleteContext, formatAthleteContextForChat } from './athlete-context';
-import { buildCoachApiMessages } from './coach-messages';
 import {
   applyMemoryUpdates,
   formatMemoryForLlm,
   loadCoachMemory,
-  recordLogTurnMemory,
   type MemoryUpdate,
 } from './coach-memory';
 import { getCoachChatContextConfig, buildCoachChatContextForLlm } from './coach-chat-context';
@@ -22,8 +17,20 @@ import {
   logSoreness,
 } from './ledger';
 import { queryOne } from '../db/client';
-import { isLlmConfigured, llmModel, logLlmError } from './llm-config';
-import { jsonSchemaResponseFormat } from './llm-response-format';
+import { fetchChatContextExtras, type ContextSlice } from './chat-context-retrieval';
+import {
+  callActionLlm,
+  callCoachLlm,
+  collectStreamMemoryUpdates,
+  extractMemoryFromUserTurn,
+  mergeChatLlmOutputs,
+  runChatLlmPipeline,
+  streamCoachText,
+  triageChatTurn,
+  type ChatPlan,
+  type ChatTriageResult,
+} from './chat-llm';
+import { isLlmConfigured, logLlmError } from './llm-config';
 import { invalidateTodayBriefCache } from './today-insights-llm';
 import { getChatHistory } from './ui-context';
 import {
@@ -44,9 +51,8 @@ export interface UnifiedChatOptions {
   requestType?: string;
   contextPrefix?: string;
   channel?: 'main' | 'profile';
+  profileCoach?: boolean;
 }
-
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
 
 export interface UnifiedChatResult {
   response: string;
@@ -101,7 +107,49 @@ async function loadChatContext(
     preloadedState: state,
   });
 
-  return { athleteCtx, chatHistory, state, dailyLogId: state.dailyLog?.id };
+  return { athleteCtx, chatHistory, memoryContext: formatMemoryForLlm(coachMemory) };
+}
+
+async function prepareChatTurn(
+  userId: string,
+  date: string,
+  message: string,
+  opts?: UnifiedChatOptions
+) {
+  const { athleteCtx, chatHistory, memoryContext } = await loadChatContext(userId, date, message, opts);
+  const profileCoach = Boolean(opts?.profileCoach || opts?.channel === 'profile');
+
+  let triage: ChatTriageResult = { plan: 'coach', contextSlices: [] };
+  if (!profileCoach) {
+    triage = await triageChatTurn(message, chatHistory);
+  }
+
+  let contextBlock = formatAthleteContextForChat(athleteCtx, {
+    skipUserQuestion: true,
+    skipRecentChat: Boolean(chatHistory.length),
+  });
+  if (opts?.contextPrefix) {
+    contextBlock = `${opts.contextPrefix}\n\n${contextBlock}`;
+  }
+
+  let contextSlicesApplied: ContextSlice[] = [];
+  if (!profileCoach && triage.contextSlices.length) {
+    const extras = await fetchChatContextExtras(userId, date, triage.contextSlices);
+    if (extras.text) {
+      contextBlock = `${contextBlock}\n\n${extras.text}`;
+      contextSlicesApplied = extras.slices;
+    }
+  }
+
+  return {
+    athleteCtx,
+    chatHistory,
+    memoryContext,
+    contextBlock,
+    triage,
+    profileCoach,
+    contextSlicesApplied,
+  };
 }
 
 async function processChatFallback(
@@ -124,70 +172,28 @@ async function processChatFallback(
   };
 }
 
-export async function processUnifiedChat(
+async function executeChatActions(
   userId: string,
-  message: string,
   date: string,
-  opts?: UnifiedChatOptions
-): Promise<UnifiedChatResult> {
-  if (!isLlmConfigured()) {
-    return processChatFallback('no_api_key');
-  }
-
-  const { athleteCtx, chatHistory } = await loadChatContext(userId, date, message, opts);
-  let contextBlock = formatAthleteContextForChat(athleteCtx, {
-    skipUserQuestion: true,
-    skipRecentChat: Boolean(chatHistory.length),
-  });
-  if (opts?.contextPrefix) {
-    contextBlock = `${opts.contextPrefix}\n\n${contextBlock}`;
-  }
-
-  let raw: Record<string, unknown>;
-
-  try {
-    const apiMessages = buildCoachApiMessages(
-      CHAT_AGENT_SYSTEM_PROMPT,
-      contextBlock,
-      chatHistory,
-      message
-    );
-    const response = await openai.chat.completions.create({
-      model: llmModel(),
-      messages: apiMessages,
-      response_format: jsonSchemaResponseFormat(CHAT_AGENT_SCHEMA, 'chat-agent'),
-    });
-    raw = JSON.parse(response.choices[0]?.message?.content || '{}');
-  } catch (err) {
-    logLlmError('chat-agent', err);
-    return processChatFallback('llm_error', err);
-  }
-
-  const memoryUpdates = mapMemoryUpdates(raw.memory_updates);
-  const memoryApplied =
-    memoryUpdates.length ? await applyMemoryUpdates(userId, memoryUpdates, date) : [];
-
-  const logLines: string[] = [];
-  const metadata: Record<string, unknown> = {
-    mode: 'unified',
-    memoryApplied,
-    actions: [] as string[],
-  };
-
+  message: string,
+  raw: Record<string, unknown>,
+  activityNotes: string[],
+  metadata: Record<string, unknown>
+) {
   if (raw.approve_weekly_review) {
     try {
       const approved = await approveWeeklyReviewFromChat(userId, message);
-      logLines.push(approved.message);
+      activityNotes.push(approved.message);
       metadata.actions = [...(metadata.actions as string[]), 'weekly_review_approve'];
       metadata.weeklyReviewApproved = true;
       metadata.weekStartDate = approved.weekStartDate;
       metadata.newCalories = approved.newCalories;
     } catch (e) {
-      logLines.push(String(e instanceof Error ? e.message : e));
+      activityNotes.push(String(e instanceof Error ? e.message : e));
     }
   } else if (raw.request_weekly_review) {
     const review = await generateWeeklyReview(userId);
-    logLines.push(formatWeeklyReviewChatResponse(review));
+    metadata.weeklyReviewText = formatWeeklyReviewChatResponse(review);
     metadata.actions = [...(metadata.actions as string[]), 'weekly_review'];
     metadata.weeklyReviewId = review.id;
     metadata.narrative = review.narrative;
@@ -205,7 +211,7 @@ export async function processUnifiedChat(
     ...foodDiary,
     userMessage: message,
   });
-  logLines.push(...foodLines);
+  activityNotes.push(...foodLines);
   Object.assign(metadata, diaryMeta);
   if (Array.isArray(diaryMeta.actions)) {
     metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryMeta.actions])];
@@ -214,7 +220,7 @@ export async function processUnifiedChat(
   if (raw.log_workout && typeof raw.log_workout === 'object') {
     try {
       const result = await logWorkoutFromStructured(userId, raw.log_workout, 'chat');
-      logLines.push(
+      activityNotes.push(
         formatWorkoutLogMessage(
           result.session,
           result.whoopLink,
@@ -227,7 +233,7 @@ export async function processUnifiedChat(
       metadata.workoutId = result.workoutId;
       invalidateTodayBriefCache(userId);
     } catch (e) {
-      logLines.push(`Couldn't save that workout: ${e instanceof Error ? e.message : e}`);
+      activityNotes.push(`Couldn't save that workout: ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -235,11 +241,11 @@ export async function processUnifiedChat(
   if (soreness?.entries.length) {
     try {
       await logSoreness(userId, soreness.entries);
-      logLines.push(formatSorenessLogMessage(soreness.entries));
+      activityNotes.push(formatSorenessLogMessage(soreness.entries));
       metadata.actions = [...(metadata.actions as string[]), 'log_soreness'];
       invalidateTodayBriefCache(userId);
     } catch (e) {
-      logLines.push(`Couldn't save soreness: ${e instanceof Error ? e.message : e}`);
+      activityNotes.push(`Couldn't save soreness: ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -247,18 +253,169 @@ export async function processUnifiedChat(
   if (injury) {
     try {
       const line = await upsertInjuryFromChat(userId, injury);
-      logLines.push(line);
+      activityNotes.push(line);
       metadata.actions = [...(metadata.actions as string[]), 'injury_update'];
       invalidateTodayBriefCache(userId);
     } catch (e) {
-      logLines.push(`Couldn't update injury: ${e instanceof Error ? e.message : e}`);
+      activityNotes.push(`Couldn't update injury: ${e instanceof Error ? e.message : e}`);
     }
   }
+}
 
-  const coachOut = typeof raw.coach_message === 'string' ? raw.coach_message.trim() : 'Got it.';
-  const response = logLines.length > 0 ? `${logLines.join('\n\n')}\n\n${coachOut}` : coachOut;
+export async function processUnifiedChat(
+  userId: string,
+  message: string,
+  date: string,
+  opts?: UnifiedChatOptions
+): Promise<UnifiedChatResult> {
+  if (!isLlmConfigured()) {
+    return processChatFallback('no_api_key');
+  }
 
-  await recordLogTurnMemory(userId, message, response);
+  const profileCoach = Boolean(opts?.profileCoach || opts?.channel === 'profile');
+  const prepared = await prepareChatTurn(userId, date, message, opts);
+  const { chatHistory, contextBlock, triage, contextSlicesApplied } = prepared;
+
+  let raw: Record<string, unknown>;
+  let triagePlan: string = profileCoach ? 'profile_coach' : triage.plan;
+
+  try {
+    if (profileCoach) {
+      raw = await callCoachLlm(contextBlock, chatHistory, message);
+      raw = { ...raw, memory_updates: raw.memory_updates ?? [] };
+    } else {
+      const bundle = await runChatLlmPipeline(triage, message, contextBlock, chatHistory);
+      raw = mergeChatLlmOutputs(bundle);
+    }
+  } catch (err) {
+    logLlmError(profileCoach ? 'chat-coach' : 'chat-pipeline', err);
+    return processChatFallback('llm_error', err);
+  }
+
+  const memoryUpdates = mapMemoryUpdates(raw.memory_updates);
+  const memoryApplied =
+    memoryUpdates.length ? await applyMemoryUpdates(userId, memoryUpdates, date) : [];
+
+  const activityNotes: string[] = [];
+  const metadata: Record<string, unknown> = {
+    mode: profileCoach ? 'profile_coach' : 'pipeline',
+    triagePlan,
+    contextSlices: contextSlicesApplied,
+    memoryApplied,
+    actions: [] as string[],
+    activityNotes,
+  };
+
+  if (!profileCoach) {
+    await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+  }
+
+  const coachOut = typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '';
+  const response = coachOut || (activityNotes.length ? 'Done.' : 'Got it.');
 
   return { response, metadata };
+}
+
+export type ChatStreamEvent =
+  | { type: 'token'; text: string }
+  | { type: 'meta'; metadata: Record<string, unknown> }
+  | { type: 'done'; response: string; metadata: Record<string, unknown> }
+  | { type: 'error'; error: string };
+
+/** Stream coach tokens; run triage + actions in parallel when needed. */
+export async function* processUnifiedChatStream(
+  userId: string,
+  message: string,
+  date: string,
+  opts?: UnifiedChatOptions
+): AsyncGenerator<ChatStreamEvent> {
+  if (!isLlmConfigured()) {
+    const fallback = await processChatFallback('no_api_key');
+    yield { type: 'token', text: fallback.response };
+    yield { type: 'done', response: fallback.response, metadata: fallback.metadata };
+    return;
+  }
+
+  const prepared = await prepareChatTurn(userId, date, message, opts);
+  const { chatHistory, memoryContext, contextBlock, triage, profileCoach, contextSlicesApplied } =
+    prepared;
+
+  const activityNotes: string[] = [];
+  let triagePlan: ChatPlan | 'profile_coach' = profileCoach ? 'profile_coach' : triage.plan;
+  let coachText = '';
+  let actionRaw: Record<string, unknown> | undefined;
+
+  const metadata: Record<string, unknown> = {
+    mode: profileCoach ? 'profile_coach' : 'pipeline_stream',
+    triagePlan,
+    contextSlices: contextSlicesApplied,
+    memoryApplied: [] as string[],
+    actions: [] as string[],
+    activityNotes,
+  };
+
+  try {
+    const needsAction = !profileCoach && (triage.plan === 'actions' || triage.plan === 'both');
+    const needsCoachStream =
+      profileCoach || triage.plan === 'coach' || triage.plan === 'both';
+
+    const actionPromise = needsAction
+      ? callActionLlm(contextBlock, chatHistory, message, triage.plan === 'both').then(async (raw) => {
+          actionRaw = raw;
+          await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+        })
+      : null;
+
+    const userMemoryPromise =
+      needsCoachStream || profileCoach
+        ? extractMemoryFromUserTurn(message, memoryContext, contextBlock)
+        : null;
+
+    if (needsCoachStream) {
+      for await (const token of streamCoachText(contextBlock, chatHistory, message)) {
+        coachText += token;
+        yield { type: 'token', text: token };
+      }
+    }
+
+    if (actionPromise) await actionPromise;
+
+    if (triage.plan === 'actions' && actionRaw) {
+      coachText = typeof actionRaw.coach_message === 'string' ? actionRaw.coach_message.trim() : '';
+      if (coachText) yield { type: 'token', text: coachText };
+    }
+
+    if (needsCoachStream || profileCoach) {
+      const memoryUpdates = mapMemoryUpdates(
+        await collectStreamMemoryUpdates(
+          message,
+          coachText,
+          memoryContext,
+          contextBlock,
+          userMemoryPromise
+        )
+      );
+      if (memoryUpdates.length) {
+        metadata.memoryApplied = await applyMemoryUpdates(userId, memoryUpdates, date);
+      }
+    } else {
+      const memoryUpdates = mapMemoryUpdates(
+        await extractMemoryFromUserTurn(message, memoryContext, contextBlock)
+      );
+      if (memoryUpdates.length) {
+        metadata.memoryApplied = await applyMemoryUpdates(userId, memoryUpdates, date);
+      }
+    }
+
+    metadata.activityNotes = activityNotes;
+    yield { type: 'meta', metadata: { ...metadata } };
+
+    const response = coachText.trim() || (activityNotes.length ? 'Done.' : 'Got it.');
+    yield { type: 'done', response, metadata };
+  } catch (err) {
+    logLlmError('chat-stream', err);
+    const fallback = await processChatFallback('llm_error', err);
+    yield { type: 'error', error: fallback.response };
+    yield { type: 'done', response: fallback.response, metadata: fallback.metadata };
+  }
 }

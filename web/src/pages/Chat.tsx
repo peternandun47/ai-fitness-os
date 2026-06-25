@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
-import { api, type TodayResponse } from '../lib/api';
+import { api, type ChatMessagePayload, type TodayResponse } from '../lib/api';
 import { ChatSkeleton } from '../components/ChatSkeleton';
 import { CoachMessage } from '../components/coach/CoachMessage';
 import { CoachComposer } from '../components/coach/CoachComposer';
@@ -9,12 +9,23 @@ import { TypingIndicator } from '../components/coach/TypingIndicator';
 import { ContextBar } from '../components/ui/ContextBar';
 import { Alert } from '../components/ui/Alert';
 
-interface Msg {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
+interface Msg extends ChatMessagePayload {
   isNew?: boolean;
-  actions?: Array<{ type: string; label: string; weekStartDate?: string; calorieChange?: number }>;
+  streaming?: boolean;
+}
+
+function parseChatMetadata(metadata: Record<string, unknown> | undefined): Partial<Msg> {
+  if (!metadata) return {};
+  const activityNotes = Array.isArray(metadata.activityNotes)
+    ? metadata.activityNotes.filter((n): n is string => typeof n === 'string')
+    : undefined;
+  const weeklyReviewText =
+    typeof metadata.weeklyReviewText === 'string' ? metadata.weeklyReviewText : undefined;
+  const weeklyReviewActions = metadata.weeklyReviewActions;
+  const actions = Array.isArray(weeklyReviewActions)
+    ? (weeklyReviewActions as Msg['actions'])
+    : undefined;
+  return { activityNotes, weeklyReviewText, actions };
 }
 
 export default function ChatPage() {
@@ -27,7 +38,7 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
   const [error, setError] = useState('');
-  const [typingMessageId, setTypingMessageId] = useState<string | null>(null);
+  const [streamingId, setStreamingId] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -43,6 +54,9 @@ export default function ChatPage() {
           id: m.id,
           role: m.role,
           content: m.content,
+          activityNotes: m.activityNotes,
+          weeklyReviewText: m.weeklyReviewText,
+          actions: m.actions,
         }));
         if (boot.greeting) {
           loaded.unshift({ id: 'greeting', role: 'assistant', content: boot.greeting });
@@ -58,8 +72,12 @@ export default function ChatPage() {
     if (!bootLoading) scrollToBottom('auto');
   }, [bootLoading, scrollToBottom]);
 
+  const updateAssistant = useCallback((id: string, patch: Partial<Msg>) => {
+    setMessages((m) => m.map((msg) => (msg.id === id ? { ...msg, ...patch } : msg)));
+  }, []);
+
   const send = async (text: string) => {
-    if (!text.trim() || loading || typingMessageId) return;
+    if (!text.trim() || loading || streamingId) return;
 
     const userMsg: Msg = {
       id: Date.now().toString(),
@@ -67,43 +85,59 @@ export default function ChatPage() {
       content: text.trim(),
       isNew: true,
     };
-    setMessages((m) => [...m, userMsg]);
+    const assistantId = (Date.now() + 1).toString();
+
+    setMessages((m) => [
+      ...m,
+      userMsg,
+      {
+        id: assistantId,
+        role: 'assistant',
+        content: '',
+        streaming: true,
+        isNew: true,
+      },
+    ]);
     setInput('');
     setLoading(true);
+    setStreamingId(assistantId);
     scrollToBottom();
 
     try {
-      const res = await api.chat(text.trim());
-      const actions = Array.isArray(res.metadata?.actions)
-        ? (res.metadata.actions as Msg['actions'])
-        : undefined;
-      const assistantId = (Date.now() + 1).toString();
-      setMessages((m) => [
-        ...m,
-        {
-          id: assistantId,
-          role: 'assistant',
-          content: res.response,
-          actions,
-          isNew: true,
+      await api.chatStream(text.trim(), {
+        onToken: (token) => {
+          setMessages((m) =>
+            m.map((msg) =>
+              msg.id === assistantId ? { ...msg, content: msg.content + token } : msg
+            )
+          );
+          scrollToBottom('auto');
         },
-      ]);
-      setTypingMessageId(assistantId);
+        onMeta: (metadata) => {
+          updateAssistant(assistantId, parseChatMetadata(metadata));
+        },
+        onError: (err) => {
+          updateAssistant(assistantId, { content: err, streaming: false });
+        },
+        onDone: () => {
+          updateAssistant(assistantId, { streaming: false });
+          setStreamingId(null);
+        },
+      });
       const todayData = await api.getToday();
       setToday(todayData);
     } catch (e) {
-      const errId = (Date.now() + 1).toString();
-      setMessages((m) => [
-        ...m,
-        { id: errId, role: 'assistant', content: `Error: ${e}`, isNew: true },
-      ]);
-      setTypingMessageId(errId);
+      updateAssistant(assistantId, {
+        content: `Error: ${e}`,
+        streaming: false,
+      });
+      setStreamingId(null);
     } finally {
       setLoading(false);
     }
   };
 
-  const composerBusy = loading || typingMessageId != null;
+  const composerBusy = loading || streamingId != null;
 
   if (bootLoading) return <ChatSkeleton />;
   if (error) return <Alert tone="error">{error}</Alert>;
@@ -120,34 +154,48 @@ export default function ChatPage() {
               role={m.role}
               content={m.content}
               isNew={m.isNew}
-              animateAssistant={m.role === 'assistant' && m.id === typingMessageId}
-              onTypewriterComplete={() => {
-                setTypingMessageId((current) => (current === m.id ? null : current));
-                scrollToBottom();
-              }}
-              onTypewriterTick={() => scrollToBottom('auto')}
+              isStreaming={m.streaming}
             >
-              {m.role === 'assistant' &&
-                m.actions &&
-                m.actions.length > 0 &&
-                typingMessageId !== m.id && (
-                  <div className="coach-msg-actions coach-msg-actions-enter">
-                    {m.actions.map((action) => (
-                      <button
-                        key={action.type}
-                        type="button"
-                        className="coach-action-btn"
-                        onClick={() => send('approve adjustment')}
-                      >
-                        {action.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+              {m.role === 'assistant' && (
+                <>
+                  {m.weeklyReviewText && !m.streaming && (
+                    <div className="coach-activity-panel coach-activity-panel-enter">
+                      {m.weeklyReviewText.split('\n').map((line, i) => (
+                        <p key={i} className={line.startsWith('**') ? 'coach-activity-panel-heading' : undefined}>
+                          {line.replace(/\*\*/g, '')}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  {m.activityNotes && m.activityNotes.length > 0 && (
+                    <div className="coach-activity-notes coach-activity-notes-enter">
+                      {m.activityNotes.map((note, i) => (
+                        <span key={i} className="coach-activity-chip">
+                          {note}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {m.actions && m.actions.length > 0 && !m.streaming && (
+                    <div className="coach-msg-actions coach-msg-actions-enter">
+                      {m.actions.map((action) => (
+                        <button
+                          key={action.type}
+                          type="button"
+                          className="coach-action-btn"
+                          onClick={() => send('approve adjustment')}
+                        >
+                          {action.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
             </CoachMessage>
           ))}
 
-          {loading && (
+          {loading && !streamingId && (
             <div className="coach-msg coach-msg-assistant coach-msg-enter">
               <div className="coach-avatar" aria-hidden>AF</div>
               <div className="coach-msg-body">

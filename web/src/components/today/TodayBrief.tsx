@@ -163,7 +163,7 @@ function mergeInsights(rules: InsightChip[], signals: InsightChip[]): InsightChi
   return merged;
 }
 
-export function TodayBrief({ data }: { data: TodayResponse }) {
+export function TodayBrief({ data, briefLoading = false }: { data: TodayResponse; briefLoading?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const brief = data.coachBrief;
   const hasSections = brief?.sections && brief.sections.length > 0;
@@ -188,6 +188,12 @@ export function TodayBrief({ data }: { data: TodayResponse }) {
         aria-expanded={expanded}
       >
         <span className="tod-brief-toggle-label">Daily brief</span>
+        {briefLoading && (
+          <span className="tod-brief-status" role="status">
+            <span className="tod-sync-pulse" aria-hidden />
+            Enhancing…
+          </span>
+        )}
         {confidencePct != null && (
           <span className="tod-brief-confidence" title="Data confidence for today's plan">
             {confidencePct}% data
@@ -259,9 +265,6 @@ export function TodayBrief({ data }: { data: TodayResponse }) {
         </div>
       )}
 
-      {data.calorieAdjustmentReason && (
-        <p className="tod-brief-footnote">{data.calorieAdjustmentReason}</p>
-      )}
         </>
       )}
     </section>

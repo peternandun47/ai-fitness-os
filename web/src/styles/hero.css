@@ -487,6 +487,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.cal-burn-composition-logged {
+  color: var(--text-secondary);
+  font-weight: 650;
+}
+
 .cal-burn-stack-goal-deficit {
   overflow: hidden;
 }

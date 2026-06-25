@@ -403,7 +403,7 @@ button, input, textarea, select { font-family: inherit; font-size: inherit; colo
 }
 
 .activity-source-whoop { color: #c9a227; border-color: rgba(201, 162, 39, 0.35); }
-.activity-source-strava { color: #fc4c02; border-color: rgba(252, 76, 2, 0.35); }
+.activity-source-strava { color: var(--strava-orange); border-color: var(--strava-orange-muted); }
 .activity-source-logged { color: var(--accent, #2563eb); border-color: rgba(37, 99, 235, 0.35); }
 
 /* Strava block */

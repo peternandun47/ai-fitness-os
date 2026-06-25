@@ -16,7 +16,7 @@ const TYPE_LABELS: Record<ProfileTimelineEvent['type'], string> = {
 
 const PLAN_TYPES = new Set<ProfileTimelineEvent['type']>(['target_change', 'phase', 'onboarding']);
 
-const EMPTY_RANGE = { start: '', end: '', today: '', months: 12, pastMonths: 6, futureMonths: 6 };
+const EMPTY_RANGE = { start: '', end: '', today: '', months: 6, pastMonths: 6, futureMonths: 0 };
 
 const EMPTY_TARGET = {
   weightKg: null,
@@ -75,6 +75,13 @@ export function ProfileTimeline({ data }: { data: ProfileTimelineResponse }) {
         <div>
           <p className="ptl-eyebrow">Progress</p>
           <h2 className="ptl-heading">Timeline</h2>
+          {range.months > 0 && (
+            <p className="ptl-header-range">
+              {range.futureMonths > 0
+                ? `${range.pastMonths} months back · ${range.futureMonths} months ahead`
+                : `Last ${range.pastMonths} months`}
+            </p>
+          )}
         </div>
         <Link to="/progress" className="ptl-header-link">Weekly review</Link>
       </header>

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { api, type ProfileSnapshot, type ProfileUpdatePayload, type ProfileTimelineResponse } from '../lib/api';
 import { ProfileChatPanel } from '../components/ProfileChatPanel';
 import { ProfileTimeline } from '../components/ProfileTimeline';
 import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
 import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
 import { Input, TextArea } from '../components/ui/Input';
 import { Panel } from '../components/ui/Panel';
@@ -16,6 +17,17 @@ const PHASES = [
 
 function phaseLabel(value: string) {
   return PHASES.find((p) => p.value === value)?.label ?? value;
+}
+
+function formFingerprint(form: ReturnType<typeof snapshotToForm>): string {
+  return JSON.stringify(form);
+}
+
+function formatWeightLoggedAt(iso: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function snapshotToForm(s: ProfileSnapshot) {
@@ -39,17 +51,29 @@ function snapshotToForm(s: ProfileSnapshot) {
 
 export default function ProfilePage() {
   const [form, setForm] = useState(() => snapshotToForm(emptySnapshot()));
+  const [savedFingerprint, setSavedFingerprint] = useState(() => formFingerprint(snapshotToForm(emptySnapshot())));
   const [injuries, setInjuries] = useState<Array<{ body_area: string; status: string; description: string }>>([]);
   const [timeline, setTimeline] = useState<ProfileTimelineResponse | null>(null);
+  const [weightLoggedAt, setWeightLoggedAt] = useState<string | null>(null);
+  const [timelineOpen, setTimelineOpen] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loggingWeight, setLoggingWeight] = useState(false);
   const [msg, setMsg] = useState('');
+  const basicsRef = useRef<HTMLDivElement>(null);
+  const goalsRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
+
+  const dirty = useMemo(() => formFingerprint(form) !== savedFingerprint, [form, savedFingerprint]);
 
   const loadProfile = useCallback(async () => {
     const [p, tl] = await Promise.all([api.getProfile(), api.getProfileTimeline()]);
     setTimeline(tl);
     if (p.snapshot) {
-      setForm(snapshotToForm(p.snapshot));
+      const next = snapshotToForm(p.snapshot);
+      setForm(next);
+      setSavedFingerprint(formFingerprint(next));
+      setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
       setInjuries(
         p.snapshot.injuries.map((i) => ({
           body_area: i.bodyArea,
@@ -92,12 +116,16 @@ export default function ProfilePage() {
     setSaving(true);
     setMsg('');
     try {
+      const parsedWeight = form.weightKg ? parseFloat(form.weightKg) : undefined;
       const payload: ProfileUpdatePayload = {
         name: form.name.trim() || undefined,
         sex: form.sex,
         birthDate: form.birthDate || undefined,
         heightCm: form.heightCm ? parseFloat(form.heightCm) : undefined,
-        weightKg: form.weightKg ? parseFloat(form.weightKg) : undefined,
+        weightKg:
+          parsedWeight != null && Number.isFinite(parsedWeight) && parsedWeight > 0
+            ? parsedWeight
+            : undefined,
         phaseType: form.phaseType,
         targetWeightKg: form.targetWeightKg ? parseFloat(form.targetWeightKg) : undefined,
         targetDate: form.targetDate || null,
@@ -105,14 +133,16 @@ export default function ProfilePage() {
         strengthGoalNotes: form.strengthGoalNotes.trim() || undefined,
         baseCalories: form.baseCalories ? parseInt(form.baseCalories, 10) : undefined,
         baseProtein: form.baseProtein ? parseInt(form.baseProtein, 10) : undefined,
-        legDayBump: form.legDayBump ? parseInt(form.legDayBump, 10) : undefined,
         sports: form.sports
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean),
       };
       const res = await api.updateProfile(payload);
-      setForm(snapshotToForm(res.snapshot));
+      const next = snapshotToForm(res.snapshot);
+      setForm(next);
+      setSavedFingerprint(formFingerprint(next));
+      setWeightLoggedAt(res.snapshot.body.weightLoggedAt);
       const tl = await api.getProfileTimeline();
       setTimeline(tl);
       setMsg('Profile saved.');
@@ -123,12 +153,41 @@ export default function ProfilePage() {
     }
   };
 
+  const logWeightOnly = async () => {
+    const w = parseFloat(form.weightKg);
+    if (!Number.isFinite(w) || w <= 0) {
+      setMsg('Enter a valid weight in kg first.');
+      return;
+    }
+    setLoggingWeight(true);
+    setMsg('');
+    try {
+      await api.logBodyweight(w);
+      const [p, tl] = await Promise.all([api.getProfile(), api.getProfileTimeline()]);
+      setTimeline(tl);
+      if (p.snapshot) {
+        const next = snapshotToForm(p.snapshot);
+        setForm(next);
+        setSavedFingerprint(formFingerprint(next));
+        setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
+      }
+      setMsg('Weight logged.');
+    } catch (e) {
+      setMsg(String(e));
+    } finally {
+      setLoggingWeight(false);
+    }
+  };
+
+  const scrollTo = (ref: React.RefObject<HTMLDivElement | null>) => {
+    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   if (loading) {
     return (
       <div className="ui-page profile-page">
         <div className="profile-page-ambient" aria-hidden />
         <PageHeader eyebrow="Profile" title="Loading…" />
-        <div className="ui-skeleton profile-skeleton-timeline" aria-hidden />
         <div className="profile-plan-grid">
           <div className="profile-plan-column">
             <div className="profile-panel-row">
@@ -149,25 +208,36 @@ export default function ProfilePage() {
       <PageHeader
         eyebrow="Profile"
         title="Your plan & details"
-        subtitle="Height, weight, goals, and calorie targets drive coaching and Today."
+        subtitle="Edit targets and body stats first — progress timeline below."
         chips={headerChips}
         actions={
           <div className="profile-header-actions">
             <HeaderLink to="/settings">Settings</HeaderLink>
-            <button type="button" className="ui-btn ui-btn-primary" onClick={save} disabled={saving}>
-              {saving ? 'Saving…' : 'Save profile'}
+            <HeaderLink to="/progress">Progress</HeaderLink>
+            <button type="button" className="ui-btn ui-btn-primary" onClick={save} disabled={saving || !dirty}>
+              {saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}
             </button>
           </div>
         }
       />
 
-      {msg && <Alert tone={msg === 'Profile saved.' ? 'success' : 'error'}>{msg}</Alert>}
+      <nav className="profile-jump" aria-label="Profile sections">
+        <button type="button" className="profile-jump-btn" onClick={() => scrollTo(basicsRef)}>
+          Basics
+        </button>
+        <button type="button" className="profile-jump-btn" onClick={() => scrollTo(goalsRef)}>
+          Goals
+        </button>
+        <button type="button" className="profile-jump-btn" onClick={() => scrollTo(progressRef)}>
+          Timeline
+        </button>
+      </nav>
 
-      {timeline && <ProfileTimeline data={timeline} />}
+      {msg && <Alert tone={msg.includes('saved') || msg.includes('logged') ? 'success' : 'error'}>{msg}</Alert>}
 
       <div className="profile-plan-grid">
         <div className="profile-plan-column">
-          <div className="profile-panel-row">
+          <div ref={basicsRef} className="profile-panel-row">
             <Panel title="Basics">
               <div className="profile-fields profile-fields-2">
                 <Input label="Name" value={form.name} onChange={(e) => setField('name', e.target.value)} />
@@ -188,23 +258,41 @@ export default function ProfilePage() {
                   value={form.heightCm}
                   onChange={(e) => setField('heightCm', e.target.value)}
                 />
-                <Input
-                  label="Weight (kg)"
-                  type="number"
-                  step="0.1"
-                  value={form.weightKg}
-                  onChange={(e) => setField('weightKg', e.target.value)}
-                />
+                <div className="profile-weight-field profile-field-wide">
+                  <div className="profile-weight-row">
+                    <Input
+                      label="Weight (kg)"
+                      type="number"
+                      step="0.1"
+                      value={form.weightKg}
+                      onChange={(e) => setField('weightKg', e.target.value)}
+                      hint="Logged weigh-ins feed Today and your timeline."
+                    />
+                    <Button
+                      type="button"
+                      variant="default"
+                      className="profile-weight-log-btn"
+                      onClick={logWeightOnly}
+                      disabled={loggingWeight}
+                    >
+                      {loggingWeight ? 'Logging…' : 'Log weight'}
+                    </Button>
+                  </div>
+                  {formatWeightLoggedAt(weightLoggedAt) && (
+                    <p className="profile-weight-logged">Last logged {formatWeightLoggedAt(weightLoggedAt)}</p>
+                  )}
+                </div>
               </div>
             </Panel>
 
             <Panel title="Calorie plan" accent="calories">
-              <div className="profile-fields profile-fields-3">
+              <div className="profile-fields profile-fields-2">
                 <Input
                   label="Base calories (kcal)"
                   type="number"
                   value={form.baseCalories}
                   onChange={(e) => setField('baseCalories', e.target.value)}
+                  hint="Your daily eat target on Today."
                 />
                 <Input
                   label="Daily protein (g)"
@@ -212,16 +300,11 @@ export default function ProfilePage() {
                   value={form.baseProtein}
                   onChange={(e) => setField('baseProtein', e.target.value)}
                 />
-                <Input
-                  label="Leg day bump (kcal)"
-                  type="number"
-                  value={form.legDayBump}
-                  onChange={(e) => setField('legDayBump', e.target.value)}
-                />
               </div>
             </Panel>
           </div>
 
+          <div ref={goalsRef}>
           <Panel title="Goals" accent="coach">
             <div className="profile-fields profile-fields-2">
               <SelectField label="Phase" value={form.phaseType} onChange={(e) => setField('phaseType', e.target.value)}>
@@ -275,6 +358,7 @@ export default function ProfilePage() {
               </div>
             </div>
           </Panel>
+          </div>
 
           {injuries.length > 0 && (
             <Panel title="Injuries & constraints" accent="recovery">
@@ -295,6 +379,30 @@ export default function ProfilePage() {
           <ProfileChatPanel onMemoryUpdate={() => void loadProfile()} />
         </aside>
       </div>
+
+      <div ref={progressRef} className="profile-timeline-wrap">
+        <div className="profile-timeline-toolbar">
+          <h2 className="profile-timeline-title">Progress timeline</h2>
+          <button
+            type="button"
+            className="profile-timeline-toggle"
+            onClick={() => setTimelineOpen((o) => !o)}
+            aria-expanded={timelineOpen}
+          >
+            {timelineOpen ? 'Hide' : 'Show'}
+          </button>
+        </div>
+        {timelineOpen && timeline && <ProfileTimeline data={timeline} />}
+      </div>
+
+      {dirty && (
+        <div className="profile-save-bar" role="status">
+          <span>Unsaved changes</span>
+          <button type="button" className="ui-btn ui-btn-primary" onClick={save} disabled={saving}>
+            {saving ? 'Saving…' : 'Save changes'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

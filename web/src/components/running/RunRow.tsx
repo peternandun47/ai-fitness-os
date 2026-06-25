@@ -12,15 +12,6 @@ export function RunRow({ run }: { run: RunningDashboardRun }) {
   const stravaUrl = run.stravaId != null ? `https://www.strava.com/activities/${run.stravaId}` : null;
   const strainLabel = run.whoopStrain != null ? formatStrain(run.whoopStrain) : null;
 
-  const titleNode =
-    stravaUrl != null ? (
-      <a href={stravaUrl} target="_blank" rel="noopener noreferrer" className="run-row-title run-row-title-link">
-        {title}
-      </a>
-    ) : (
-      <strong className="run-row-title">{title}</strong>
-    );
-
   return (
     <li className="run-row">
       <article className={`run-row-card${run.indoor ? ' run-row-card-indoor' : ''}`}>
@@ -36,7 +27,17 @@ export function RunRow({ run }: { run: RunningDashboardRun }) {
         <div className="run-row-body">
           <div className="run-row-head">
             <div className="run-row-title-wrap">
-              {titleNode}
+              <strong className="run-row-title">{title}</strong>
+              {stravaUrl != null ? (
+                <a
+                  href={stravaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="run-strava-view-link"
+                >
+                  View on Strava
+                </a>
+              ) : null}
               <div className="run-row-badges">
                 {run.indoor && <span className="run-badge">Indoor</span>}
                 {run.commute && <span className="run-badge">Commute</span>}

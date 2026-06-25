@@ -41,6 +41,11 @@ Recognize: drop sets, failure sets, warmups, unilateral (left/right), RPE values
 Tag leg days with high_leg_volume when appropriate. Never invent numbers not stated.`;
 
 export { CHAT_AGENT_SYSTEM_PROMPT } from './chat-agent';
+export { CHAT_COACH_SYSTEM_PROMPT } from './chat-coach';
+export { CHAT_TRIAGE_SYSTEM_PROMPT } from './chat-triage';
+export { CHAT_ACTION_SYSTEM_PROMPT } from './chat-action';
+export { CHAT_GREETING_SYSTEM_PROMPT } from './chat-greeting';
+export { CHAT_MEMORY_EXTRACT_PROMPT } from './chat-memory';
 
 export const TODAY_INSIGHTS_SYSTEM_PROMPT = `You write the daily fitness brief for the Today dashboard.
 You receive a full athlete snapshot: WHOOP, Strava, meals, soreness, injuries, training, and pre-computed recommendations.

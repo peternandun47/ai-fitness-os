@@ -113,7 +113,7 @@
   left: 42%;
   width: min(36vw, 360px);
   height: min(36vw, 360px);
-  background: radial-gradient(circle, rgba(252, 76, 2, 0.1) 0%, transparent 72%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--strava-orange) 10%, transparent) 0%, transparent 72%);
   transform: translate(
     calc((var(--pointer-x) - 0.5) * 180px),
     calc((var(--pointer-y) - 0.5) * -130px)
@@ -156,7 +156,7 @@
 }
 
 [data-theme="light"] .landing-ambient-orb-strava {
-  background: radial-gradient(circle, rgba(252, 76, 2, 0.08) 0%, transparent 72%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--strava-orange) 8%, transparent) 0%, transparent 72%);
 }
 
 [data-theme="light"] .landing-ambient-cursor {
@@ -939,13 +939,25 @@
 }
 
 .landing-integration-logo-whoop {
-  background: linear-gradient(135deg, #0d0d0d, #2a2a2a);
-  color: #d4a012;
-  border: 1px solid color-mix(in srgb, #d4a012 35%, transparent);
+  background: #000000;
+  color: #ffffff;
+  border: 1px solid color-mix(in srgb, #ffffff 14%, transparent);
+}
+
+.landing-integration-logo-wordmark {
+  width: auto;
+  min-width: 2.5rem;
+  padding: 0 0.45rem;
+  font-size: 0.48rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .landing-integration-logo-strava {
-  background: linear-gradient(135deg, #fc4c02, #e34402);
+  background: #000000;
+  color: #ffffff;
+  padding: 0 0.4rem;
 }
 
 .landing-integration-logo-garmin {
@@ -996,19 +1008,20 @@
 }
 
 .landing-integration-whoop {
-  border-color: color-mix(in srgb, #d4a012 28%, var(--border-subtle));
+  border-color: color-mix(in srgb, #283339 55%, var(--border-subtle));
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, #d4a012 9%, transparent),
+    color-mix(in srgb, #283339 22%, transparent),
+    color-mix(in srgb, #101518 18%, transparent),
     color-mix(in srgb, var(--glass-bg) 72%, transparent)
   );
 }
 
 .landing-integration-strava {
-  border-color: color-mix(in srgb, #fc4c02 30%, var(--border-subtle));
+  border-color: color-mix(in srgb, var(--strava-orange) 30%, var(--border-subtle));
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, #fc4c02 10%, transparent),
+    color-mix(in srgb, var(--strava-orange) 10%, transparent),
     color-mix(in srgb, var(--glass-bg) 72%, transparent)
   );
 }
@@ -1040,8 +1053,16 @@
   );
 }
 
-.landing-integration-whoop .landing-integration-name { color: #d4a012; }
-.landing-integration-strava .landing-integration-name { color: #fc4c02; }
+.landing-integration-whoop .landing-integration-name { color: #ffffff; }
+
+.landing-integration-attribution {
+  margin: 0.55rem 0 0;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+.landing-integration-strava .landing-integration-name { color: var(--strava-orange); }
 .landing-integration-garmin .landing-integration-name { color: #0095d9; }
 .landing-integration-apple .landing-integration-name { color: #ff6482; }
 .landing-integration-samsung .landing-integration-name { color: #5b8def; }

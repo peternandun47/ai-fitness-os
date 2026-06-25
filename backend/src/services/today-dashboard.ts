@@ -12,7 +12,7 @@ import { WHOOP_SCALES, buildTimeGreeting, weeklyCardioGoalMinutes } from './ui-c
 import { toIsoDateString } from '../utils/dates';
 import { formatMealSummary } from './meal-display';
 import { getWhoopTrendExtrasByDates } from './whoop-detail';
-import { generateTodayCoachBrief } from './today-insights-llm';
+import { generateTodayCoachBrief, athleteContextToTodayBriefInput, rulesFallbackBrief } from './today-insights-llm';
 import { computeEnergyBalance } from './energy-balance';
 import { buildCalorieBurnSummary } from './calorie-burn';
 
@@ -53,7 +53,11 @@ function buildHeadline(
   return `${name}${whoopBit ? `${whoopBit} · ` : ''}${rec.signals.readiness} day`.trim();
 }
 
-export async function buildTodayDashboard(userId: string, date: string) {
+export async function buildTodayDashboard(
+  userId: string,
+  date: string,
+  options?: { briefMode?: 'full' | 'fast' }
+) {
   const state = await getTodayState(userId, date);
   const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] };
 
@@ -326,22 +330,32 @@ export async function buildTodayDashboard(userId: string, date: string) {
     calorieBurn,
   };
 
-  const coachBrief = await generateTodayCoachBrief(userId, athleteCtx, {
+  const briefMeals = mealRows.map((m) => ({
+    mealType: m.meal_type,
+    summary: formatMealSummary(m.raw_input_text, itemNamesByMeal.get(m.id)),
+    calories: Math.round(Number(m.calories_best)),
+    protein: Math.round(Number(m.protein_best) * 10) / 10,
+    fat: Math.round(Number(m.fat_best) * 10) / 10,
+    carbs: Math.round(Number(m.carbs_best) * 10) / 10,
+  }));
+  const briefExtras = {
     headline,
     verdict: rec.readiness,
     insights,
     cardioGoalMinutes,
     whoopTrend,
     userName: user?.name ?? null,
-    meals: mealRows.map((m) => ({
-      mealType: m.meal_type,
-      summary: formatMealSummary(m.raw_input_text, itemNamesByMeal.get(m.id)),
-      calories: Math.round(Number(m.calories_best)),
-      protein: Math.round(Number(m.protein_best) * 10) / 10,
-      fat: Math.round(Number(m.fat_best) * 10) / 10,
-      carbs: Math.round(Number(m.carbs_best) * 10) / 10,
-    })),
-  });
+    meals: briefMeals,
+  };
+
+  const coachBrief =
+    options?.briefMode === 'fast'
+      ? rulesFallbackBrief(
+          athleteContextToTodayBriefInput(athleteCtx, briefExtras),
+          athleteCtx,
+          whoopTrend
+        )
+      : await generateTodayCoachBrief(userId, athleteCtx, briefExtras);
   return {
     ...partial,
     coachBrief,

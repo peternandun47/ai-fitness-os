@@ -5,6 +5,7 @@ export function CoachMessage({
   role,
   content,
   animateAssistant,
+  isStreaming,
   onTypewriterComplete,
   onTypewriterTick,
   isNew,
@@ -13,6 +14,7 @@ export function CoachMessage({
   role: 'user' | 'assistant';
   content: string;
   animateAssistant?: boolean;
+  isStreaming?: boolean;
   onTypewriterComplete?: () => void;
   onTypewriterTick?: () => void;
   isNew?: boolean;
@@ -37,7 +39,8 @@ export function CoachMessage({
           <>
             <CoachAssistantBubble
               content={content}
-              animate={animateAssistant ?? false}
+              animate={(animateAssistant ?? false) && !isStreaming}
+              isStreaming={isStreaming}
               onComplete={onTypewriterComplete}
               onTick={onTypewriterTick}
             />

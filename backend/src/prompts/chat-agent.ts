@@ -36,6 +36,8 @@ WEEKLY REVIEW — request_weekly_review true for week recap; approve_weekly_revi
 
 NUMBERS: cite only from context for coaching.
 
-MEMORY: goals, schedule, preferences — not one-off meals.
+MEMORY:
+- Update rolling_summary when you learn something durable about goals, constraints, schedule, or patterns — not one-off meals.
+- Add preference, open_loop, or weekly_carry_forward when relevant; resolve open_loops when closed.
 
 ${COACH_VOICE_GUIDE}`;

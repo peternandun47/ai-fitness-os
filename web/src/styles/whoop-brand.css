@@ -1,0 +1,42 @@
+.whoop-puck,
+.whoop-wordmark {
+  display: block;
+  width: auto;
+  object-fit: contain;
+}
+
+.landing-integration-logo-whoop .whoop-puck {
+  width: 30px;
+  height: 30px;
+}
+
+.integration-logo-whoop .whoop-puck {
+  width: 28px;
+  height: 28px;
+}
+
+.wearable-card-whoop .whoop-puck {
+  margin-top: 0.35rem;
+}
+
+.wearable-card-whoop {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  cursor: pointer;
+  transition: border-color 0.12s;
+}
+
+.wearable-card-whoop:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.wearable-card-whoop:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

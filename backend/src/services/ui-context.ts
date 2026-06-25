@@ -141,7 +141,7 @@ export async function buildChatSuggestions(userId: string): Promise<string[]> {
   return suggestions.slice(0, 4);
 }
 
-export async function buildChatGreeting(userId: string): Promise<string | null> {
+export async function buildChatGreetingFallback(userId: string): Promise<string | null> {
   const history = await getChatHistory(userId, 1, { excludeProfile: true });
   if (history.length > 0) return null;
 

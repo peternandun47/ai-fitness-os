@@ -1,0 +1,74 @@
+.strava-connect-btn {
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 4px;
+  line-height: 0;
+}
+
+.strava-connect-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.strava-connect-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.strava-connect-btn-img {
+  display: block;
+  width: auto;
+  height: 48px;
+}
+
+.strava-connect-btn-sm .strava-connect-btn-img {
+  height: 36px;
+}
+
+.strava-wordmark {
+  display: block;
+  width: auto;
+  object-fit: contain;
+}
+
+.landing-integration-logo-strava .strava-wordmark {
+  height: 0.85rem;
+}
+
+.integration-logo-strava {
+  background: #000000;
+  padding: 0 0.35rem;
+}
+
+.integration-logo-strava .strava-wordmark {
+  height: 0.75rem;
+}
+
+.landing-integration-attribution-strava {
+  display: flex;
+  align-items: center;
+  min-height: 1.25rem;
+}
+
+.landing-integration-attribution-strava .strava-wordmark {
+  height: 1rem;
+  opacity: 0.92;
+}
+
+.wearable-card-strava .strava-connect-btn {
+  margin-top: 0.35rem;
+}
+
+.wearable-card-strava {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}

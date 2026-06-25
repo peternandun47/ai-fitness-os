@@ -60,7 +60,7 @@ export function ProductShowcase() {
           <span className="landing-showcase-verdict">Push day</span>
           <span className="landing-showcase-sync">
             <span className="landing-showcase-live" aria-hidden />
-            WHOOP · Strava
+            Data by WHOOP · Compatible with Strava
           </span>
         </div>
 

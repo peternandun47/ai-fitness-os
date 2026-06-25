@@ -5,6 +5,7 @@ import type { SleepStages } from '../../lib/whoop-sleep';
 import { Panel } from '../ui/Panel';
 import { WhoopWeekChart } from './WhoopWeekChart';
 import { SleepStagesBar } from './SleepStagesBar';
+import { TodaySyncBanner } from './TodaySyncBanner';
 
 export function TodayReadinessCard({
   data,
@@ -15,6 +16,7 @@ export function TodayReadinessCard({
   showSleepEmpty,
   sleepDateLabel,
   footerSleepHours,
+  syncing = false,
 }: {
   data: TodayResponse;
   strainMax: number;
@@ -24,11 +26,13 @@ export function TodayReadinessCard({
   showSleepEmpty: boolean;
   sleepDateLabel: string;
   footerSleepHours: number | null;
+  syncing?: boolean;
 }) {
   const recovery = data.wearable.recoveryScore ?? data.readiness.whoopRecoveryPct;
   const strain = data.load.strainToday ?? data.wearable.strainScore;
   const recoveryN = toNum(recovery);
   const strainN = toNum(strain);
+  const whoopSyncing = syncing && data.wearable.whoopConnected && recoveryN == null && strainN == null;
 
   if (!data.wearable.whoopConnected) {
     return (
@@ -45,7 +49,8 @@ export function TodayReadinessCard({
 
   return (
     <Panel title="Readiness" accent="recovery" className="tod-tri-panel tod-tri-readiness">
-      <div className="tod-panel-hero-metrics tod-panel-hero-metrics-rec">
+      {whoopSyncing ? <TodaySyncBanner label="Syncing WHOOP metrics…" /> : null}
+      <div className={`tod-panel-hero-metrics tod-panel-hero-metrics-rec${whoopSyncing ? ' tod-panel-metrics-syncing' : ''}`}>
         <div className={`tod-panel-hero-metric tod-rec-tone-${recoveryToneKey(recoveryN)}`}>
           <span className="tod-panel-hero-label">Recovery</span>
           <span className="tod-panel-hero-value">{recoveryN != null ? recoveryN : '—'}</span>

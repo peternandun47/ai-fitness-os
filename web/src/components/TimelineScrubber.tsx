@@ -45,7 +45,7 @@ export function TimelineScrubber({
   const [hover, setHover] = useState<HoverState | null>(null);
 
   const todayIso = range.today || range.end;
-  const trackWidth = Math.max(range.months * 132, 960);
+  const trackWidth = Math.max(range.months * 140, 720);
   const chartHeight = 140;
   const padX = 24;
   const padY = 20;
@@ -159,11 +159,16 @@ export function TimelineScrubber({
     };
   }, []);
 
+  const scrubHint =
+    range.futureMonths > 0
+      ? `Drag or scroll · past ${range.pastMonths} mo · projected ${range.futureMonths} mo`
+      : `Drag or scroll · last ${range.pastMonths} months`;
+
   return (
     <div className="ptl-scrub">
       <div className="ptl-scrub-head">
-        <span className="ptl-scrub-title">12-month view</span>
-        <span className="ptl-scrub-hint">Drag or scroll · past 6 mo · projected next 6 mo</span>
+        <span className="ptl-scrub-title">{range.months}-month view</span>
+        <span className="ptl-scrub-hint">{scrubHint}</span>
         <PhaseLegend bands={phaseBands} />
       </div>
 

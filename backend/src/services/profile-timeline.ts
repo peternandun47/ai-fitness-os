@@ -1,6 +1,7 @@
 import { titleCaseWords, underscoreToSpace } from '@ai-fitness-os/shared';
 import { query, queryOne } from '../db/client';
-import { toIsoDateString } from '../utils/dates';
+import { getUserTimezone, resolveAthleteLocalDate } from '../utils/athlete-date';
+import { localDateInTimezone, toIsoDateString } from '../utils/dates';
 
 export interface ProfileTimelineEvent {
   id: string;
@@ -29,7 +30,7 @@ export interface ProfileTimelineTarget {
 }
 
 const TIMELINE_MONTHS_PAST = 6;
-const TIMELINE_MONTHS_FUTURE = 6;
+const TIMELINE_MONTHS_FUTURE = 0;
 const TIMELINE_WEEK_LIMIT = 28;
 
 export interface ProfileTimelinePhaseBand {
@@ -75,7 +76,8 @@ export async function buildProfileTimeline(
   userId: string,
   weekLimit = TIMELINE_WEEK_LIMIT
 ): Promise<ProfileTimelineResponse> {
-  const today = toIsoDateString(new Date());
+  const timezone = await getUserTimezone(userId);
+  const today = await resolveAthleteLocalDate(userId);
   const rangeEnd = addMonthsIso(today, TIMELINE_MONTHS_FUTURE);
   const rangeStart = addMonthsIso(today, -TIMELINE_MONTHS_PAST);
   const rangeMonths = TIMELINE_MONTHS_PAST + TIMELINE_MONTHS_FUTURE;
@@ -174,45 +176,33 @@ export async function buildProfileTimeline(
     });
   }
 
-  const weightsAsc = collapseWeightToDaily(weights).filter((w) => w.date >= rangeStart);
-  const weightByWeek = new Map<string, { kgs: number[]; lastDate: string; latestKg: number }>();
+  const weightsAsc = collapseWeightToDaily(weights, timezone).filter((w) => w.date >= rangeStart);
   const weightSeries: ProfileTimelineWeightPoint[] = weightsAsc.map((w) => ({
     date: w.date,
     kg: w.kg,
   }));
 
+  let prevDayKg: number | null = null;
   for (const w of weightsAsc) {
-    const week = weekStartIso(w.date);
-    const bucket = weightByWeek.get(week) ?? { kgs: [], lastDate: w.date, latestKg: w.kg };
-    bucket.kgs.push(w.kg);
-    if (w.date >= bucket.lastDate) {
-      bucket.lastDate = w.date;
-      bucket.latestKg = w.kg;
-    }
-    weightByWeek.set(week, bucket);
-  }
-
-  const weekKeys = [...weightByWeek.keys()].sort((a, b) => b.localeCompare(a));
-  let prevWeekLatest: number | null = null;
-  for (const week of weekKeys.slice(0, 12)) {
-    const bucket = weightByWeek.get(week)!;
-    const dayCount = bucket.kgs.length;
-    const latest = bucket.latestKg;
-    const delta = prevWeekLatest != null ? Math.round((latest - prevWeekLatest) * 10) / 10 : null;
-
+    const delta = prevDayKg != null ? Math.round((w.kg - prevDayKg) * 10) / 10 : null;
     events.push({
-      id: `weight-week-${week}`,
-      date: bucket.lastDate,
+      id: `weight-day-${w.date}`,
+      date: w.date,
       type: 'weight',
-      title: dayCount > 1 ? `${latest} kg · ${dayCount} days` : `${latest} kg`,
+      title: `${w.kg} kg`,
       summary:
         delta != null
-          ? `${delta > 0 ? '+' : ''}${delta} kg vs prior week`
-          : 'Weekly weigh-in',
-      metrics: [{ label: 'Latest', value: `${latest} kg` }],
-      tone: delta != null && Math.abs(delta) > 0.35 ? 'warning' : delta != null && delta < 0 ? 'positive' : 'neutral',
+          ? `${delta > 0 ? '+' : ''}${delta} kg vs prior log`
+          : 'Weigh-in logged',
+      metrics: [{ label: 'Weight', value: `${w.kg} kg` }],
+      tone:
+        delta != null && delta < -0.1
+          ? 'positive'
+          : delta != null && delta > 0.2
+            ? 'warning'
+            : 'neutral',
     });
-    prevWeekLatest = latest;
+    prevDayKg = w.kg;
   }
 
   for (const r of reviews) {
@@ -412,14 +402,6 @@ function typeOrder(type: ProfileTimelineEvent['type']): number {
   return order[type] ?? 0;
 }
 
-function weekStartIso(iso: string): string {
-  const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
-  const day = d.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
-  return toIsoDateString(d);
-}
-
 function buildPhaseBands(
   phases: Array<{
     id: string;
@@ -474,17 +456,19 @@ function addDaysIso(iso: string, days: number): string {
   return toIsoDateString(d);
 }
 
-function collapseWeightToDaily(
-  weights: Array<{ weight_kg: string; logged_at: string; source: string }>
+export function collapseWeightToDaily(
+  weights: Array<{ weight_kg: string; logged_at: string; source: string }>,
+  timezone: string
 ): Array<{ date: string; kg: number }> {
-  const byDay = new Map<string, { kg: number; loggedAt: string }>();
+  const byDay = new Map<string, { kg: number; loggedAtMs: number }>();
   for (const w of weights) {
-    const loggedAt = toIsoDateString(w.logged_at);
-    const day = loggedAt.slice(0, 10);
+    const loggedAtMs = new Date(w.logged_at).getTime();
+    if (Number.isNaN(loggedAtMs)) continue;
+    const day = localDateInTimezone(new Date(w.logged_at), timezone);
     const kg = Math.round(Number(w.weight_kg) * 10) / 10;
     const existing = byDay.get(day);
-    if (!existing || loggedAt >= existing.loggedAt) {
-      byDay.set(day, { kg, loggedAt });
+    if (!existing || loggedAtMs >= existing.loggedAtMs) {
+      byDay.set(day, { kg, loggedAtMs });
     }
   }
   return [...byDay.entries()]

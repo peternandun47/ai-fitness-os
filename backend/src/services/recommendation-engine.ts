@@ -1,6 +1,5 @@
 import type { DayType, PlannedTargets, RecoveryBand, CardioSnapshot } from '@ai-fitness-os/shared';
-import { applyTargets, sumMealMacros, weightTrendKgPerWeek } from './calculations';
-import { strainCalorieAdjustment } from './wearable-coaching';
+import { applyTargets, sumMealMacros } from './calculations';
 
 export interface RecommendationInput {
   userId: string;
@@ -85,15 +84,7 @@ export function effectiveTrainingDay(input: RecommendationInput): DayType {
 }
 
 export function buildDailyRecommendation(input: RecommendationInput): DailyRecommendation {
-  const weightTrend = weightTrendKgPerWeek(input.weightHistory);
-  const { calories, reason } = selectCalorieTarget(
-    input.dayType,
-    input.baseCalories,
-    input.legDayBump,
-    weightTrend,
-    input.whoopStrainToday,
-    input.whoopRecoveryPct
-  );
+  const calories = selectCalorieTarget(input.baseCalories);
 
   const proteinG = input.dayType === 'leg' ? input.baseProtein + 10 : input.baseProtein;
   const nutrition = applyTargets(sumMealMacros(input.meals), calories, proteinG);
@@ -111,7 +102,7 @@ export function buildDailyRecommendation(input: RecommendationInput): DailyRecom
     nutrition,
     signals,
     readiness: signals.readiness,
-    calorieAdjustmentReason: reason,
+    calorieAdjustmentReason: undefined,
     todayCoaching: readinessLine,
     workoutRecommendation: readinessLine,
     cardioRecommendation: readinessLine,
@@ -200,39 +191,9 @@ export function determineDayType(
   return 'upper';
 }
 
-export function selectCalorieTarget(
-  dayType: DayType,
-  baseCalories: number,
-  legDayBump: number,
-  weightTrend: number | null,
-  strainToday?: number | null,
-  recoveryPct?: number | null
-): { calories: number; reason?: string } {
-  let calories = baseCalories;
-  const reasons: string[] = [];
-
-  if (dayType === 'leg') {
-    calories += legDayBump;
-    reasons.push(`Leg day +${legDayBump} kcal`);
-  }
-
-  const strainBump = strainCalorieAdjustment(strainToday ?? null, recoveryPct ?? null);
-  if (strainBump > 0) {
-    calories += strainBump;
-    reasons.push(`WHOOP strain +${strainBump} kcal`);
-  }
-
-  if (weightTrend != null) {
-    if (weightTrend < -0.4) {
-      calories += 100;
-      reasons.push('Weight trending down, +100 kcal');
-    } else if (weightTrend > 0.3) {
-      calories -= 100;
-      reasons.push('Weight trending up, -100 kcal');
-    }
-  }
-
-  return { calories, reason: reasons.length ? reasons.join('; ') : undefined };
+/** Daily eat target = profile base calories (no automatic strain/weight/leg-day bumps). */
+export function selectCalorieTarget(baseCalories: number): number {
+  return baseCalories;
 }
 
 export function shouldRunWalkOrRest(readiness: Readiness): 'rest' | 'walk' | 'train' {

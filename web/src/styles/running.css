@@ -18,13 +18,13 @@
   width: min(720px, 90vw);
   height: 420px;
   transform: translateX(-50%);
-  background: radial-gradient(ellipse at 50% 0%, rgba(252, 76, 2, 0.09) 0%, transparent 68%);
+  background: radial-gradient(ellipse at 50% 0%, rgba(252, 82, 0, 0.09) 0%, transparent 68%);
   pointer-events: none;
   z-index: -1;
 }
 
 [data-theme="dark"] .run-page-ambient::before {
-  background: radial-gradient(ellipse at 50% 0%, rgba(252, 76, 2, 0.14) 0%, transparent 70%);
+  background: radial-gradient(ellipse at 50% 0%, rgba(252, 82, 0, 0.14) 0%, transparent 70%);
 }
 
 /* —— Hero —— */
@@ -36,7 +36,7 @@
   background: var(--glass-bg);
   backdrop-filter: blur(var(--glass-blur));
   -webkit-backdrop-filter: blur(var(--glass-blur));
-  box-shadow: 0 0 0 1px var(--glass-border), 0 12px 40px rgba(252, 76, 2, 0.08);
+  box-shadow: 0 0 0 1px var(--glass-border), 0 12px 40px rgba(252, 82, 0, 0.08);
   animation: run-rise var(--duration-slow) var(--ease-out);
 }
 
@@ -49,7 +49,7 @@
   position: absolute;
   inset: 0 0 auto 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(252, 76, 2, 0.35), transparent);
+  background: linear-gradient(90deg, transparent, rgba(252, 82, 0, 0.35), transparent);
   pointer-events: none;
   z-index: 2;
 }
@@ -59,7 +59,7 @@
   inset: -40% -20% auto auto;
   width: 55%;
   height: 120%;
-  background: radial-gradient(ellipse at 70% 30%, rgba(252, 76, 2, 0.18) 0%, transparent 62%);
+  background: radial-gradient(ellipse at 70% 30%, rgba(252, 82, 0, 0.18) 0%, transparent 62%);
   pointer-events: none;
 }
 
@@ -68,7 +68,7 @@
   inset: auto auto -30% -10%;
   width: 45%;
   height: 80%;
-  background: radial-gradient(ellipse at 30% 70%, rgba(252, 76, 2, 0.1) 0%, transparent 65%);
+  background: radial-gradient(ellipse at 30% 70%, rgba(252, 82, 0, 0.1) 0%, transparent 65%);
   pointer-events: none;
 }
 
@@ -95,7 +95,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #fc4c02;
+  color: var(--strava-orange);
 }
 
 .run-hero-distance {
@@ -170,13 +170,13 @@
 }
 
 .run-range-btn-active {
-  background: rgba(252, 76, 2, 0.14);
-  color: #fc4c02;
-  box-shadow: inset 0 0 0 1px rgba(252, 76, 2, 0.28);
+  background: rgba(252, 82, 0, 0.14);
+  color: var(--strava-orange);
+  box-shadow: inset 0 0 0 1px rgba(252, 82, 0, 0.28);
 }
 
 [data-theme="light"] .run-range-btn-active {
-  background: rgba(252, 76, 2, 0.12);
+  background: rgba(252, 82, 0, 0.12);
 }
 
 .run-hero-insight {
@@ -327,7 +327,7 @@
 .run-coach-cta {
   font-size: var(--text-xs);
   font-weight: 700;
-  color: #fc4c02;
+  color: var(--strava-orange);
   text-decoration: none;
 }
 
@@ -390,7 +390,7 @@
 
 .run-next-rest { border-left: 3px solid var(--danger); }
 .run-next-easy { border-left: 3px solid var(--metric-cardio); }
-.run-next-quality { border-left: 3px solid #fc4c02; }
+.run-next-quality { border-left: 3px solid var(--strava-orange); }
 
 .run-next-copy {
   display: flex;
@@ -425,7 +425,7 @@
 .run-next-cta {
   font-size: var(--text-xs);
   font-weight: 700;
-  color: #fc4c02;
+  color: var(--strava-orange);
   text-decoration: none;
   flex-shrink: 0;
   padding-top: 0.15rem;
@@ -439,13 +439,26 @@
   align-items: center;
 }
 
+.run-strava-view-link {
+  display: inline-block;
+  margin-top: 0.12rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--strava-orange);
+  text-decoration: none;
+}
+
+.run-strava-view-link:hover {
+  text-decoration: underline;
+}
+
 .run-row-title-link {
   color: var(--text-primary);
   text-decoration: none;
 }
 
 .run-row-title-link:hover {
-  color: #fc4c02;
+  color: var(--strava-orange);
   text-decoration: underline;
 }
 
@@ -470,7 +483,7 @@
   background: rgba(255, 255, 255, 0.55);
 }
 
-.run-hero-metric-pace { box-shadow: inset 3px 0 0 #fc4c02; }
+.run-hero-metric-pace { box-shadow: inset 3px 0 0 var(--strava-orange); }
 .run-hero-metric-hr { box-shadow: inset 3px 0 0 var(--danger); }
 .run-hero-metric-distance { box-shadow: inset 3px 0 0 var(--metric-strain); }
 .run-hero-metric-runs { box-shadow: inset 3px 0 0 var(--accent); }
@@ -568,8 +581,8 @@
 }
 
 .run-page .ui-panel:hover {
-  border-color: rgba(252, 76, 2, 0.18);
-  box-shadow: var(--shadow), 0 10px 28px rgba(252, 76, 2, 0.06);
+  border-color: rgba(252, 82, 0, 0.18);
+  box-shadow: var(--shadow), 0 10px 28px rgba(252, 82, 0, 0.06);
 }
 
 /* Volume chart */
@@ -601,7 +614,7 @@
   left: 0;
   right: 0;
   height: 0;
-  border-top: 2px dashed rgba(252, 76, 2, 0.45);
+  border-top: 2px dashed rgba(252, 82, 0, 0.45);
   pointer-events: none;
   z-index: 2;
 }
@@ -631,12 +644,12 @@
 }
 
 .run-volume-col-active:hover {
-  background: rgba(252, 76, 2, 0.06);
+  background: rgba(252, 82, 0, 0.06);
 }
 
 .run-volume-col-current {
-  background: rgba(252, 76, 2, 0.08);
-  box-shadow: inset 0 0 0 1.5px rgba(252, 76, 2, 0.35);
+  background: rgba(252, 82, 0, 0.08);
+  box-shadow: inset 0 0 0 1.5px rgba(252, 82, 0, 0.35);
 }
 
 .run-volume-value {
@@ -673,7 +686,7 @@
 }
 
 .run-volume-col-current .run-volume-track {
-  border-color: rgba(252, 76, 2, 0.3);
+  border-color: rgba(252, 82, 0, 0.3);
   background: rgba(0, 0, 0, 0.15);
 }
 
@@ -684,8 +697,8 @@
 .run-volume-fill {
   width: 100%;
   border-radius: 6px 6px 0 0;
-  background: linear-gradient(180deg, #fc4c02 0%, rgba(252, 76, 2, 0.45) 100%);
-  box-shadow: 0 -2px 12px rgba(252, 76, 2, 0.25);
+  background: linear-gradient(180deg, var(--strava-orange) 0%, color-mix(in srgb, var(--strava-orange) 45%, transparent) 100%);
+  box-shadow: 0 -2px 12px rgba(252, 82, 0, 0.25);
   min-height: 0;
   transition: height var(--duration-normal) var(--ease-out);
 }
@@ -702,7 +715,7 @@
 }
 
 .run-volume-col-current .run-volume-day {
-  color: #fc4c02;
+  color: var(--strava-orange);
   font-weight: 700;
 }
 
@@ -732,14 +745,14 @@
 }
 
 .run-total-card:hover {
-  border-color: rgba(252, 76, 2, 0.25);
+  border-color: rgba(252, 82, 0, 0.25);
   transform: translateX(2px);
 }
 
 .run-total-card-featured {
-  background: linear-gradient(135deg, rgba(252, 76, 2, 0.1) 0%, var(--surface-2) 70%);
-  border-color: rgba(252, 76, 2, 0.28);
-  border-left: 3px solid #fc4c02;
+  background: linear-gradient(135deg, rgba(252, 82, 0, 0.1) 0%, var(--surface-2) 70%);
+  border-color: rgba(252, 82, 0, 0.28);
+  border-left: 3px solid var(--strava-orange);
 }
 
 .run-total-label {
@@ -795,8 +808,8 @@
 }
 
 .run-pr-card-pace {
-  background: linear-gradient(145deg, rgba(252, 76, 2, 0.1), var(--surface-2));
-  border-left: 3px solid #fc4c02;
+  background: linear-gradient(145deg, rgba(252, 82, 0, 0.1), var(--surface-2));
+  border-left: 3px solid var(--strava-orange);
 }
 
 .run-pr-card-distance {
@@ -849,7 +862,7 @@
   font-size: 1.75rem;
   font-weight: 700;
   letter-spacing: -0.03em;
-  color: #fc4c02;
+  color: var(--strava-orange);
   line-height: 1.1;
 }
 
@@ -922,13 +935,13 @@
 }
 
 .run-row-card:hover {
-  border-color: rgba(252, 76, 2, 0.32);
-  box-shadow: -3px 0 0 #fc4c02, var(--shadow-sm);
+  border-color: rgba(252, 82, 0, 0.32);
+  box-shadow: -3px 0 0 var(--strava-orange), var(--shadow-sm);
   transform: translateX(3px);
 }
 
 .run-row-card-indoor {
-  background: linear-gradient(135deg, rgba(252, 76, 2, 0.04), var(--surface-2));
+  background: linear-gradient(135deg, rgba(252, 82, 0, 0.04), var(--surface-2));
 }
 
 .run-row-leading {
@@ -946,10 +959,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(252, 76, 2, 0.12);
-  color: #fc4c02;
-  border: 1px solid rgba(252, 76, 2, 0.28);
-  box-shadow: 0 2px 8px rgba(252, 76, 2, 0.12);
+  background: rgba(252, 82, 0, 0.12);
+  color: var(--strava-orange);
+  border: 1px solid rgba(252, 82, 0, 0.28);
+  box-shadow: 0 2px 8px rgba(252, 82, 0, 0.12);
 }
 
 .run-row-time {
@@ -1007,9 +1020,9 @@
 }
 
 .run-badge-strava {
-  color: #fc4c02;
-  border-color: rgba(252, 76, 2, 0.35);
-  background: rgba(252, 76, 2, 0.08);
+  color: var(--strava-orange);
+  border-color: rgba(252, 82, 0, 0.35);
+  background: rgba(252, 82, 0, 0.08);
 }
 
 .run-badge-whoop {
@@ -1056,8 +1069,8 @@
 }
 
 .run-stat-highlight {
-  border-color: rgba(252, 76, 2, 0.28);
-  background: rgba(252, 76, 2, 0.06);
+  border-color: rgba(252, 82, 0, 0.28);
+  background: rgba(252, 82, 0, 0.06);
 }
 
 .run-stat-label {
@@ -1077,7 +1090,7 @@
 }
 
 .run-stat-highlight .run-stat-value {
-  color: #fc4c02;
+  color: var(--strava-orange);
 }
 
 .run-stat-value small {
@@ -1091,8 +1104,8 @@
 .run-connect-hero {
   padding: 2.5rem 1.5rem;
   border-radius: var(--radius-hero);
-  border: 1px dashed rgba(252, 76, 2, 0.35);
-  background: linear-gradient(145deg, rgba(252, 76, 2, 0.06), var(--surface-1));
+  border: 1px dashed rgba(252, 82, 0, 0.35);
+  background: linear-gradient(145deg, rgba(252, 82, 0, 0.06), var(--surface-1));
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -1107,9 +1120,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(252, 76, 2, 0.12);
-  color: #fc4c02;
-  border: 1px solid rgba(252, 76, 2, 0.28);
+  background: rgba(252, 82, 0, 0.12);
+  color: var(--strava-orange);
+  border: 1px solid rgba(252, 82, 0, 0.28);
 }
 
 .run-connect-title {

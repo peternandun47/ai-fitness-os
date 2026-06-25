@@ -9,6 +9,7 @@ interface Msg {
   role: 'user' | 'assistant';
   content: string;
   isNew?: boolean;
+  streaming?: boolean;
 }
 
 export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => void }) {
@@ -16,7 +17,7 @@ export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => vo
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
-  const [typingMessageId, setTypingMessageId] = useState<string | null>(null);
+  const [streamingId, setStreamingId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
@@ -54,37 +55,54 @@ export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => vo
       .finally(() => setBootLoading(false));
   }, []);
 
+  const updateAssistant = useCallback((id: string, patch: Partial<Msg>) => {
+    setMessages((m) => m.map((msg) => (msg.id === id ? { ...msg, ...patch } : msg)));
+  }, []);
+
   const send = async (text: string) => {
-    if (!text.trim() || loading || typingMessageId) return;
+    if (!text.trim() || loading || streamingId) return;
 
     const userMsg: Msg = { id: Date.now().toString(), role: 'user', content: text.trim(), isNew: true };
-    setMessages((m) => [...m, userMsg]);
+    const assistantId = (Date.now() + 1).toString();
+
+    setMessages((m) => [
+      ...m,
+      userMsg,
+      { id: assistantId, role: 'assistant', content: '', streaming: true, isNew: true },
+    ]);
     setInput('');
     setLoading(true);
+    setStreamingId(assistantId);
     scrollToBottom();
 
     try {
-      const res = await api.profileChat(text.trim());
-      const assistantId = (Date.now() + 1).toString();
-      setMessages((m) => [
-        ...m,
-        { id: assistantId, role: 'assistant', content: res.response, isNew: true },
-      ]);
-      setTypingMessageId(assistantId);
-      if (res.memoryApplied?.length) onMemoryUpdate?.();
+      await api.profileChatStream(text.trim(), {
+        onToken: (token) => {
+          setMessages((m) =>
+            m.map((msg) =>
+              msg.id === assistantId ? { ...msg, content: msg.content + token } : msg
+            )
+          );
+          scrollToBottom('auto');
+        },
+        onError: (err) => {
+          updateAssistant(assistantId, { content: err, streaming: false });
+        },
+        onDone: (res) => {
+          updateAssistant(assistantId, { streaming: false });
+          setStreamingId(null);
+          if (res.memoryApplied?.length) onMemoryUpdate?.();
+        },
+      });
     } catch (e) {
-      const errId = (Date.now() + 1).toString();
-      setMessages((m) => [
-        ...m,
-        { id: errId, role: 'assistant', content: `Error: ${e}`, isNew: true },
-      ]);
-      setTypingMessageId(errId);
+      updateAssistant(assistantId, { content: `Error: ${e}`, streaming: false });
+      setStreamingId(null);
     } finally {
       setLoading(false);
     }
   };
 
-  const composerBusy = loading || typingMessageId != null;
+  const composerBusy = loading || streamingId != null;
 
   if (bootLoading) {
     return (
@@ -109,15 +127,11 @@ export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => vo
             role={m.role}
             content={m.content}
             isNew={m.isNew}
-            animateAssistant={m.role === 'assistant' && m.id === typingMessageId}
-            onTypewriterComplete={() => {
-              setTypingMessageId((current) => (current === m.id ? null : current));
-              scrollToBottom();
-            }}
-            onTypewriterTick={() => scrollToBottom('auto')}
+            animateAssistant={false}
+            isStreaming={m.streaming}
           />
         ))}
-        {loading && (
+        {loading && !streamingId && (
           <div className="coach-msg coach-msg-assistant coach-msg-enter">
             <div className="coach-avatar" aria-hidden>AF</div>
             <div className="coach-msg-body">

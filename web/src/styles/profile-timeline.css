@@ -2,7 +2,7 @@
 
 .ptl {
   position: relative;
-  margin-bottom: 1.5rem;
+  margin-bottom: 0;
   border-radius: var(--radius-hero);
   border: 1px solid var(--border-subtle);
   background: var(--surface-1);
@@ -71,6 +71,13 @@
 .ptl-header-link:hover {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.ptl-header-range {
+  margin: 0.35rem 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  font-weight: 500;
 }
 
 .ptl-dashboard {

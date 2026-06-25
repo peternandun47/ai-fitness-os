@@ -8,10 +8,12 @@ export function TodayHeader({
   data,
   syncLabel,
   strainMax,
+  syncing = false,
 }: {
   data: TodayResponse;
   syncLabel: string | null;
   strainMax: number;
+  syncing?: boolean;
 }) {
   const recoveryPct = data.readiness.whoopRecoveryPct;
   const strain = data.load.strainToday;
@@ -41,10 +43,10 @@ export function TodayHeader({
           )}
         </div>
 
-        {syncLabel && data.wearable.whoopConnected && (
+        {(syncing || syncLabel) && data.wearable.whoopConnected && (
           <p className="tod-header-sync">
             <span className="tod-sync-pulse" aria-hidden />
-            WHOOP synced {syncLabel}
+            {syncing ? 'Syncing WHOOP…' : `WHOOP synced ${syncLabel}`}
           </p>
         )}
       </div>

@@ -1,6 +1,6 @@
 import type { CalorieBurnSummary, EnergyBalance } from '../../lib/api';
 import { capitalizeWords } from '../training/utils';
-import { computeActivityPace } from './activityPace';
+import { computeActivityPace, formatActivityPaceSummary } from './activityPace';
 import { GoalEnergyTargets } from './GoalEnergyTargets';
 
 function ActivityBurnBar({
@@ -22,7 +22,10 @@ function ActivityBurnBar({
 
   return (
     <div className="cal-burn-composition">
-      <span className="cal-burn-composition-label">Activity toward burn target</span>
+      <span className="cal-burn-composition-label">
+        Activity toward burn target ·{' '}
+        <strong>{formatActivityPaceSummary(activityPace)}</strong>
+      </span>
       <div
         className="cal-burn-stack cal-burn-stack-composition cal-burn-stack-activities cal-burn-stack-goal-deficit cal-burn-stack-interactive"
         role="img"
@@ -63,7 +66,15 @@ function ActivityBurnBar({
       </div>
       <div className="cal-burn-composition-scale">
         <span>0</span>
-        <span>{activityNeededKcal.toLocaleString()} activity target</span>
+        <span>
+          {activityLoggedKcal > 0 ? (
+            <>
+              <strong className="cal-burn-composition-logged">{activityLoggedKcal.toLocaleString()}</strong>
+              <span className="cal-burn-composition-of"> / </span>
+            </>
+          ) : null}
+          {activityNeededKcal.toLocaleString()} activity target
+        </span>
       </div>
       <p className="cal-burn-composition-hint">
         {activityRemainingKcal > 0

@@ -254,15 +254,8 @@ export async function updateUserProfile(userId: string, input: ProfileUpdateInpu
     }
   }
 
-  if (input.weightKg != null) {
-    const latest = await queryOne<{ weight_kg: string }>(
-      'SELECT weight_kg FROM bodyweight_logs WHERE user_id = $1 ORDER BY logged_at DESC LIMIT 1',
-      [userId]
-    );
-    const latestKg = latest ? Number(latest.weight_kg) : null;
-    if (latestKg == null || Math.abs(latestKg - input.weightKg) >= 0.05) {
-      await logBodyweight(userId, input.weightKg, true);
-    }
+  if (input.weightKg != null && Number.isFinite(input.weightKg) && input.weightKg > 0) {
+    await logBodyweight(userId, input.weightKg, true);
   }
 
   invalidateTodayBriefCache(userId);

@@ -4,11 +4,13 @@ import { formatCoachContent, isErrorMessage, isLogConfirmation } from '../../lib
 export function CoachAssistantBubble({
   content,
   animate,
+  isStreaming,
   onComplete,
   onTick,
 }: {
   content: string;
   animate: boolean;
+  isStreaming?: boolean;
   onComplete?: () => void;
   onTick?: () => void;
 }) {
@@ -20,6 +22,7 @@ export function CoachAssistantBubble({
     isLogConfirmation(content) ? 'coach-bubble-log' : '',
     isErrorMessage(content) ? 'coach-bubble-error' : '',
     isTyping ? 'coach-bubble-typing' : '',
+    isStreaming ? 'coach-bubble-streaming' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -27,7 +30,7 @@ export function CoachAssistantBubble({
   return (
     <div className={className}>
       <span dangerouslySetInnerHTML={{ __html: formatCoachContent(visible) }} />
-      {isTyping && <span className="coach-typewriter-cursor" aria-hidden />}
+      {(isTyping || isStreaming) && <span className="coach-typewriter-cursor" aria-hidden />}
     </div>
   );
 }

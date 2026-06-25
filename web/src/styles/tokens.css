@@ -21,6 +21,8 @@
   --warning-muted: rgba(180, 83, 9, 0.1);
   --danger: #dc2626;
   --danger-muted: rgba(220, 38, 38, 0.08);
+  --strava-orange: #fc5200;
+  --strava-orange-muted: rgba(252, 82, 0, 0.35);
   --metric-calories: #2563eb;
   --metric-protein: #059669;
   --metric-fat: #d97706;

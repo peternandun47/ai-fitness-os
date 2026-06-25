@@ -26,12 +26,14 @@ export function VerdictBadge({
 export function HeroSurface({
   verdict,
   headline,
+  headlineClassName,
   belowHeadline,
   children,
   className = '',
 }: {
   verdict: string;
   headline?: string;
+  headlineClassName?: string;
   belowHeadline?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -44,7 +46,9 @@ export function HeroSurface({
         {(headline != null || belowHeadline != null) && (
           <div className="ui-hero-copy">
             <VerdictBadge verdict={verdict} />
-            {headline != null && <h2 className="ui-hero-headline">{headline}</h2>}
+            {headline != null && (
+              <h2 className={`ui-hero-headline${headlineClassName ? ` ${headlineClassName}` : ''}`}>{headline}</h2>
+            )}
             {belowHeadline}
           </div>
         )}

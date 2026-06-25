@@ -13,6 +13,9 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Panel } from '../components/ui/Panel';
+import { StravaConnectButton } from '../components/strava/StravaConnectButton';
+import { StravaWordmark } from '../components/strava/StravaWordmark';
+import { WhoopPuck } from '../components/whoop/WhoopPuck';
 
 function formatWhen(iso: string | null) {
   if (!iso) return null;
@@ -147,6 +150,15 @@ export default function SettingsPage() {
     }
 
     if (item.connectType === 'oauth' && item.configured) {
+      if (item.id === 'strava') {
+        return (
+          <StravaConnectButton
+            onClick={() => connectOAuth('strava')}
+            disabled={busy === 'strava'}
+            size="sm"
+          />
+        );
+      }
       return (
         <Button size="sm" variant="primary" onClick={() => connectOAuth(item.id as 'whoop' | 'strava')}>
           Connect
@@ -296,10 +308,16 @@ export default function SettingsPage() {
 
 function IntegrationCardView({ item, actions }: { item: IntegrationCard; actions: ReactNode }) {
   const initial = item.name.slice(0, 1);
+  const whoopWordmark = item.id === 'whoop';
+  const stravaWordmark = item.id === 'strava';
   return (
     <article className={`integration-card integration-card-${item.category}${item.connected ? ' integration-card-connected' : ''}`}>
       <div className="integration-card-top">
-        <div className={`integration-logo integration-logo-${item.id}`}>{initial}</div>
+        <div
+          className={`integration-logo integration-logo-${item.id}${stravaWordmark ? ' integration-logo-wordmark' : ''}`}
+        >
+          {whoopWordmark ? <WhoopPuck size={28} /> : stravaWordmark ? <StravaWordmark height={14} /> : initial}
+        </div>
         <div className="integration-card-meta">
           <div className="integration-card-head">
             <span className="integration-category">{categoryLabel(item.category)}</span>

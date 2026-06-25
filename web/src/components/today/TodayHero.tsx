@@ -17,6 +17,8 @@ export function TodayHero({
   strainScore,
   strainMax,
   whoopConnected,
+  briefLoading = false,
+  syncing = false,
 }: {
   verdict: string;
   headline: string;
@@ -36,6 +38,8 @@ export function TodayHero({
   strainScore?: number | null;
   strainMax: number;
   whoopConnected?: boolean;
+  briefLoading?: boolean;
+  syncing?: boolean;
 }) {
   const ringSize = useHeroRingSize();
   const recovery = readiness.whoopRecoveryPct ?? recoveryScore ?? null;
@@ -79,7 +83,7 @@ export function TodayHero({
       color: 'var(--metric-recovery)',
       centerMode: 'current' as const,
       centerText: recovery != null ? undefined : '—',
-      detail: recovery != null ? 'WHOOP' : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
+      detail: recovery != null ? 'WHOOP' : whoopConnected && syncing ? 'Syncing…' : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
     },
     {
       key: 'strain' as const,
@@ -90,7 +94,7 @@ export function TodayHero({
       color: 'var(--metric-strain)',
       centerMode: 'current' as const,
       centerText: strain != null ? undefined : '—',
-      detail: strain != null ? `of ${strainMax}` : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
+      detail: strain != null ? `of ${strainMax}` : whoopConnected && syncing ? 'Syncing…' : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
     },
   ];
 
@@ -98,6 +102,7 @@ export function TodayHero({
     <HeroSurface
       verdict={verdict}
       headline={headline}
+      headlineClassName={briefLoading ? 'tod-hero-headline-loading' : undefined}
       belowHeadline={<EnergyBalanceBar balance={energyBalance} />}
     >
       <RingDock footer={<CalorieBurnBreakdown burn={calorieBurn} energyBalance={energyBalance} />}>

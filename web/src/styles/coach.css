@@ -292,6 +292,58 @@
   filter: brightness(1.08);
 }
 
+.coach-activity-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.coach-activity-notes-enter {
+  animation: coach-msg-in 0.3s var(--ease-out) 0.04s both;
+}
+
+.coach-activity-chip {
+  display: inline-block;
+  border: 1px solid rgba(45, 212, 191, 0.22);
+  background: rgba(15, 23, 42, 0.45);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 0.28rem 0.7rem;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  max-width: 100%;
+}
+
+.coach-activity-panel {
+  margin-top: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid rgba(45, 212, 191, 0.18);
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.coach-activity-panel-enter {
+  animation: coach-msg-in 0.3s var(--ease-out) 0.02s both;
+}
+
+.coach-activity-panel p {
+  margin: 0 0 0.35rem;
+}
+
+.coach-activity-panel p:last-child {
+  margin-bottom: 0;
+}
+
+.coach-activity-panel-heading {
+  color: var(--text);
+  font-weight: 600;
+  margin-top: 0.5rem !important;
+}
+
 .coach-typing {
   display: flex;
   align-items: center;

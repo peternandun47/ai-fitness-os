@@ -77,7 +77,7 @@ describe('calculations', () => {
 });
 
 describe('recommendation engine', () => {
-  it('adds leg day calorie bump', () => {
+  it('uses profile base calories on leg day (no automatic calorie bump)', () => {
     const rec = buildDailyRecommendation({
       userId: 'test',
       date: new Date(),
@@ -102,7 +102,7 @@ describe('recommendation engine', () => {
       yesterdayWorkoutType: null,
     });
 
-    expect(rec.targets.caloriesKcal).toBe(2350);
+    expect(rec.targets.caloriesKcal).toBe(2150);
     expect(rec.targets.proteinG).toBe(175);
   });
 

@@ -9,6 +9,7 @@ interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  streaming?: boolean;
 }
 
 const QUICK_PROMPTS = [
@@ -24,25 +25,69 @@ export default function ChatScreen() {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [streamingId, setStreamingId] = useState<string | null>(null);
   const listRef = useRef<FlatList>(null);
 
+  const scrollToEnd = () => {
+    setTimeout(() => listRef.current?.scrollToEnd(), 100);
+  };
+
   const send = async (text: string) => {
-    if (!text.trim() || loading) return;
+    if (!text.trim() || loading || streamingId) return;
+
     const userMsg: Message = { id: Date.now().toString(), role: 'user', content: text.trim() };
-    setMessages((m) => [...m, userMsg]);
+    const assistantId = (Date.now() + 1).toString();
+
+    setMessages((m) => [
+      ...m,
+      userMsg,
+      { id: assistantId, role: 'assistant', content: '', streaming: true },
+    ]);
     setInput('');
     setLoading(true);
+    setStreamingId(assistantId);
+    scrollToEnd();
 
     try {
-      const res = await api.chat(text.trim());
-      setMessages((m) => [...m, { id: (Date.now() + 1).toString(), role: 'assistant', content: res.response }]);
+      await api.chatStream(text.trim(), {
+        onToken: (token) => {
+          setMessages((m) =>
+            m.map((msg) =>
+              msg.id === assistantId ? { ...msg, content: msg.content + token } : msg
+            )
+          );
+          scrollToEnd();
+        },
+        onError: (err) => {
+          setMessages((m) =>
+            m.map((msg) =>
+              msg.id === assistantId ? { ...msg, content: err, streaming: false } : msg
+            )
+          );
+        },
+        onDone: () => {
+          setMessages((m) =>
+            m.map((msg) => (msg.id === assistantId ? { ...msg, streaming: false } : msg))
+          );
+          setStreamingId(null);
+        },
+      });
     } catch (e) {
-      setMessages((m) => [...m, { id: (Date.now() + 1).toString(), role: 'assistant', content: `Error: ${e}` }]);
+      setMessages((m) =>
+        m.map((msg) =>
+          msg.id === assistantId
+            ? { ...msg, content: `Error: ${e}`, streaming: false }
+            : msg
+        )
+      );
+      setStreamingId(null);
     } finally {
       setLoading(false);
-      setTimeout(() => listRef.current?.scrollToEnd(), 100);
+      scrollToEnd();
     }
   };
+
+  const busy = loading || streamingId != null;
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -53,14 +98,16 @@ export default function ChatScreen() {
         contentContainerStyle={styles.list}
         renderItem={({ item }) => (
           <View style={[styles.bubble, item.role === 'user' ? styles.userBubble : styles.assistantBubble]}>
-            <Text style={[styles.bubbleText, item.role === 'user' && styles.userText]}>{item.content}</Text>
+            <Text style={[styles.bubbleText, item.role === 'user' && styles.userText]}>
+              {item.content || (item.streaming ? '…' : '')}
+            </Text>
           </View>
         )}
       />
 
       <View style={styles.quickRow}>
         {QUICK_PROMPTS.map((p) => (
-          <TouchableOpacity key={p} style={styles.chip} onPress={() => send(p)}>
+          <TouchableOpacity key={p} style={styles.chip} onPress={() => send(p)} disabled={busy}>
             <Text style={styles.chipText} numberOfLines={1}>{p.slice(0, 28)}...</Text>
           </TouchableOpacity>
         ))}
@@ -73,9 +120,9 @@ export default function ChatScreen() {
           onChangeText={setInput}
           placeholder="Log food, workout, or ask coach..."
           multiline
-          editable={!loading}
+          editable={!busy}
         />
-        <TouchableOpacity style={styles.sendBtn} onPress={() => send(input)} disabled={loading}>
+        <TouchableOpacity style={styles.sendBtn} onPress={() => send(input)} disabled={busy}>
           <Ionicons name="send" size={20} color="#fff" />
         </TouchableOpacity>
       </View>
