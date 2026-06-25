@@ -8,11 +8,11 @@ export function RunRow({ run }: { run: RunningDashboardRun }) {
   const title = run.name?.trim() || capitalizeWords(run.sport);
   const time = formatTime(run.startTimeLocal);
   const primary = run.distanceKm != null && run.distanceKm > 0 ? `${run.distanceKm} km` : `${run.durationMin} min`;
-  const sources = run.sources?.length
+  const sources: Array<'strava' | 'whoop'> = run.sources?.length
     ? run.sources
     : run.stravaId != null
-      ? (['strava'] as const)
-      : (['whoop'] as const);
+      ? ['strava']
+      : ['whoop'];
   const kind = run.activityKind ?? 'run';
   const stravaUrl = run.stravaId != null ? `https://www.strava.com/activities/${run.stravaId}` : null;
   const strainLabel = run.whoopStrain != null ? formatStrain(run.whoopStrain) : null;
