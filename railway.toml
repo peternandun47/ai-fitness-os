@@ -1,5 +1,14 @@
 [build]
 buildCommand = "npm run build"
+# Monolith: API serves web/dist — redeploy when backend, web, or shared changes.
+watchPatterns = [
+  "backend/**",
+  "web/**",
+  "packages/shared/**",
+  "package.json",
+  "package-lock.json",
+  "railway.toml",
+]
 
 [deploy]
 preDeployCommand = "npm run db:migrate:prod"
