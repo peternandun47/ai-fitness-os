@@ -102,7 +102,7 @@ export async function buildTodayDashboard(
       started_at: string;
     }>(
       `SELECT w.workout_type, w.total_volume_kg, w.fatigue_score, w.muscle_groups_json, w.tags, w.raw_input_text,
-              w.duration_min, w.started_at
+              w.duration_min, w.started_at, w.estimated_calories_kcal
        FROM workouts w JOIN daily_logs dl ON dl.id = w.daily_log_id
        WHERE dl.user_id = $1 AND dl.log_date = $2 ORDER BY w.started_at ASC`,
       [userId, date]

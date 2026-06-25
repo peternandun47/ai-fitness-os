@@ -13,9 +13,11 @@ import { getCoachChatContextConfig, buildCoachChatContextForLlm } from './coach-
 import { getRecentDecisions, formatRecentDecisionsForLlm, logStructuredDecision } from './coach-decision-history';
 import {
   getTodayState,
+  logManualActivityBurn,
   logWorkoutFromStructured,
   logSoreness,
 } from './ledger';
+import { parseManualBurnPayload, tryParseManualBurnFromMessage } from '@ai-fitness-os/shared';
 import { queryOne } from '../db/client';
 import { fetchChatContextExtras, type ContextSlice } from './chat-context-retrieval';
 import {
@@ -36,6 +38,7 @@ import {
   formatSorenessLogMessage,
 } from './unified-activity-log';
 import { executeFoodDiaryActions, parseChatFoodDiaryTurn } from './food-diary-execute';
+import { buildPostManualBurnCoachMessage, manualBurnActivityChip } from './post-activity-coach';
 import { parseSorenessStructured } from './soreness-parser';
 import { parseInjuryUpdateStructured, upsertInjuryFromChat } from './injury-update';
 import { generateWeeklyReview } from './weekly-review';
@@ -205,14 +208,36 @@ async function executeChatActions(
   }
 
   const foodDiary = parseChatFoodDiaryTurn(raw);
-  const { logLines: foodLines, metadata: diaryMeta } = await executeFoodDiaryActions(userId, date, {
-    ...foodDiary,
-    userMessage: message,
-  });
-  activityNotes.push(...foodLines);
-  Object.assign(metadata, diaryMeta);
-  if (Array.isArray(diaryMeta.actions)) {
-    metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryMeta.actions])];
+  const manualBurn = resolveManualBurn(raw, message);
+  if (manualBurn) {
+    try {
+      const result = await logManualActivityBurn(userId, date, {
+        caloriesKcal: manualBurn.calories_kcal,
+        label: manualBurn.activity_label,
+        durationMin: manualBurn.duration_min,
+      });
+      activityNotes.push(manualBurnActivityChip());
+      metadata.postActivityCoach = await buildPostManualBurnCoachMessage(userId, date, result);
+      metadata.actions = [...(metadata.actions as string[]), 'log_manual_burn'];
+      metadata.manualBurnKcal = result.caloriesKcal;
+      invalidateTodayBriefCache(userId, date);
+    } catch (e) {
+      activityNotes.push(`Couldn't save activity burn: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  if (!manualBurn) {
+    const { logLines: foodLines, metadata: diaryMeta } = await executeFoodDiaryActions(userId, date, {
+      ...foodDiary,
+      userMessage: message,
+    });
+    activityNotes.push(...foodLines);
+    Object.assign(metadata, diaryMeta);
+    if (Array.isArray(diaryMeta.actions)) {
+      metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryMeta.actions])];
+    }
+  } else if (foodDiary.apply_macro_day_total || foodDiary.log_meal) {
+    metadata.skippedFoodActionsBecauseBurn = true;
   }
 
   if (raw.log_workout && typeof raw.log_workout === 'object') {
@@ -264,6 +289,25 @@ function postFoodCoachFromMetadata(metadata: Record<string, unknown>): string {
   return typeof metadata.postFoodCoach === 'string' ? metadata.postFoodCoach.trim() : '';
 }
 
+function postActivityCoachFromMetadata(metadata: Record<string, unknown>): string {
+  return typeof metadata.postActivityCoach === 'string' ? metadata.postActivityCoach.trim() : '';
+}
+
+function resolveManualBurn(raw: Record<string, unknown>, message: string) {
+  return parseManualBurnPayload(raw.log_manual_burn) ?? tryParseManualBurnFromMessage(message);
+}
+
+function coachReplyFromMetadata(
+  metadata: Record<string, unknown>,
+  raw: Record<string, unknown>
+): string {
+  return (
+    postActivityCoachFromMetadata(metadata) ||
+    postFoodCoachFromMetadata(metadata) ||
+    (typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '')
+  );
+}
+
 export async function processUnifiedChat(
   userId: string,
   message: string,
@@ -302,7 +346,7 @@ export async function processUnifiedChat(
     } else if (triage.plan === 'actions') {
       raw = await callActionLlm(contextBlock, chatHistory, message, false);
       await executeChatActions(userId, date, message, raw, activityNotes, metadata);
-      if (postFoodCoachFromMetadata(metadata)) {
+      if (postActivityCoachFromMetadata(metadata) || postFoodCoachFromMetadata(metadata)) {
         memoryUpdates.push(
           ...mapMemoryUpdates(await extractMemoryFromUserTurn(message, prepared.memoryContext, contextBlock))
         );
@@ -310,8 +354,9 @@ export async function processUnifiedChat(
     } else {
       raw = await callActionLlm(contextBlock, chatHistory, message, true);
       await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+      const postActivity = postActivityCoachFromMetadata(metadata);
       const postFood = postFoodCoachFromMetadata(metadata);
-      if (!postFood) {
+      if (!postActivity && !postFood) {
         const coach = await callCoachLlm(contextBlock, chatHistory, message);
         raw = { ...raw, ...coach };
         memoryUpdates.push(...mapMemoryUpdates(coach.memory_updates));
@@ -334,11 +379,7 @@ export async function processUnifiedChat(
     return processChatFallback('llm_error', err);
   }
 
-  const postFood = postFoodCoachFromMetadata(metadata);
-  const coachOut =
-    postFood ||
-    (typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '');
-  const response = coachOut || (activityNotes.length ? 'Done.' : 'Got it.');
+  const response = coachReplyFromMetadata(metadata, raw) || (activityNotes.length ? 'Done.' : 'Got it.');
 
   return { response, metadata };
 }
@@ -391,9 +432,13 @@ export async function* processUnifiedChatStream(
       await executeChatActions(userId, date, message, actionRaw, activityNotes, metadata);
     }
 
+    const postActivity = postActivityCoachFromMetadata(metadata);
     const postFood = postFoodCoachFromMetadata(metadata);
 
-    if (postFood) {
+    if (postActivity) {
+      coachText = postActivity;
+      yield { type: 'token', text: postActivity };
+    } else if (postFood) {
       coachText = postFood;
       yield { type: 'token', text: postFood };
     } else if (needsCoachStream) {
@@ -407,13 +452,13 @@ export async function* processUnifiedChatStream(
     }
 
     const userMemoryPromise =
-      needsCoachStream || profileCoach || postFood
+      needsCoachStream || profileCoach || postFood || postActivity
         ? extractMemoryFromUserTurn(message, memoryContext, contextBlock)
         : null;
 
-    if (needsCoachStream || profileCoach || postFood) {
+    if (needsCoachStream || profileCoach || postFood || postActivity) {
       const memoryUpdates = mapMemoryUpdates(
-        postFood
+        postFood || postActivity
           ? await userMemoryPromise!
           : await collectStreamMemoryUpdates(
               message,
@@ -439,6 +484,7 @@ export async function* processUnifiedChatStream(
     yield { type: 'meta', metadata: { ...metadata } };
 
     const response =
+      postActivityCoachFromMetadata(metadata) ||
       postFoodCoachFromMetadata(metadata) ||
       coachText.trim() ||
       (activityNotes.length ? 'Done.' : 'Got it.');

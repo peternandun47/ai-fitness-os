@@ -527,8 +527,10 @@ export async function buildAthleteContext(
         raw_input_text: string | null;
         duration_min: number | null;
         started_at: string | null;
+        estimated_calories_kcal: number | null;
       }>(
-        `SELECT w.workout_type, w.total_volume_kg, w.fatigue_score, w.raw_input_text, w.duration_min, w.started_at
+        `SELECT w.workout_type, w.total_volume_kg, w.fatigue_score, w.raw_input_text, w.duration_min, w.started_at,
+                w.estimated_calories_kcal
          FROM workouts w JOIN daily_logs dl ON dl.id = w.daily_log_id
          WHERE dl.user_id = $1 AND dl.log_date = $2 ORDER BY w.started_at ASC`,
         [userId, date]
@@ -584,6 +586,7 @@ export async function buildAthleteContext(
       raw_input_text: w.raw_input_text,
       duration_min: w.duration_min,
       started_at: w.started_at,
+      estimated_calories_kcal: w.estimated_calories_kcal ?? null,
     })),
     stravaSessions: wearableSnapshot.cardioRaw.todaySessions,
     whoopWorkouts: whoopDetail?.workouts ?? [],

@@ -81,6 +81,8 @@ interface LoggedWorkoutRow {
 
   started_at?: string | null;
 
+  estimated_calories_kcal?: number | null;
+
 }
 
 
@@ -221,6 +223,13 @@ function loggedMatchPayload(w: LoggedWorkoutRow) {
 
 
 
+function manualBurnKcal(w: LoggedWorkoutRow): number | null {
+  const kcal = w.estimated_calories_kcal;
+  return kcal != null && kcal > 0 ? Math.round(kcal) : null;
+}
+
+
+
 /** Unified today activity list: logged + WHOOP + Strava, never duplicated. */
 
 export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayActivity[] {
@@ -271,7 +280,7 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
           startTime: whoop.startTimeLocal ?? startTimeFromLogged(w.started_at),
 
-          caloriesKcal: pickActivityCalories(whoop.calories, null),
+          caloriesKcal: pickActivityCalories(whoop.calories, null) ?? manualBurnKcal(w),
 
         });
 
@@ -307,7 +316,7 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
         startTime: startTimeFromLogged(w.started_at),
 
-        caloriesKcal: null,
+        caloriesKcal: manualBurnKcal(w),
 
       });
 

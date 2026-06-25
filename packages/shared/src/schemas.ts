@@ -675,6 +675,18 @@ export const CHAT_ACTION_SCHEMA = {
         required: ['calories_kcal', 'protein_g', 'carbs_g', 'fat_g'],
         additionalProperties: false,
       },
+      log_manual_burn: {
+        type: ['object', 'null'],
+        description:
+          'Estimated activity calories burned (NOT food eaten). Use when athlete asks to add/log burn from training without WHOOP, e.g. strength training ~100 kcal. Never use for food diary or macro day totals.',
+        properties: {
+          calories_kcal: { type: 'number', description: 'Estimated kcal burned from the activity.' },
+          activity_label: { type: 'string', description: 'e.g. Strength training, Walk, Cardio.' },
+          duration_min: { type: ['number', 'null'] },
+        },
+        required: ['calories_kcal', 'activity_label', 'duration_min'],
+        additionalProperties: false,
+      },
     },
     required: [
       'coach_message',
@@ -687,6 +699,7 @@ export const CHAT_ACTION_SCHEMA = {
       'apply_macro_day_total',
       'clear_day_meals',
       'macro_day_totals',
+      'log_manual_burn',
     ],
     additionalProperties: false,
   },

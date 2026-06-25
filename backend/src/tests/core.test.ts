@@ -2020,6 +2020,44 @@ describe('today hero summary', () => {
   });
 });
 
+describe('manual activity burn', () => {
+  it('parses add-burn requests from natural language', async () => {
+    const { tryParseManualBurnFromMessage } = await import('@ai-fitness-os/shared');
+    const parsed = tryParseManualBurnFromMessage(
+      'i did strength training also while not wearing whoop but i think i must have burned atleast 100 calories can you add it?'
+    );
+    expect(parsed).not.toBeNull();
+    expect(parsed!.calories_kcal).toBe(100);
+    expect(parsed!.activity_label).toBe('Strength training');
+  });
+
+  it('does not confuse food macro totals with burn', async () => {
+    const { tryParseManualBurnFromMessage } = await import('@ai-fitness-os/shared');
+    expect(
+      tryParseManualBurnFromMessage('Macro Estimate till now Calories ~1180 kcal Protein ~68 g')
+    ).toBeNull();
+  });
+
+  it('includes manual burn kcal on logged strength activities', () => {
+    const activities = buildTodayActivities({
+      loggedWorkouts: [
+        {
+          workout_type: 'lift',
+          total_volume_kg: 0,
+          fatigue_score: 4,
+          muscle_groups_json: {},
+          tags: ['manual_burn'],
+          raw_input_text: 'Strength training',
+          estimated_calories_kcal: 100,
+        },
+      ],
+      stravaSessions: [],
+      whoopWorkouts: [],
+    });
+    expect(activities[0]?.caloriesKcal).toBe(100);
+  });
+});
+
 describe('post food log coach', () => {
   it('uses short diary chips instead of log dumps', async () => {
     const { foodDiaryActivityChip } = await import('../services/post-food-log-coach');

@@ -292,6 +292,37 @@ export async function logWorkoutFromSession(
   return { workoutId: workout[0].id, session, whoopLink, stravaLink, progression, exerciseProgression };
 }
 
+/** Log estimated activity burn when WHOOP/Strava have no calories (e.g. strength without wearable). */
+export async function logManualActivityBurn(
+  userId: string,
+  date: string,
+  input: { caloriesKcal: number; label: string; durationMin?: number | null },
+  source: 'chat' | 'voice' | 'manual' = 'chat'
+) {
+  const dailyLog = await getOrCreateDailyLog(userId, date);
+  const workout = await query<{ id: string }>(
+    `INSERT INTO workouts
+      (user_id, daily_log_id, raw_input_text, source, workout_type, duration_min,
+       total_volume_kg, fatigue_score, muscle_groups_json, tags, estimated_calories_kcal)
+     VALUES ($1, $2, $3, $4, 'lift', $5, 0, 4, '{}', ARRAY['manual_burn']::text[], $6)
+     RETURNING id`,
+    [
+      userId,
+      dailyLog.id,
+      input.label,
+      source,
+      input.durationMin ?? null,
+      Math.round(input.caloriesKcal),
+    ]
+  );
+
+  return {
+    workoutId: workout[0].id,
+    caloriesKcal: Math.round(input.caloriesKcal),
+    label: input.label,
+  };
+}
+
 export async function logWorkoutFromStructured(
   userId: string,
   raw: unknown,

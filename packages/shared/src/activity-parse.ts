@@ -176,6 +176,58 @@ export function parseWorkoutLogPayload(raw: unknown): WorkoutLogPayload | null {
   };
 }
 
+export interface ManualBurnPayload {
+  calories_kcal: number;
+  activity_label: string;
+  duration_min: number | null;
+}
+
+/** Chat action `log_manual_burn` — estimated activity calories without WHOOP/Strava. */
+export function parseManualBurnPayload(raw: unknown): ManualBurnPayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const calories = Number(o.calories_kcal);
+  const label = typeof o.activity_label === 'string' ? o.activity_label.trim().slice(0, 120) : '';
+  if (!Number.isFinite(calories) || calories <= 0 || calories > 2500 || !label) return null;
+  const durationRaw = o.duration_min;
+  const duration_min =
+    durationRaw == null ? null : Number.isFinite(Number(durationRaw)) ? Math.round(Number(durationRaw)) : null;
+  return {
+    calories_kcal: Math.round(calories),
+    activity_label: label,
+    duration_min,
+  };
+}
+
+/** Fallback when action LLM forgets structured burn but user clearly asked to add activity calories. */
+export function tryParseManualBurnFromMessage(text: string): ManualBurnPayload | null {
+  const lower = text.toLowerCase();
+  const burnIntent =
+    /\b(burn|burned|burnt)\b/.test(lower) ||
+    /\badd\b.*\b(cal|kcal|calories)\b/.test(lower) ||
+    /\b(at least|least|about|~)\s*\d+/.test(lower);
+  if (!burnIntent) return null;
+  if (/\b(ate|eaten|food|protein|carbs|fat|macro|diary|meal|lunch|dinner|breakfast)\b/.test(lower) && !/\b(burn|burned)\b/.test(lower)) {
+    return null;
+  }
+
+  const calMatch =
+    text.match(/(\d+)\s*(?:kcal|calories?)\b/i) ??
+    text.match(/\b(?:at least|least|about|~)\s*(\d+)\b/i) ??
+    text.match(/\badd\b[^0-9]*(\d+)\b/i);
+  if (!calMatch) return null;
+  const calories_kcal = Number(calMatch[1]);
+  if (!Number.isFinite(calories_kcal) || calories_kcal <= 0 || calories_kcal > 2500) return null;
+
+  let activity_label = 'Activity';
+  if (/\b(strength|lifting|lift|weights|gym|resistance)\b/.test(lower)) activity_label = 'Strength training';
+  else if (/\b(run|running|jog)\b/.test(lower)) activity_label = 'Run';
+  else if (/\b(walk|walking)\b/.test(lower)) activity_label = 'Walk';
+  else if (/\b(cardio|bike|cycling|cycle)\b/.test(lower)) activity_label = 'Cardio';
+
+  return { calories_kcal, activity_label, duration_min: null };
+}
+
 /** Map structured workout payload → WorkoutParseResult shape used by ledger. */
 export function workoutPayloadToParseResult(payload: WorkoutLogPayload) {
   return {

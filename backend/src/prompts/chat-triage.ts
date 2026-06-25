@@ -3,8 +3,8 @@ export const CHAT_TRIAGE_SYSTEM_PROMPT = `You route athlete chat messages to the
 Return plan:
 - coach — advice, questions, training/nutrition guidance, no diary writes this turn.
   Examples: "What should I train today?", "How many calories left?", "Rescue my idli lunch", "What should I eat for dinner?"
-- actions — logging, weekly review, approve adjustment, clear diary, macro day total. No coaching question to answer.
-  Examples: "lunch: chicken rice", "squat 4x8 @ 100kg", "quads 6/10", "how did my week go", "approve adjustment"
+- actions — logging, weekly review, approve adjustment, clear diary, macro day total, manual activity burn. No coaching question to answer.
+  Examples: "lunch: chicken rice", "squat 4x8 @ 100kg", "quads 6/10", "how did my week go", "approve adjustment", "add 100 cal from strength training without whoop"
   Pure macro estimate paste with ranges (no question) → still actions or both if they might want a read on the day.
 - both — they want something saved AND coaching in the same message.
   Examples: "I had chicken for lunch, should I eat more protein?", "Logged legs, was that too much volume?", pasting a day macro estimate with ranges
