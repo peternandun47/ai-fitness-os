@@ -4,9 +4,11 @@ import { toIsoDateString } from '../utils/dates';
 import { computeRecoveryBand, hrvVsBaseline, sevenDayAverage } from './calculations';
 import { getWearableMetricsForDate } from './healthkit';
 import { buildCardioSnapshot } from './cardio-context';
+import { loadWhoopHrZonesSummary } from './hr-zones';
 import { getWhoopDayDetail } from './whoop-detail';
 import { enrichWearableStrain } from './whoop-strain';
 import {
+  buildCardioFromWhoopWorkouts,
   countDedupedHardDays,
   dedupeCardioWithWhoop,
   getWhoopWorkoutsByDay,
@@ -96,10 +98,14 @@ export async function getWearableCoachingSnapshot(
   const today = enrichWearableStrain(todayRaw, whoopDetail?.workouts ?? []);
 
   const whoopConnected = Boolean(whoopConn);
-  const cardio =
-    whoopConnected && cardioRaw.connected
-      ? dedupeCardioWithWhoop(cardioRaw, week, whoopWorkoutsByDay, date)
-      : cardioRaw;
+  let cardioDeduped = cardioRaw;
+  if (whoopConnected && cardioRaw.connected) {
+    cardioDeduped = dedupeCardioWithWhoop(cardioRaw, week, whoopWorkoutsByDay, date);
+  } else if (whoopConnected && !cardioRaw.connected) {
+    cardioDeduped = buildCardioFromWhoopWorkouts(whoopWorkoutsByDay, date);
+  }
+  const hrZones = await loadWhoopHrZonesSummary(userId, date, whoopConnected, whoopDetail?.workouts);
+  const cardio = { ...cardioDeduped, hrZones };
 
   return {
     today,

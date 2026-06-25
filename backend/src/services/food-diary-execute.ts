@@ -12,7 +12,10 @@ import {
   replaceDayMealsWithMacroEstimates,
 } from './ledger';
 import { validateMealPayload, validateMacroDayTotals } from './food-llm-validate';
-import { formatFoodLogMessageWithRemaining } from './unified-activity-log';
+import {
+  buildPostFoodLogCoachMessage,
+  foodDiaryActivityChip,
+} from './post-food-log-coach';
 import { invalidateTodayBriefCache } from './today-insights-llm';
 import type { MealType } from '@ai-fitness-os/shared';
 
@@ -37,13 +40,13 @@ export async function executeFoodDiaryActions(
   if (input.clear_day_meals) {
     try {
       const result = await clearDayMeals(userId, date);
-      logLines.push(
-        result.clearedCount > 0
-          ? `Diary cleared — removed ${result.clearedCount} meal${result.clearedCount === 1 ? '' : 's'} for today (0 kcal).`
-          : `Diary cleared — no meals were logged for today (0 kcal).`
-      );
+      logLines.push(foodDiaryActivityChip('clear'));
       metadata.actions = [...(metadata.actions as string[]), 'clear_day_meals'];
       metadata.clearedMealCount = result.clearedCount;
+      metadata.postFoodCoach = await buildPostFoodLogCoachMessage(userId, date, {
+        kind: 'clear',
+        userMessage: input.userMessage,
+      });
       invalidateTodayBriefCache(userId);
     } catch (e) {
       logLines.push(`Couldn't clear today's diary: ${e instanceof Error ? e.message : e}`);
@@ -55,12 +58,16 @@ export async function executeFoodDiaryActions(
   if (mealPayload) {
     try {
       const result = await logMealFromStructuredPayload(userId, date, mealPayload, 'chat');
-      const line = await formatFoodLogMessageWithRemaining(userId, result.totals);
-      logLines.push(line);
+      logLines.push(foodDiaryActivityChip('meal'));
       metadata.actions = [...(metadata.actions as string[]), 'log_meal'];
       metadata.mealId = result.mealId;
       metadata.totals = result.totals;
       metadata.mealValidation = result.validation;
+      metadata.postFoodCoach = await buildPostFoodLogCoachMessage(userId, date, {
+        totals: result.totals,
+        kind: 'meal',
+        userMessage: input.userMessage,
+      });
       invalidateTodayBriefCache(userId);
     } catch (e) {
       logLines.push(`Couldn't save that meal: ${e instanceof Error ? e.message : e}`);
@@ -75,17 +82,16 @@ export async function executeFoodDiaryActions(
       try {
         const estimates = macroEstimatesFromDayTotals(totals);
         const result = await replaceDayMealsWithMacroEstimates(userId, date, estimates);
-        const line = await formatFoodLogMessageWithRemaining(userId, result.totals);
-        const diaryPrefix = 'Logged to your diary';
-        logLines.push(
-          line.startsWith(diaryPrefix)
-            ? `Diary updated — day total${line.slice(diaryPrefix.length)}`
-            : line
-        );
+        logLines.push(foodDiaryActivityChip('day_total'));
         metadata.actions = [...(metadata.actions as string[]), 'macro_day_total'];
         metadata.macroFinalize = true;
         metadata.mealId = result.mealId;
         metadata.totals = result.totals;
+        metadata.postFoodCoach = await buildPostFoodLogCoachMessage(userId, date, {
+          totals: result.totals,
+          kind: 'day_total',
+          userMessage: input.userMessage,
+        });
         invalidateTodayBriefCache(userId);
       } catch (e) {
         logLines.push(`Couldn't update day total: ${e instanceof Error ? e.message : e}`);

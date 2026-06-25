@@ -27,6 +27,15 @@ export interface ImportedWorkoutRow {
   avgWatts?: number;
   indoor?: boolean;
   commute?: boolean;
+  /** WHOOP score.zone_durations (ms per HR zone). */
+  zoneDurations?: {
+    zone0Ms: number;
+    zone1Ms: number;
+    zone2Ms: number;
+    zone3Ms: number;
+    zone4Ms: number;
+    zone5Ms: number;
+  };
 }
 
 interface StravaMetricRow {
@@ -57,6 +66,17 @@ export function isCardioSport(sport: string): boolean {
 export function isRunSport(sport: string): boolean {
   const s = normalizeSport(sport);
   return RUN_SPORTS.some((k) => s.includes(k));
+}
+
+export function isWalkSport(sport: string): boolean {
+  const s = normalizeSport(sport);
+  return s.includes('walk') || s.includes('hike');
+}
+
+/** Running vs walking for Strava run/walk/hike activities. */
+export function classifyRunWalk(sport: string): 'run' | 'walk' {
+  if (isWalkSport(sport)) return 'walk';
+  return 'run';
 }
 
 export function isRideSport(sport: string): boolean {
@@ -179,18 +199,23 @@ export function formatCardioSessionForLlm(session: CardioSession): string {
 export async function getStravaCardioWeek(userId: string, endDate: string, days = 7): Promise<CardioSession[]> {
   const start = dateDaysAgo(endDate, days - 1);
   const rows = await query<StravaMetricRow>(
-    `SELECT metric_date, workouts_imported_json
+    `SELECT DISTINCT ON (metric_date) metric_date, workouts_imported_json
      FROM wearable_daily_metrics
      WHERE user_id = $1 AND source = 'strava' AND metric_date >= $2 AND metric_date <= $3
-     ORDER BY metric_date DESC`,
+     ORDER BY metric_date, updated_at DESC`,
     [userId, start, endDate]
   );
 
   const sessions: CardioSession[] = [];
+  const seenStravaIds = new Set<number>();
   for (const row of rows) {
     const list = row.workouts_imported_json ?? [];
     for (const w of list) {
       if (!isCardioSport(w.type)) continue;
+      if (w.stravaId != null) {
+        if (seenStravaIds.has(w.stravaId)) continue;
+        seenStravaIds.add(w.stravaId);
+      }
       sessions.push(toCardioSession(w, row.metric_date));
     }
   }

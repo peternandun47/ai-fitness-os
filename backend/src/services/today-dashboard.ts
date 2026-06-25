@@ -8,7 +8,7 @@ import { getWearableWeek } from './wearable-coaching';
 import { buildDailyRecommendation } from './recommendation-engine';
 import { buildChatSuggestions } from './ui-context';
 import { formatCardioSummary } from './cardio-context';
-import { WHOOP_SCALES, buildTimeGreeting, weeklyCardioGoalMinutes } from './ui-context';
+import { WHOOP_SCALES, buildTimeGreeting, weeklyCardioGoalMinutes, weeklyCardioGoalNote } from './ui-context';
 import { toIsoDateString } from '../utils/dates';
 import { formatMealSummary } from './meal-display';
 import { getWhoopTrendExtrasByDates } from './whoop-detail';
@@ -29,7 +29,7 @@ function buildContextInsights(input: {
 }): Array<{ type: 'block' | 'warn' | 'suggest' | 'cap'; text: string }> {
   const insights: Array<{ type: 'block' | 'warn' | 'suggest' | 'cap'; text: string }> = [];
   if (input.illnessFlag) {
-    insights.push({ type: 'warn', text: 'Illness flagged — back off training today' });
+    insights.push({ type: 'warn', text: 'Illness flagged. Back off training today' });
   }
   for (const injury of input.activeInjuries) {
     insights.push({
@@ -159,6 +159,7 @@ export async function buildTodayDashboard(
 
   const sports = profile.sports ?? [];
   const cardioGoalMinutes = weeklyCardioGoalMinutes(sports);
+  const cardioGoalNote = weeklyCardioGoalNote(sports);
   athleteCtx.profile.phase = (goal?.phase_type as PhaseType) ?? athleteCtx.profile.phase;
 
   const mealItemRows =
@@ -229,8 +230,10 @@ export async function buildTodayDashboard(
       strainToday: recInput.whoopStrainToday,
       strain7dAvg: recInput.whoopStrain7dAvg,
       weeklyHardDays: recInput.weeklyHardSessions,
+      hrZones: cardio.hrZones ?? { today: null, week: null },
       weeklyCardioMinutes: cardio.weeklyMinutes,
       weeklyCardioGoalMinutes: cardioGoalMinutes,
+      weeklyCardioGoalNote: cardioGoalNote,
       weeklyRunKm: cardio.weeklyDistanceKm.run,
       weeklyRideKm: cardio.weeklyDistanceKm.ride,
       legStrainPercentile: recInput.weeklyLegVolumePercentile,

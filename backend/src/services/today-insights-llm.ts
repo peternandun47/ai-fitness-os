@@ -14,7 +14,7 @@ import {
 import type { CardioSession } from '@ai-fitness-os/shared';
 import { buildTodayBriefFingerprint, todayBriefCacheKey, todayBriefCachePrefix } from './today-brief-cache';
 import { invalidateAthleteContextCache } from './athlete-context-cache';
-import { macroTargetsFromCalories } from './nutrition-macro-status';
+import { macroTargetsFromCalories, buildMacroProgress } from './nutrition-macro-status';
 import { invalidateNutritionInsightCache } from './nutrition-insights-llm';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
@@ -133,7 +133,7 @@ export function buildTodayLlmContext(dashboard: TodayBriefInput, whoopDetail: Wh
     }
     if (dashboard.wearable.trend?.length) {
       const trend = dashboard.wearable.trend
-        .map((d) => `${d.date}: ${d.recovery ?? '—'}% recovery, strain ${d.strain ?? '—'}`)
+        .map((d) => `${d.date}: ${d.recovery ?? '-'}% recovery, strain ${d.strain ?? '-'}`)
         .join('; ');
       lines.push(`7-day trend: ${trend}`);
     }
@@ -194,15 +194,165 @@ export function buildDeterministicHeroSummary(
   signals: HeroInsightSignals
 ): string {
   const changed = pickChangeSentence(signals, dashboard);
-  const better = pickWinSentence(signals, dashboard);
+  const macro = buildMacroInsightSentenceCompact(dashboard);
   const next = pickNextSentence(signals, dashboard);
-  return [changed, better, next].filter(Boolean).join('\n');
+  return [changed, macro, next].filter(Boolean).join(' ');
+}
+
+/** Glanceable macro line for Today hero (not chat depth). */
+export function buildMacroInsightSentenceCompact(dashboard: TodayBriefInput): string {
+  const n = dashboard.nutrition;
+  const targets = macroTargetsFromCalories(n.caloriesTarget, n.proteinTarget);
+  const dayTotalOnly = nutritionIsDayTotalOnly(n.meals);
+
+  if (!n.meals.length) {
+    return `Nothing logged yet. ${n.caloriesTarget} kcal and ${n.proteinTarget}g protein to work with.`;
+  }
+
+  const fatOver = n.fatEaten > targets.fatG;
+  const proteinHit = n.proteinEaten >= n.proteinTarget;
+  const base = `${n.caloriesEaten}/${n.caloriesTarget} kcal, ${n.proteinEaten}/${n.proteinTarget}g protein`;
+  const tags: string[] = [];
+
+  if (fatOver) tags.push(`fat over at ${n.fatEaten}g`);
+  else if (n.proteinRemaining > 10) tags.push(`${Math.round(n.proteinRemaining)}g protein left`);
+  else if (proteinHit) tags.push('protein banked');
+
+  const lastMeal = n.meals[n.meals.length - 1];
+  let mealRef = '';
+  if (dayTotalOnly) mealRef = ', day macro total';
+  else if (lastMeal?.summary && fatOver) mealRef = ` after ${lastMeal.mealType}`;
+
+  if (tags.length) return `${base}${mealRef}: ${tags.join(', ')}.`;
+  return `${base}${mealRef}, macros on track.`;
+}
+
+/** Detailed macro read — for tests and internal context; Today hero uses compact. */
+export function buildMacroInsightSentence(dashboard: TodayBriefInput): string {
+  const n = dashboard.nutrition;
+  const targets = macroTargetsFromCalories(n.caloriesTarget, n.proteinTarget);
+  const hour = new Date().getHours();
+  const macros = buildMacroProgress({
+    caloriesEaten: n.caloriesEaten,
+    caloriesTarget: n.caloriesTarget,
+    proteinEaten: n.proteinEaten,
+    proteinTarget: n.proteinTarget,
+    fatEaten: n.fatEaten,
+    carbsEaten: n.carbsEaten,
+    fiberEaten: 0,
+    fatTarget: targets.fatG,
+    carbsTarget: targets.carbsG,
+    fiberTarget: targets.fiberG,
+    isToday: true,
+    hour,
+  });
+  const cal = macros.find((m) => m.key === 'calories')!;
+  const protein = macros.find((m) => m.key === 'protein')!;
+  const fat = macros.find((m) => m.key === 'fat')!;
+  const carbs = macros.find((m) => m.key === 'carbs')!;
+  const dayTotalOnly = nutritionIsDayTotalOnly(n.meals);
+  const parts: string[] = [];
+
+  if (!n.meals.length) {
+    return `Nothing logged yet. You've got ${n.caloriesTarget} kcal and ${n.proteinTarget}g protein to work with today.`;
+  }
+
+  parts.push(
+    `On food you're at ${n.caloriesEaten} of ${n.caloriesTarget} kcal (${n.caloriesRemaining} left) and ${n.proteinEaten}g of ${n.proteinTarget}g protein.`
+  );
+
+  const friction: string[] = [];
+  if (fat.status === 'over') friction.push(`fat is high at ${n.fatEaten}g vs ~${targets.fatG}g target`);
+  if (carbs.status === 'over') friction.push(`carbs are over at ${n.carbsEaten}g vs ~${targets.carbsG}g`);
+  if (protein.status === 'behind' && n.proteinRemaining > 5) {
+    friction.push(`protein is still ${Math.round(n.proteinRemaining)}g short`);
+  } else if (protein.status === 'over') {
+    friction.push(`protein is already above target`);
+  }
+
+  if (friction.length) {
+    parts.push(`The friction is ${friction.join(' and ')}.`);
+  } else if (protein.status === 'win' && cal.status !== 'over') {
+    parts.push(`Macros look balanced so far with room to finish the day clean.`);
+  }
+
+  const lastMeal = n.meals[n.meals.length - 1];
+  if (lastMeal?.summary && !dayTotalOnly && n.meals.length <= 2) {
+    const mealFat = lastMeal.fat ?? 0;
+    const mealProtein = lastMeal.protein ?? 0;
+    if (mealFat >= 25 || mealProtein >= 40) {
+      parts.push(
+        `Your ${lastMeal.mealType} (${lastMeal.summary}) landed at ${mealProtein}g protein and ${mealFat}g fat.`
+      );
+    }
+  } else if (dayTotalOnly && n.meals.length === 1) {
+    parts.push(`That's a full-day macro snapshot, not one meal.`);
+  }
+
+  if (fat.status === 'over' && n.caloriesRemaining > 80) {
+    parts.push(
+      `With ${Math.round(n.caloriesRemaining)} kcal left, lean protein fits better than more oil, cheese, or nuts.`
+    );
+  } else if (n.proteinRemaining > 20 && n.caloriesRemaining > 100) {
+    parts.push(
+      `You've got ~${Math.round(n.proteinRemaining)}g protein to bank inside ${Math.round(n.caloriesRemaining)} kcal if you keep fat light.`
+    );
+  } else if (cal.status === 'win' && protein.status === 'win' && n.caloriesRemaining > 50) {
+    parts.push(`You're in a good spot to close the day without forcing extra food.`);
+  }
+
+  return parts.join(' ');
+}
+
+function formatMacroBriefContext(dashboard: TodayBriefInput): string {
+  const n = dashboard.nutrition;
+  const targets = macroTargetsFromCalories(n.caloriesTarget, n.proteinTarget);
+  const hour = new Date().getHours();
+  const macros = buildMacroProgress({
+    caloriesEaten: n.caloriesEaten,
+    caloriesTarget: n.caloriesTarget,
+    proteinEaten: n.proteinEaten,
+    proteinTarget: n.proteinTarget,
+    fatEaten: n.fatEaten,
+    carbsEaten: n.carbsEaten,
+    fiberEaten: 0,
+    fatTarget: targets.fatG,
+    carbsTarget: targets.carbsG,
+    fiberTarget: targets.fiberG,
+    isToday: true,
+    hour,
+  });
+  const lines = [
+    '## Macro picture (distill into 1 tight line for hero_summary; full detail lives in Coach chat)',
+    `Calories: ${n.caloriesEaten}/${n.caloriesTarget} kcal (${n.caloriesRemaining} remaining), status: ${macros.find((m) => m.key === 'calories')!.statusLabel}`,
+    `Protein: ${n.proteinEaten}/${n.proteinTarget}g (${n.proteinRemaining}g remaining), status: ${macros.find((m) => m.key === 'protein')!.statusLabel}`,
+    `Fat: ${n.fatEaten}g eaten vs ~${targets.fatG}g target, status: ${macros.find((m) => m.key === 'fat')!.statusLabel}`,
+    `Carbs: ${n.carbsEaten}g eaten vs ~${targets.carbsG}g target, status: ${macros.find((m) => m.key === 'carbs')!.statusLabel}`,
+  ];
+  if (n.meals.length) {
+    lines.push('Per meal:');
+    for (const m of n.meals) {
+      lines.push(
+        `  - ${m.mealType}: ${m.summary ?? 'logged'}, ${m.calories} kcal, ${m.protein}g P, ${m.fat ?? 0}g F, ${m.carbs ?? 0}g C`
+      );
+    }
+  }
+  return lines.join('\n');
 }
 
 export interface HeroInsightSignals {
   change: string[];
   wins: string[];
   next: string[];
+}
+
+function isDayTotalMacroLog(meal: { summary: string | null }): boolean {
+  const label = meal.summary?.toLowerCase() ?? '';
+  return label.includes('day total') || label.includes('macro estimate');
+}
+
+function nutritionIsDayTotalOnly(meals: TodayBriefInput['nutrition']['meals']): boolean {
+  return meals.length > 0 && meals.every(isDayTotalMacroLog);
 }
 
 /** Offline fallback only — not fed to the LLM. */
@@ -216,6 +366,7 @@ export function buildHeroInsightSignals(
   const macroTargets = macroTargetsFromCalories(n.caloriesTarget, n.proteinTarget);
   const fatOver = n.fatEaten > macroTargets.fatG;
   const proteinHit = n.proteinEaten >= n.proteinTarget;
+  const dayTotalOnly = nutritionIsDayTotalOnly(n.meals);
   const hour = new Date().getHours();
   const proteinPace = n.proteinTarget > 0 ? n.proteinEaten / n.proteinTarget : 0;
   const expectedPace = hour >= 18 ? 0.75 : hour >= 14 ? 0.55 : hour >= 10 ? 0.35 : 0.15;
@@ -230,26 +381,32 @@ export function buildHeroInsightSignals(
     .sort((a, b) => b.date.localeCompare(a.date))[0]?.recovery ?? null;
   if (todayRecovery != null && yesterdayRecovery != null) {
     const delta = todayRecovery - yesterdayRecovery;
-    if (delta >= 10) change.push('Recovery bounced back overnight — body absorbed yesterday better than expected');
-    else if (delta <= -10) change.push('Recovery dipped after yesterday — payback day for the load you stacked');
-    else if (delta < -5) change.push('Recovery is a touch lower than yesterday — not alarming, but respect it');
+    if (delta >= 10) change.push('Recovery bounced back overnight. Your body handled yesterday better than expected.');
+    else if (delta <= -10) change.push('Recovery slipped after yesterday. Today is more of a payback day.');
+    else if (delta < -5) change.push('Recovery is a bit lower than yesterday. Nothing scary, just respect it.');
   }
 
   const yesterdayActs = dashboard.training.yesterdayActivities ?? [];
   const todayActs = dashboard.training.todayActivities ?? [];
   if (yesterdayActs.length && !todayActs.length) {
     const label = yesterdayActs[0]?.title ?? 'yesterday\'s session';
-    if (!change.length) change.push(`Yesterday's ${label.toLowerCase()} is still in the system — today reads as a carry-over day`);
+    if (!change.length) change.push(`Yesterday's ${label.toLowerCase()} is still in your legs. Today reads like a carry-over day.`);
   }
   if (dashboard.load.weeklyHardDays >= 2 && !change.length) {
-    change.push('Hard sessions are stacking this week — today is more about managing load than adding more');
+    change.push('Hard sessions are piling up this week. Better to manage load than add more.');
   }
 
   const lastMeal = n.meals[n.meals.length - 1];
-  if (lastMeal?.summary && fatOver) {
-    change.push(`One ${lastMeal.mealType} (${lastMeal.summary}) pushed fat high — that shifted the nutrition picture for the day`);
-  } else if (n.meals.length === 1 && !change.length) {
-    change.push('A single meal logged so far — the rest of the day still defines whether you land the plan');
+  if (dayTotalOnly && fatOver) {
+    change.push(
+      `Today's macro total is over on fat (${Math.round(n.fatEaten)}g vs ~${macroTargets.fatG}g target). Work calories and protein, not meal timing.`
+    );
+  } else if (dayTotalOnly && n.meals.length === 1 && !change.length) {
+    change.push('You logged today as one macro total. That is your full nutrition picture.');
+  } else if (lastMeal?.summary && fatOver && !isDayTotalMacroLog(lastMeal)) {
+    change.push(`That ${lastMeal.mealType} (${lastMeal.summary}) ran fat high and changed how the day looks.`);
+  } else if (n.meals.length === 1 && !change.length && !dayTotalOnly) {
+    change.push('Only one meal in so far. The rest of the day still decides if you hit the plan.');
   }
 
   if (!change.length) {
@@ -258,34 +415,51 @@ export function buildHeroInsightSignals(
     change.push(`Today shapes up as a ${posture} based on sleep, load, and how you have eaten so far`);
   }
 
-  if (proteinHit) wins.push('Protein is already banked — the hardest macro on a cut is handled');
-  else if (proteinPace >= expectedPace) wins.push('Protein is on pace for this time of day');
-  if (n.caloriesRemaining > 0 && fatOver) wins.push('Calories still have room despite the fat overshoot — the day is not blown');
-  if (todayRecovery != null && todayRecovery >= 67) wins.push('Recovery is in a trainable zone');
-  if (f.recovery.hrvVsBaselinePct != null && f.recovery.hrvVsBaselinePct >= 0) {
-    wins.push('HRV is at or above your baseline — nervous system looks settled');
+  if (proteinHit) wins.push("Protein's banked. That's the hard one on a cut.");
+  else if (dayTotalOnly && proteinPace >= 0.85) {
+    wins.push('Protein looks solid in today\'s macro total.');
+  } else if (!dayTotalOnly && proteinPace >= expectedPace) {
+    wins.push('Protein is on pace for this time of day.');
   }
-  if (!n.meals.length) wins.push('Nothing logged yet — you can still run a clean nutrition day');
-  if (!wins.length) wins.push('You are still inside calorie range with time to correct course');
+  if (n.caloriesRemaining > 0 && fatOver) wins.push('You still have calorie room even with fat a bit high. The day is not blown.');
+  if (todayRecovery != null && todayRecovery >= 67) wins.push('Recovery is in a trainable zone.');
+  if (f.recovery.hrvVsBaselinePct != null && f.recovery.hrvVsBaselinePct >= 0) {
+    wins.push('HRV looks settled, at or above your baseline.');
+  }
+  if (!n.meals.length) wins.push('Nothing logged yet. You can still nail nutrition today.');
+  if (!wins.length) wins.push('You are still inside calorie range with time to correct course.');
 
-  if (fatOver) next.push('Keep dinner lean — protein first, cut extra oil, cheese, and nuts');
-  else if (n.proteinRemaining > 40) next.push('Close the protein gap at your next meal — lean protein, minimal added fat');
-  else if (dashboard.verdict === 'cap') next.push('Upper accessories or an easy walk — skip heavy legs and sprints');
-  else if (dashboard.verdict === 'recover') next.push('Rest or easy movement only — no hard intervals or heavy lifting');
+  if (fatOver && dayTotalOnly) {
+    if (n.proteinRemaining > 15) {
+      next.push(
+        `Fat's the gap. Try to get ~${Math.round(n.proteinRemaining)}g more protein inside your remaining ${Math.round(n.caloriesRemaining)} kcal, lean sources first.`
+      );
+    } else if (n.caloriesRemaining > 100) {
+      next.push('Fat\'s the gap. Spend remaining calories on lean protein, not extra oil, cheese, or nuts.');
+    } else {
+      next.push('Fat came in high today. Next time you eat, go protein-first and easy on added fat.');
+    }
+  } else if (fatOver) {
+    next.push('If dinner\'s still ahead, keep it lean. Protein first, easy on oil, cheese, and nuts.');
+  } else if (dayTotalOnly && n.proteinRemaining > 15) {
+    next.push(`You've got ~${Math.round(n.proteinRemaining)}g protein left to fit in ${Math.round(n.caloriesRemaining)} kcal.`);
+  } else if (n.proteinRemaining > 40) next.push('Next meal: lean protein, minimal added fat.');
+  else if (dashboard.verdict === 'cap') next.push('Upper accessories or an easy walk. Skip heavy legs and sprints.');
+  else if (dashboard.verdict === 'recover') next.push('Rest or easy movement only. No hard intervals or heavy lifting.');
   else {
     const workoutRec = dashboard.recommendations.workout;
     next.push(workoutRec.endsWith('.') ? workoutRec.slice(0, -1) : workoutRec);
   }
 
   if (ctx.activeInjuries.length) {
-    next.unshift(`Work around ${underscoreToSpace(ctx.activeInjuries[0].body_area)} — do not test it hard today`);
+    next.unshift(`Ease up on ${underscoreToSpace(ctx.activeInjuries[0].body_area)} today. Don't test it hard.`);
   }
 
   return { change, wins, next };
 }
 
 function pickChangeSentence(signals: HeroInsightSignals, _dashboard: TodayBriefInput): string {
-  return signals.change[0] ?? 'Today is still unfolding — your next log or session will sharpen the picture.';
+  return signals.change[0] ?? 'Still early. Your next log or session will sharpen the picture.';
 }
 
 function pickWinSentence(signals: HeroInsightSignals, _dashboard: TodayBriefInput): string {
@@ -357,14 +531,18 @@ export function rulesFallbackBrief(
   if (dashboard.nutrition.meals.length) {
     nutritionBullets.push(`${dashboard.nutrition.meals.length} meal(s) logged today`);
     const last = dashboard.nutrition.meals[dashboard.nutrition.meals.length - 1];
-    if (last?.summary) nutritionBullets.push(`Last log: ${last.summary}`);
+    if (last?.summary) {
+      nutritionBullets.push(
+        isDayTotalMacroLog(last) ? 'Log type: day macro total' : `Last log: ${last.summary}`
+      );
+    }
   } else {
     nutritionBullets.push('No meals logged yet. Log food to tighten targets.');
   }
 
   sections.push({
     title: 'Nutrition',
-    summary: `${dashboard.nutrition.caloriesEaten}/${dashboard.nutrition.caloriesTarget} kcal eaten. ${dashboard.nutrition.proteinEaten}/${dashboard.nutrition.proteinTarget}g protein.`,
+    summary: buildMacroInsightSentenceCompact(dashboard),
     bullets: nutritionBullets.slice(0, 4),
   });
 
@@ -526,6 +704,7 @@ export async function generateTodayCoachBrief(
         ...extras,
         whoopTrend: extras.whoopTrend,
       }),
+      formatMacroBriefContext(dashboard),
       extras.meals?.length
         ? [
             '',
@@ -543,7 +722,7 @@ export async function generateTodayCoachBrief(
         { role: 'system', content: TODAY_INSIGHTS_SYSTEM_PROMPT },
         {
           role: 'user',
-          content: `${context}\n\nWrite today's brief. Prioritize a strong hero_summary — your read on what changed, what's working, and what to do next.`,
+          content: `${context}\n\nWrite today's brief. hero_summary is a 2 to 3 sentence Today hero headline only (hook + one tight macro line + next step). Not chat depth. Athletes open Coach for full detail. No em dashes.`,
         },
       ],
       response_format: jsonSchemaResponseFormat(TODAY_INSIGHTS_SCHEMA, 'today-brief'),

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { ActivityFeed } from '../components/training/ActivityFeed';
 import { LoadHero, LoadStatGrid, StatTile } from '../components/training/LoadHero';
-import { LogComposer } from '../components/training/LogComposer';
+import { TrainingCoachPanel } from '../components/training/TrainingCoachPanel';
 import { TrainingSkeleton } from '../components/TrainingSkeleton';
-import { addDays, formatDateLong, formatDayType, recoveryBand, todayIso } from '../components/training/utils';
+import { addDays, formatDateLong, formatDayType, todayIso } from '../components/training/utils';
 import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
 import { Alert } from '../components/ui/Alert';
 import { Panel } from '../components/ui/Panel';
@@ -90,30 +90,25 @@ export default function WorkoutPage() {
   const heroTone = data.summary.activityCount === 0 ? 'rest' : data.dayType === 'leg' ? 'leg' : 'active';
   const loadHeadline =
     data.summary.activityCount > 0
-      ? `${data.summary.activityCount} session${data.summary.activityCount === 1 ? '' : 's'} · ${data.summary.totalVolumeKg.toLocaleString()} kg`
+      ? `${data.summary.activityCount} session${data.summary.activityCount === 1 ? '' : 's'} · ${data.summary.totalVolumeKg.toLocaleString()} kg · ${data.summary.cardioMinutes} min cardio`
       : undefined;
 
   return (
     <div className="ui-page trn-page">
       <PageHeader
+        className="trn-page-header"
         eyebrow="Training"
         title={formatPageTitle(data.date, isToday)}
         subtitle={
-          data.summary.activityCount > 0
-            ? `${data.summary.cardioMinutes} min cardio${data.summary.cardioDistanceKm > 0 ? ` · ${data.summary.cardioDistanceKm} km` : ''}${data.summary.avgFatigue != null ? ` · fatigue ${data.summary.avgFatigue}/10` : ''}`
-            : 'No sessions logged yet — describe your workout below or use Coach.'
+          data.summary.activityCount === 0
+            ? 'No sessions yet. Log below or open Coach.'
+            : undefined
         }
         chips={
           <>
             <MetaChip tone={data.dayType === 'leg' ? 'leg' : 'neutral'}>
               {formatDayType(data.dayType)}
             </MetaChip>
-            {data.load.recovery != null && (
-              <MetaChip tone={recoveryBand(data.load.recovery) as 'good' | 'moderate' | 'poor'}>
-                {Math.round(data.load.recovery)}% recovery
-              </MetaChip>
-            )}
-            {data.load.strain != null && <MetaChip>Strain {data.load.strain.toFixed(1)}</MetaChip>}
             {isToday && <MetaChip tone="sync">Live</MetaChip>}
           </>
         }
@@ -145,27 +140,18 @@ export default function WorkoutPage() {
             </div>
             <HeaderLink to="/workout/history">History</HeaderLink>
             <HeaderLink to="/chat" primary>
-              Log with Coach
+              Coach
             </HeaderLink>
           </div>
         }
       />
-
-      <section className="ui-coach-strip ui-coach-strip--strain">
-        <div className="ui-coach-strip-copy">
-          <span className="ui-coach-strip-label">Fastest log</span>
-          <p>Describe your session in plain language — Coach logs sets, load, and fatigue.</p>
-        </div>
-        <HeaderLink to="/chat" primary>
-          Open Coach
-        </HeaderLink>
-      </section>
 
       <LoadHero
         tone={heroTone}
         date={date}
         isToday={isToday}
         showDateRail={false}
+        compact
         recovery={data.load.recovery}
         strain={data.load.strain}
         headline={loadHeadline}
@@ -210,20 +196,15 @@ export default function WorkoutPage() {
           <ActivityFeed activities={data.activities} expanded={expanded} onToggle={toggleExpanded} />
         </Panel>
 
-        <Panel title="Log session" accent="coach" className="trn-panel-log">
-          <LogComposer
-            text={text}
-            onChange={setText}
-            onSubmit={log}
-            logging={logging}
-            logResult={logResult}
-            examples={examples}
-            onExample={setText}
-          />
-          <p className="trn-composer-alt">
-            Or <Link to="/chat">log via Coach</Link> for natural-language entry.
-          </p>
-        </Panel>
+        <TrainingCoachPanel
+          text={text}
+          onChange={setText}
+          onSubmit={log}
+          logging={logging}
+          logResult={logResult}
+          examples={examples}
+          onExample={setText}
+        />
       </div>
     </div>
   );

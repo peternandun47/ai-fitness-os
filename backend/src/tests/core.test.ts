@@ -14,19 +14,29 @@ import { validateCoachOutput, type CoachValidationContext } from '../validators/
 import { isHardCardioSession, formatCardioSummary, formatCardioSessionForLlm } from '../services/cardio-context';
 import {
   aggregateRunningStats,
+  aggregateModalityStats,
   buildRunningPrs,
   buildProgressInsight,
   buildProgressChips,
+  buildRunningInsights,
+  buildWeeklyRunningInsights,
+  buildMonthlyRunningInsights,
+  pickRollingWeeks,
+  describeFourWeekVolumeTrend,
   buildNextRunAction,
   buildWeekOverWeek,
+  buildWeekOverWeekForModality,
   buildWeeklyRunningVolume,
+  attachWeekActivities,
   findBestPaceRun,
   findLongestRun,
   findSimilarPriorRun,
   mergeRunningSources,
 } from '../services/running-dashboard';
+import { buildDeterministicRunningNarrative } from '../services/running-insights-llm';
 import { buildWeeklyLlmContext } from '../services/llm-coach-context';
 import {
+  buildCardioFromWhoopWorkouts,
   countDedupedHardDays,
   dedupeCardioWithWhoop,
   sessionOverlapsWhoopWorkout,
@@ -464,6 +474,7 @@ describe('running dashboard', () => {
         calories: 400,
         avgHr: 155,
         sources: ['whoop'] as Array<'strava' | 'whoop'>,
+        activityKind: 'run' as const,
         whoopStrain: 12,
         startTimeLocal: '07:05',
       },
@@ -484,6 +495,7 @@ describe('running dashboard', () => {
         avgPaceMinPerKm: 5.0,
         avgHr: 150,
         sources: ['strava'] as Array<'strava' | 'whoop'>,
+        activityKind: 'run' as const,
         startTimeLocal: '08:00',
       },
       {
@@ -494,6 +506,7 @@ describe('running dashboard', () => {
         avgPaceMinPerKm: 4.7,
         avgHr: 148,
         sources: ['strava'] as Array<'strava' | 'whoop'>,
+        activityKind: 'run' as const,
         startTimeLocal: '08:00',
       },
     ];
@@ -502,20 +515,27 @@ describe('running dashboard', () => {
   });
 
   it('builds progress chips and next run action', () => {
-    const thisWeek = aggregateRunningStats(runs.filter((r) => r.date >= '2026-06-16'));
-    const lastWeek = aggregateRunningStats(runs.filter((r) => r.date < '2026-06-16'));
-    const wow = buildWeekOverWeek(thisWeek, lastWeek);
+    const thisWeekRuns = runs.filter((r) => r.date >= '2026-06-16');
+    const lastWeekRuns = runs.filter((r) => r.date < '2026-06-16');
+    const thisWeekRun = aggregateModalityStats(thisWeekRuns, 'run');
+    const lastWeekRun = aggregateModalityStats(lastWeekRuns, 'run');
+    const thisWeekWalk = aggregateModalityStats(thisWeekRuns, 'walk');
+    const wowRun = buildWeekOverWeekForModality(thisWeekRun, lastWeekRun);
     const weeklyTarget = {
       minutesGoal: 300,
       distanceKmGoal: 20,
       minutesRemaining: 180,
       distanceKmRemaining: 8,
+      minutesGoalNote: 'Baseline from profile sports',
+      distanceKmGoalNote: 'Your 4-week run average',
     };
     const chips = buildProgressChips({
-      thisWeek,
-      lastWeek,
-      wow,
+      thisWeekRun,
+      thisWeekWalk,
+      lastWeekRun,
+      wowRun,
       weeklyTarget,
+      thisWeekMovingMinTotal: aggregateRunningStats(thisWeekRuns).movingMin,
       recoveryBand: 'good',
     });
     expect(chips.length).toBeGreaterThan(0);
@@ -540,6 +560,88 @@ describe('running dashboard', () => {
     expect(rest.kind).toBe('rest');
   });
 
+  it('builds weekly and monthly running insights', () => {
+    const thisWeekRuns = runs.filter((r) => r.date >= '2026-06-16');
+    const lastWeekRuns = runs.filter((r) => r.date < '2026-06-16');
+    const thisWeekRun = aggregateModalityStats(thisWeekRuns, 'run');
+    const lastWeekRun = aggregateModalityStats(lastWeekRuns, 'run');
+    const thisWeekWalk = aggregateModalityStats(thisWeekRuns, 'walk');
+    const wowRun = buildWeekOverWeekForModality(thisWeekRun, lastWeekRun);
+    const weeklyVolume = buildWeeklyRunningVolume(runs, 8, '2026-06-22');
+    const weeklyTarget = {
+      minutesGoal: 300,
+      distanceKmGoal: 20,
+      minutesRemaining: 180,
+      distanceKmRemaining: 8,
+      minutesGoalNote: 'Baseline from profile sports',
+      distanceKmGoalNote: 'Your 4-week run average',
+    };
+
+    const weekly = buildWeeklyRunningInsights({
+      thisWeekRun,
+      thisWeekWalk,
+      lastWeekRun,
+      wowRun,
+      weeklyTarget,
+      thisWeekMovingMinTotal: aggregateRunningStats(thisWeekRuns).movingMin,
+      fourWeekAvgDistanceKm: 18,
+      weeklyVolume,
+      currentWeekStart: '2026-06-16',
+      recoveryBand: 'good',
+      loadCaution: false,
+    });
+    expect(weekly.length).toBeGreaterThanOrEqual(3);
+    expect(weekly.some((i) => i.category === 'distance')).toBe(true);
+    expect(weekly.some((i) => i.metric.includes('3-wk') || i.body.includes('4 wk') || i.body.includes('4-week'))).toBe(
+      true
+    );
+    expect(weekly.every((i) => i.body.length > 20)).toBe(true);
+
+    const monthly = buildMonthlyRunningInsights(weeklyVolume, '2026-06-16');
+    expect(monthly.length).toBeGreaterThanOrEqual(2);
+
+    const bundle = buildRunningInsights({
+      thisWeekRun,
+      thisWeekWalk,
+      lastWeekRun,
+      wowRun,
+      weeklyTarget,
+      thisWeekMovingMinTotal: aggregateRunningStats(thisWeekRuns).movingMin,
+      fourWeekAvgDistanceKm: 18,
+      weeklyVolume,
+      currentWeekStart: '2026-06-16',
+      recoveryBand: 'good',
+    });
+    expect(bundle.weekly.length).toBeGreaterThan(0);
+    expect(bundle.monthly.length).toBeGreaterThan(0);
+    expect(bundle.weeklyNarrative).toBeNull();
+    expect(bundle.monthlyNarrative).toBeNull();
+  });
+
+  it('pickRollingWeeks returns current week plus prior three', () => {
+    const weeklyVolume = buildWeeklyRunningVolume(runs, 8, '2026-06-22');
+    const currentWeek = weeklyVolume[weeklyVolume.length - 1]!.weekStart;
+    const rolling = pickRollingWeeks(weeklyVolume, currentWeek, 4);
+    expect(rolling.length).toBeLessThanOrEqual(4);
+    expect(rolling[rolling.length - 1]?.weekStart).toBe(currentWeek);
+    const trend = describeFourWeekVolumeTrend(rolling);
+    expect(['rising', 'falling', 'steady', 'mixed']).toContain(trend);
+  });
+
+  it('builds deterministic running narrative fallback', () => {
+    const narrative = buildDeterministicRunningNarrative('weekly', [
+      {
+        category: 'distance',
+        title: 'Run volume',
+        metric: '12 km',
+        body: 'Volume is up versus your 3-week average.',
+        tone: 'positive',
+      },
+    ]);
+    expect(narrative?.headline).toContain('Run volume');
+    expect(narrative?.source).toBe('rules');
+  });
+
   it('builds PRs including duration fallback', () => {
     const prs = buildRunningPrs(runs);
     expect(prs.bestPace?.paceMinPerKm).toBeCloseTo(4.8, 1);
@@ -552,6 +654,63 @@ describe('running dashboard', () => {
     expect(whoopOnly.bestPace).toBeNull();
     expect(whoopOnly.longestRun).toBeNull();
     expect(whoopOnly.longestDuration?.durationMin).toBe(45);
+  });
+
+  it('builds elevation PR from runs with gain', () => {
+    const hilly = [
+      ...runs,
+      {
+        sport: 'run',
+        date: '2026-06-20',
+        durationMin: 55,
+        distanceKm: 12,
+        avgPaceMinPerKm: 4.6,
+        elevationM: 420,
+        name: 'Hill repeat',
+      },
+    ];
+    const prs = buildRunningPrs(hilly);
+    expect(prs.mostElevation?.elevationM).toBe(420);
+    expect(prs.mostElevation?.name).toBe('Hill repeat');
+  });
+
+  it('splits weekly volume into run and walk', () => {
+    const mixed = [
+      { sport: 'run', date: '2026-06-17', durationMin: 40, distanceKm: 8, avgPaceMinPerKm: 5 },
+      { sport: 'walk', date: '2026-06-18', durationMin: 60, distanceKm: 5, avgPaceMinPerKm: 12 },
+    ];
+    const weeks = buildWeeklyRunningVolume(mixed, 2, '2026-06-22');
+    const active = weeks.find((w) => w.run.sessions > 0 || w.walk.sessions > 0);
+    expect(active?.run.sessions).toBe(1);
+    expect(active?.run.distanceKm).toBe(8);
+    expect(active?.walk.sessions).toBe(1);
+    expect(active?.walk.distanceKm).toBe(5);
+    expect(aggregateModalityStats(mixed, 'walk').movingMin).toBe(60);
+  });
+
+  it('attaches activities to weekly buckets by week start', () => {
+    const runs = [
+      {
+        sport: 'run',
+        date: '2026-06-17',
+        durationMin: 40,
+        distanceKm: 8,
+        sources: ['strava'] as const,
+        activityKind: 'run' as const,
+      },
+      {
+        sport: 'walk',
+        date: '2026-06-18',
+        durationMin: 60,
+        distanceKm: 5,
+        sources: ['strava'] as const,
+        activityKind: 'walk' as const,
+      },
+    ];
+    const weeks = attachWeekActivities(buildWeeklyRunningVolume(runs, 2, '2026-06-22'), runs);
+    const active = weeks.find((w) => w.activities.length > 0);
+    expect(active?.activities).toHaveLength(2);
+    expect(active?.activities.map((a) => a.activityKind).sort()).toEqual(['run', 'walk']);
   });
 });
 
@@ -630,9 +789,119 @@ describe('wearable dedup', () => {
 
     expect(deduped.weekSessions).toHaveLength(1);
     expect(deduped.weekSessions[0].sport).toBe('ride');
-    expect(deduped.overlapMinutesWithWhoop).toBe(42);
-    expect(deduped.weeklyMinutes).toBe(102);
+    expect(deduped.overlapMinutesWithWhoop).toBe(41);
+    expect(deduped.weeklyMinutes).toBe(101);
     expect(countDedupedHardDays([{ metricDate: '2026-06-22', source: 'whoop', strainScore: 15 }], deduped)).toBe(1);
+  });
+
+  it('excludes whoop walk detections when strava is connected', () => {
+    const cardio: CardioSnapshot = {
+      connected: true,
+      lastSyncAt: null,
+      todaySessions: [],
+      yesterdaySessions: [],
+      weekSessions: [
+        { sport: 'run', date: '2026-06-22', durationMin: 40, distanceKm: 8 },
+      ],
+      weeklyMinutes: 40,
+      weeklyDistanceKm: { run: 8, ride: 0, swim: 0 },
+      weeklyAvgHr: null,
+      hardSessionDays7d: 0,
+      hoursSinceLastSession: null,
+      hoursSinceLastHardCardio: null,
+      lastSession: null,
+      lastHardSession: null,
+    };
+
+    const deduped = dedupeCardioWithWhoop(
+      cardio,
+      [],
+      {
+        '2026-06-22': [
+          { type: 'running', durationMin: 40 },
+          { type: 'walking', durationMin: 180 },
+          { type: 'walking', durationMin: 120 },
+        ],
+      },
+      '2026-06-22'
+    );
+
+    expect(deduped.weeklyMinutes).toBe(40);
+    expect(deduped.overlapMinutesWithWhoop).toBe(40);
+  });
+
+  it('builds weekly cardio from whoop when strava is not connected', () => {
+    const snap = buildCardioFromWhoopWorkouts(
+      {
+        '2026-06-22': [
+          { type: 'running', durationMin: 35 },
+          { type: 'walking', durationMin: 25 },
+        ],
+      },
+      '2026-06-22'
+    );
+    expect(snap.weeklyMinutes).toBe(60);
+    expect(snap.weekSessions).toHaveLength(2);
+  });
+
+  it('uses min duration when strava and whoop overlap', () => {
+    const cardio: CardioSnapshot = {
+      connected: true,
+      lastSyncAt: null,
+      todaySessions: [],
+      yesterdaySessions: [],
+      weekSessions: [{ sport: 'run', date: '2026-06-22', durationMin: 40 }],
+      weeklyMinutes: 40,
+      weeklyDistanceKm: { run: 0, ride: 0, swim: 0 },
+      weeklyAvgHr: null,
+      hardSessionDays7d: 0,
+      hoursSinceLastSession: null,
+      hoursSinceLastHardCardio: null,
+      lastSession: null,
+      lastHardSession: null,
+    };
+
+    const deduped = dedupeCardioWithWhoop(
+      cardio,
+      [],
+      { '2026-06-22': [{ type: 'running', durationMin: 35 }] },
+      '2026-06-22'
+    );
+
+    expect(deduped.overlapMinutesWithWhoop).toBe(35);
+    expect(deduped.weeklyMinutes).toBe(35);
+  });
+});
+
+describe('hr zones', () => {
+  it('parses WHOOP zone_durations and buckets Z1-3 vs Z4-5', async () => {
+    const { parseWhoopZoneDurations, zonesToBuckets, getWhoopHrZonesSummary } = await import(
+      '../services/hr-zones'
+    );
+    const zones = parseWhoopZoneDurations({
+      zone_one_milli: 1_800_000,
+      zone_two_milli: 600_000,
+      zone_four_milli: 900_000,
+      zone_five_milli: 300_000,
+    });
+    expect(zones).not.toBeNull();
+    expect(zonesToBuckets(zones!)).toEqual({ zone1to3Min: 40, zone4to5Min: 20 });
+
+    const summary = getWhoopHrZonesSummary(
+      '2026-06-23',
+      {
+        '2026-06-23': [
+          {
+            type: 'walking',
+            durationMin: 35,
+            zoneDurations: zones!,
+          },
+        ],
+      },
+      true
+    );
+    expect(summary.today).toEqual({ zone1to3Min: 40, zone4to5Min: 20 });
+    expect(summary.week).toEqual({ zone1to3Min: 40, zone4to5Min: 20 });
   });
 });
 
@@ -1545,15 +1814,200 @@ describe('today hero summary', () => {
       ]
     );
     const text = buildDeterministicHeroSummary(dashboard, signals);
-    const lines = text.split('\n');
-    expect(lines.length).toBeGreaterThanOrEqual(3);
+    const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+    expect(sentences.length).toBeGreaterThanOrEqual(3);
+    expect(sentences.length).toBeLessThanOrEqual(5);
     const lower = text.toLowerCase();
     expect(
-      ['yesterday', 'biryani', 'stacking', 'shapes up'].some((k) => lower.includes(k))
+      ['yesterday', 'biryani', 'stacking', 'shapes up', '2143/2295', 'kcal'].some((k) => lower.includes(k))
     ).toBe(true);
     expect(lower.includes('protein')).toBe(true);
     expect(['dinner', 'walk', 'rest', 'lean'].some((k) => lower.includes(k))).toBe(true);
     expect(lower.includes('/ kcal') || lower.includes('/kcal')).toBe(false);
+  });
+
+  it('uses macro-total framing when the day is a single macro estimate', async () => {
+    const { buildDeterministicHeroSummary, buildHeroInsightSignals } = await import('../services/today-insights-llm');
+    const dashboard = {
+      date: '2026-06-23',
+      headline: 'WHOOP 80%',
+      verdict: 'push' as const,
+      dayType: 'upper',
+      recoveryBand: 'high',
+      calorieAdjustmentReason: null,
+      nutrition: {
+        caloriesEaten: 1800,
+        caloriesTarget: 2200,
+        caloriesRemaining: 400,
+        proteinEaten: 120,
+        proteinTarget: 160,
+        proteinRemaining: 40,
+        fatEaten: 85,
+        carbsEaten: 150,
+        meals: [
+          {
+            mealType: 'dinner',
+            summary: 'Day total (macro estimate)',
+            calories: 1800,
+            protein: 120,
+            fat: 85,
+            carbs: 150,
+          },
+        ],
+      },
+      readiness: { whoopRecoveryPct: 80, whoopSleepScore: 82, sleepHours: 7.5, hrvMs: 70, hrvVsBaselinePct: 2, restingHr: 52 },
+      load: {
+        strainToday: 6,
+        strain7dAvg: 9,
+        weeklyHardDays: 1,
+        weeklyCardioMinutes: 60,
+        weeklyCardioGoalMinutes: 180,
+        weeklyRunKm: 8,
+        weeklyRideKm: 0,
+        activeCalories: 300,
+      },
+      training: { todayWorkouts: [], yesterdayType: null, yesterdayActivities: [] },
+      recommendations: {
+        workout: 'Upper session is on.',
+        cardio: 'Easy cardio optional.',
+        recovery: 'Recovery looks good.',
+      },
+      insights: [],
+      activeInjuries: [],
+      topSoreness: [],
+      wearable: { whoopConnected: true },
+    };
+    const signals = buildHeroInsightSignals(
+      {
+        date: '2026-06-23',
+        facts: { recovery: { whoopRecoveryPct: 80, hrvVsBaselinePct: 2 } },
+        activeInjuries: [],
+      } as unknown as Parameters<typeof buildHeroInsightSignals>[0],
+      dashboard
+    );
+    const text = buildDeterministicHeroSummary(dashboard, signals).toLowerCase();
+    expect(text).not.toContain('one dinner');
+    expect(text).not.toContain('macro estimate)');
+    expect(text).toContain('macro total');
+    expect(text).toContain('kcal');
+    expect(text).not.toContain('keep dinner lean');
+    expect(text).not.toContain('—');
+  });
+
+  it('buildMacroInsightSentenceCompact is glanceable for Today hero', async () => {
+    const { buildMacroInsightSentenceCompact } = await import('../services/today-insights-llm');
+    const text = buildMacroInsightSentenceCompact({
+      date: '2026-06-23',
+      headline: 'WHOOP 80%',
+      verdict: 'push',
+      dayType: 'upper',
+      recoveryBand: 'high',
+      calorieAdjustmentReason: null,
+      nutrition: {
+        caloriesEaten: 1800,
+        caloriesTarget: 2200,
+        caloriesRemaining: 400,
+        proteinEaten: 120,
+        proteinTarget: 160,
+        proteinRemaining: 40,
+        fatEaten: 85,
+        carbsEaten: 150,
+        meals: [
+          {
+            mealType: 'dinner',
+            summary: 'Day total (macro estimate)',
+            calories: 1800,
+            protein: 120,
+            fat: 85,
+            carbs: 150,
+          },
+        ],
+      },
+      readiness: { whoopRecoveryPct: 80, whoopSleepScore: 82, sleepHours: 7.5, hrvMs: 70, hrvVsBaselinePct: 2, restingHr: 52 },
+      load: {
+        strainToday: 6,
+        strain7dAvg: 9,
+        weeklyHardDays: 1,
+        weeklyCardioMinutes: 60,
+        weeklyCardioGoalMinutes: 180,
+        weeklyRunKm: 8,
+        weeklyRideKm: 0,
+        activeCalories: 300,
+      },
+      training: { todayWorkouts: [], yesterdayType: null, yesterdayActivities: [] },
+      recommendations: { workout: 'Upper session is on.', cardio: 'Easy cardio optional.', recovery: 'Recovery looks good.' },
+      insights: [],
+      activeInjuries: [],
+      topSoreness: [],
+      wearable: { whoopConnected: true },
+    }).toLowerCase();
+    expect(text).toContain('1800/2200');
+    expect(text).toContain('fat over');
+    expect(text).toContain('day macro total');
+    expect(text.split(/(?<=[.!?])\s+/).length).toBeLessThanOrEqual(2);
+    expect(text).not.toContain('—');
+  });
+
+  it('buildMacroInsightSentence stays detailed for full macro reads', async () => {
+    const { buildMacroInsightSentence } = await import('../services/today-insights-llm');
+    const text = buildMacroInsightSentence({
+      date: '2026-06-23',
+      headline: 'WHOOP 80%',
+      verdict: 'push',
+      dayType: 'upper',
+      recoveryBand: 'high',
+      calorieAdjustmentReason: null,
+      nutrition: {
+        caloriesEaten: 1800,
+        caloriesTarget: 2200,
+        caloriesRemaining: 400,
+        proteinEaten: 120,
+        proteinTarget: 160,
+        proteinRemaining: 40,
+        fatEaten: 85,
+        carbsEaten: 150,
+        meals: [
+          {
+            mealType: 'dinner',
+            summary: 'Day total (macro estimate)',
+            calories: 1800,
+            protein: 120,
+            fat: 85,
+            carbs: 150,
+          },
+        ],
+      },
+      readiness: { whoopRecoveryPct: 80, whoopSleepScore: 82, sleepHours: 7.5, hrvMs: 70, hrvVsBaselinePct: 2, restingHr: 52 },
+      load: {
+        strainToday: 6,
+        strain7dAvg: 9,
+        weeklyHardDays: 1,
+        weeklyCardioMinutes: 60,
+        weeklyCardioGoalMinutes: 180,
+        weeklyRunKm: 8,
+        weeklyRideKm: 0,
+        activeCalories: 300,
+      },
+      training: { todayWorkouts: [], yesterdayType: null, yesterdayActivities: [] },
+      recommendations: { workout: 'Upper session is on.', cardio: 'Easy cardio optional.', recovery: 'Recovery looks good.' },
+      insights: [],
+      activeInjuries: [],
+      topSoreness: [],
+      wearable: { whoopConnected: true },
+    }).toLowerCase();
+    expect(text).toContain('1800');
+    expect(text).toContain('friction');
+    expect(text).toContain('protein');
+    expect(text.split(/(?<=[.!?])\s+/).length).toBeGreaterThanOrEqual(3);
+    expect(text).not.toContain('—');
+  });
+});
+
+describe('post food log coach', () => {
+  it('uses short diary chips instead of log dumps', async () => {
+    const { foodDiaryActivityChip } = await import('../services/post-food-log-coach');
+    expect(foodDiaryActivityChip('day_total')).toBe('Day total saved to diary');
+    expect(foodDiaryActivityChip('meal')).toBe('Meal saved to diary');
   });
 });
 

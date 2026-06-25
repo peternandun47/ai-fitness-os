@@ -87,7 +87,7 @@ export function formatFoodLogMessage(
   if (totals.fatBest != null) macroParts.push(`Fat **~${Math.round(totals.fatBest)}g**`);
 
   const lines = [
-    `Logged to your diary — ${calLine} · ${macroParts.join(' · ')} (${confPct}% confidence)`,
+    `Logged to your diary - ${calLine} · ${macroParts.join(' · ')} (${confPct}% confidence)`,
   ];
 
   if (totals.assumptions?.length) {
@@ -205,7 +205,7 @@ export async function logFoodWithCoachSync(
   return { ...result, message };
 }
 
-/** Log structured meal payload (LLM/API format) — same DB path as chat log_meal. */
+/** Log structured meal payload (LLM/API format) - same DB path as chat log_meal. */
 export async function logStructuredFoodWithCoachSync(
   userId: string,
   meal: LogMealPayload,

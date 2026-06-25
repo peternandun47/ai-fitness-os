@@ -17,9 +17,6 @@ export function LogComposer({
 }) {
   return (
     <div className="trn-composer">
-      <p className="trn-composer-hint">
-        Sets, reps, load, RPE. Parsed into volume and fatigue.
-      </p>
       <div className="trn-composer-box">
         <textarea
           className="trn-composer-input"
@@ -32,7 +29,7 @@ export function LogComposer({
               onSubmit();
             }
           }}
-          rows={3}
+          rows={2}
           disabled={logging}
         />
         <button
@@ -45,6 +42,7 @@ export function LogComposer({
           {logging ? '…' : '↑'}
         </button>
       </div>
+      <p className="trn-composer-kbd">Ctrl+Enter to log</p>
       {logResult && (
         <p className={`trn-log-result${logResult.startsWith('Error') ? ' trn-log-result-error' : ''}`}>
           {logResult}

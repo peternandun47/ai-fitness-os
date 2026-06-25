@@ -243,7 +243,7 @@ export default function OnboardingPage() {
           <p className="eyebrow">Setup</p>
           <h1 className="ui-title">Welcome to {APP_NAME}</h1>
           <p className="ui-subtitle">
-            {APP_TAGLINE}. Connect a wearable or enter basics manually — we&apos;ll tune macros, recovery, and training caps to you.
+            {APP_TAGLINE}. Connect a wearable or enter basics manually. We&apos;ll tune macros, recovery, and training caps to you.
           </p>
         </>
       )}

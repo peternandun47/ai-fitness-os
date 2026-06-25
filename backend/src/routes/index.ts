@@ -355,7 +355,7 @@ router.post('/food/log', async (req, res) => {
       const payload = parseLogMealPayload(meal);
       if (!payload) {
         return res.status(400).json({
-          error: 'Invalid meal payload — need description, calories_kcal > 0, protein_g',
+          error: 'Invalid meal payload. Need description, calories_kcal > 0, protein_g',
         });
       }
       const result = await logStructuredFoodWithCoachSync(userId, payload, {
@@ -551,7 +551,7 @@ router.get('/wearables/whoop/strain-debug', async (req, res) => {
     if (!headerId) {
       res.status(400).json({
         error: 'missing_session',
-        hint: 'Open the web app at /settings — this endpoint only works with your app login (X-User-Id), not from the browser address bar.',
+        hint: 'Open the web app at /settings. This endpoint only works with your app login (X-User-Id), not from the browser address bar.',
         appUrl: `${process.env.APP_URL ?? 'http://localhost:5173'}/settings`,
       });
       return;

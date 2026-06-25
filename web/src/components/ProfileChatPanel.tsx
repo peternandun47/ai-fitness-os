@@ -38,7 +38,7 @@ export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => vo
             id: 'welcome',
             role: 'assistant',
             content:
-              'Tell me your goals, strength targets, or schedule. I will help translate them into profile fields — save the form when we agree on numbers.',
+              'Tell me your goals, strength targets, or schedule. I will help translate them into profile fields. Save the form when we agree on numbers.',
           });
         }
         setMessages(loaded);
@@ -117,7 +117,7 @@ export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => vo
       <div className="profile-coach-head">
         <p className="ui-eyebrow">Coach</p>
         <h2 className="profile-coach-title">Profile coach</h2>
-        <p className="profile-coach-sub">Discuss goals and plans — durable context saves to memory when we agree.</p>
+        <p className="profile-coach-sub">Discuss goals and plans. Durable context saves to memory when we agree.</p>
       </div>
 
       <div className="coach-messages profile-coach-messages">

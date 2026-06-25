@@ -208,7 +208,7 @@ export default function ProfilePage() {
       <PageHeader
         eyebrow="Profile"
         title="Your plan & details"
-        subtitle="Edit targets and body stats first — progress timeline below."
+        subtitle="Edit targets and body stats first. Progress timeline below."
         chips={headerChips}
         actions={
           <div className="profile-header-actions">
@@ -366,7 +366,7 @@ export default function ProfilePage() {
                 {injuries.map((i) => (
                   <li key={i.body_area} className="profile-injury-item">
                     <strong>{i.body_area}</strong> · {i.status}
-                    {i.description && <span> — {i.description}</span>}
+                    {i.description && <span>: {i.description}</span>}
                   </li>
                 ))}
               </ul>

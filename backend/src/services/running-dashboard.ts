@@ -6,11 +6,11 @@ import type { StravaAthleteRunStats } from './strava';
 import { getWhoopConnectionStatus } from './whoop';
 import { getWhoopTrendExtrasByDates } from './whoop-detail';
 import type { WhoopWorkoutDetail } from './whoop-detail';
-import { isRunSport } from './cardio-context';
+import { classifyRunWalk, isRunSport } from './cardio-context';
 import type { ImportedWorkoutRow } from './cardio-context';
 import { sessionOverlapsWhoopWorkout } from './wearable-dedup';
 import { buildAthleteContext } from './athlete-context';
-import { weeklyCardioGoalMinutes } from './ui-context';
+import { weeklyCardioGoalMinutes, weeklyCardioGoalNote } from './ui-context';
 
 export interface RunningHighlight {
   date: string;
@@ -18,16 +18,32 @@ export interface RunningHighlight {
   distanceKm: number;
   paceMinPerKm: number | null;
   durationMin: number;
+  elevationM?: number;
 }
 
 export interface RunningWeekBucket {
   weekStart: string;
+  run: RunningModalityStats;
+  walk: RunningModalityStats;
   runs: number;
   distanceKm: number;
   movingMin: number;
   elevationM: number;
   /** km change vs prior week bucket (null if no prior data). */
   distanceDeltaKm: number | null;
+  activities: RunningDashboardRun[];
+}
+
+export interface RunningModalityStats {
+  sessions: number;
+  distanceKm: number;
+  movingMin: number;
+  avgPaceMinPerKm: number | null;
+}
+
+export interface RunningWeekModalities {
+  run: RunningModalityStats;
+  walk: RunningModalityStats;
 }
 
 export interface RunningPeriodStats {
@@ -52,17 +68,27 @@ export interface RunningWeekOverWeek {
 
 export interface RunningWeeklyTarget {
   minutesGoal: number;
-  distanceKmGoal: number;
+  /** Auto-derived; null when there is no 4-week run history to compare against. */
+  distanceKmGoal: number | null;
   minutesRemaining: number;
-  distanceKmRemaining: number;
+  distanceKmRemaining: number | null;
+  /** Why the cardio minute baseline exists - not a user-configured target. */
+  minutesGoalNote: string;
+  /** Shown when distanceKmGoal is set from recent running volume. */
+  distanceKmGoalNote: string | null;
 }
 
 export interface RunningCoachContext {
   recoveryBand: string;
+  readiness: 'push' | 'cap' | 'recover';
   whoopRecoveryPct: number | null;
   strainToday: number | null;
+  caloriesRemaining: number;
+  proteinRemaining: number;
+  /** @deprecated Use structured fields - kept for API compat */
   cardioRecommendation: string;
   weeklyCardioMinutes: number;
+  /** Run + walk minutes, calendar week (Mon–today), deduped Strava/WHOOP - matches Running hero. */
   weeklyCardioGoalMinutes: number;
   loadCaution: boolean;
   nextAction: RunningNextAction | null;
@@ -75,6 +101,33 @@ export interface RunningProgressChip {
   tone: RunningProgressChipTone;
 }
 
+export type RunningInsightTone = 'positive' | 'neutral' | 'caution';
+export type RunningInsightCategory = 'distance' | 'pace' | 'time' | 'health';
+
+export interface RunningInsight {
+  category: RunningInsightCategory;
+  title: string;
+  metric: string;
+  body: string;
+  tone: RunningInsightTone;
+}
+
+export interface RunningInsightsBundle {
+  weekly: RunningInsight[];
+  monthly: RunningInsight[];
+  weeklyNarrative: RunningNarrativeInsight | null;
+  monthlyNarrative: RunningNarrativeInsight | null;
+}
+
+export interface RunningNarrativeInsight {
+  headline: string;
+  summary: string;
+  performance: string;
+  health: string;
+  suggestion: string;
+  source: 'llm' | 'rules';
+}
+
 export interface RunningNextAction {
   kind: 'rest' | 'easy' | 'quality';
   label: string;
@@ -84,6 +137,7 @@ export interface RunningNextAction {
 
 export interface RunningDashboardRun extends CardioSession {
   sources: Array<'strava' | 'whoop'>;
+  activityKind: 'run' | 'walk';
   whoopStrain?: number | null;
   paceDeltaSecPerKm?: number | null;
   hrDeltaBpm?: number | null;
@@ -93,6 +147,7 @@ export interface RunningPrs {
   bestPace: (RunningHighlight & { qualifies5k: boolean }) | null;
   longestRun: RunningHighlight | null;
   longestDuration: RunningHighlight | null;
+  mostElevation: RunningHighlight | null;
 }
 
 export interface RunningDashboard {
@@ -107,10 +162,15 @@ export interface RunningDashboard {
   period: RunningPeriodStats;
   thisWeek: RunningPeriodStats;
   lastWeek: RunningPeriodStats;
+  thisWeekModalities: RunningWeekModalities;
+  lastWeekModalities: RunningWeekModalities;
   weekOverWeek: RunningWeekOverWeek;
+  weekOverWeekRun: RunningWeekOverWeek;
+  weekOverWeekWalk: RunningWeekOverWeek;
   weeklyTarget: RunningWeeklyTarget;
   progressInsight: string;
   progressChips: RunningProgressChip[];
+  insights: RunningInsightsBundle;
   fourWeekAvgDistanceKm: number | null;
   coach: RunningCoachContext | null;
   prs: RunningPrs;
@@ -224,13 +284,57 @@ export function findLongestDurationRun(runs: CardioSession[]): RunningHighlight 
   return longest;
 }
 
+function emptyModalityStats(): RunningModalityStats {
+  return { sessions: 0, distanceKm: 0, movingMin: 0, avgPaceMinPerKm: null };
+}
+
+export function aggregateModalityStats(
+  runs: CardioSession[],
+  kind: 'run' | 'walk'
+): RunningModalityStats {
+  const sessions = runs.filter((r) => classifyRunWalk(r.sport) === kind);
+  let distanceKm = 0;
+  let movingMin = 0;
+  for (const r of sessions) {
+    distanceKm += r.distanceKm ?? 0;
+    movingMin += r.durationMin;
+  }
+  return {
+    sessions: sessions.length,
+    distanceKm: round1(distanceKm),
+    movingMin,
+    avgPaceMinPerKm: periodAvgPace(sessions),
+  };
+}
+
+export function findMostElevationRun(runs: CardioSession[]): RunningHighlight | null {
+  let best: RunningHighlight | null = null;
+  for (const r of runs) {
+    const elev = r.elevationM ?? 0;
+    if (elev <= 0) continue;
+    if (!best || elev > (best.elevationM ?? 0)) {
+      best = {
+        date: r.date,
+        name: r.name?.trim() || 'Run',
+        distanceKm: r.distanceKm ?? 0,
+        paceMinPerKm: r.avgPaceMinPerKm ?? null,
+        durationMin: r.durationMin,
+        elevationM: Math.round(elev),
+      };
+    }
+  }
+  return best;
+}
+
 export function buildRunningPrs(runs: CardioSession[]): RunningPrs {
-  const best5k = findBestPaceRun(runs, 4.5);
-  const bestAny = best5k ?? findBestPaceRun(runs, 0);
+  const runOnly = runs.filter((r) => classifyRunWalk(r.sport) === 'run');
+  const best5k = findBestPaceRun(runOnly, 4.5);
+  const bestAny = best5k ?? findBestPaceRun(runOnly, 0);
   return {
     bestPace: bestAny ? { ...bestAny, qualifies5k: best5k != null } : null,
-    longestRun: findLongestRun(runs),
-    longestDuration: findLongestDurationRun(runs),
+    longestRun: findLongestRun(runOnly),
+    longestDuration: findLongestDurationRun(runOnly),
+    mostElevation: findMostElevationRun(runOnly),
   };
 }
 
@@ -279,86 +383,132 @@ export function buildWeekOverWeek(
   };
 }
 
+function modalityToPeriodStats(m: RunningModalityStats): RunningPeriodStats {
+  return {
+    runs: m.sessions,
+    distanceKm: m.distanceKm,
+    movingMin: m.movingMin,
+    elevationM: 0,
+    avgPaceMinPerKm: m.avgPaceMinPerKm,
+    avgHr: null,
+    bestPace5k: null,
+    longestRun: null,
+  };
+}
+
+export function buildWeekOverWeekForModality(
+  thisWeek: RunningModalityStats,
+  lastWeek: RunningModalityStats
+): RunningWeekOverWeek {
+  return buildWeekOverWeek(modalityToPeriodStats(thisWeek), modalityToPeriodStats(lastWeek));
+}
+
 export function fourWeekAvgDistance(weeklyVolume: RunningWeekBucket[], currentWeekStart: string): number | null {
-  const prior = weeklyVolume.filter((w) => w.weekStart < currentWeekStart && w.runs > 0);
+  const prior = weeklyVolume.filter((w) => w.weekStart < currentWeekStart && w.run.sessions > 0);
   if (!prior.length) return null;
   const last4 = prior.slice(-4);
-  const avg = last4.reduce((s, w) => s + w.distanceKm, 0) / last4.length;
+  const avg = last4.reduce((s, w) => s + w.run.distanceKm, 0) / last4.length;
   return round1(avg);
 }
 
-export function weeklyDistanceTarget(weeklyVolume: RunningWeekBucket[], currentWeekStart: string): number {
-  const avg = fourWeekAvgDistance(weeklyVolume, currentWeekStart);
-  return avg != null ? Math.max(avg, 5) : 20;
+export function weeklyDistanceTarget(weeklyVolume: RunningWeekBucket[], currentWeekStart: string): number | null {
+  return fourWeekAvgDistance(weeklyVolume, currentWeekStart);
 }
 
 export function buildProgressInsight(input: {
-  thisWeek: RunningPeriodStats;
-  lastWeek: RunningPeriodStats;
-  wow: RunningWeekOverWeek;
+  thisWeekRun: RunningModalityStats;
+  thisWeekWalk: RunningModalityStats;
+  lastWeekRun: RunningModalityStats;
+  wowRun: RunningWeekOverWeek;
   weeklyTarget: RunningWeeklyTarget;
   fourWeekAvgDistanceKm: number | null;
   recoveryBand?: string | null;
+  thisWeekMovingMinTotal: number;
 }): string {
-  const { thisWeek, lastWeek, wow, weeklyTarget, fourWeekAvgDistanceKm, recoveryBand } = input;
+  const {
+    thisWeekRun,
+    thisWeekWalk,
+    lastWeekRun,
+    wowRun,
+    weeklyTarget,
+    fourWeekAvgDistanceKm,
+    recoveryBand,
+    thisWeekMovingMinTotal,
+  } = input;
   const parts: string[] = [];
 
-  if (thisWeek.runs === 0) {
-    if (lastWeek.distanceKm > 0) {
-      parts.push(`No runs yet — last week ${lastWeek.distanceKm} km`);
+  if (thisWeekRun.sessions === 0) {
+    if (thisWeekWalk.sessions > 0) {
+      parts.push(`No runs. ${thisWeekWalk.sessions} walk(s), ${thisWeekWalk.distanceKm} km this week`);
+    } else if (lastWeekRun.distanceKm > 0) {
+      parts.push(`No runs yet. Last week ${lastWeekRun.distanceKm} km running`);
     } else if (fourWeekAvgDistanceKm != null) {
-      parts.push(`No runs yet — 4-week avg ${fourWeekAvgDistanceKm} km/wk`);
+      parts.push(`No runs yet. 4-week avg ${fourWeekAvgDistanceKm} km/wk`);
     } else {
       parts.push('No runs this week yet');
     }
-  } else if (lastWeek.distanceKm > 0 && wow.volumeChangePct != null) {
-    if (wow.volumeChangePct > 15) parts.push(`Volume up ${wow.volumeChangePct}% vs last week`);
-    else if (wow.volumeChangePct < -15) parts.push(`Volume down ${Math.abs(wow.volumeChangePct)}% vs last week`);
-    else parts.push('Volume steady vs last week');
-  } else if (thisWeek.distanceKm > 0) {
-    parts.push(`${thisWeek.distanceKm} km so far this week`);
+  } else if (lastWeekRun.distanceKm > 0 && wowRun.volumeChangePct != null) {
+    if (wowRun.volumeChangePct > 15) parts.push(`Run volume up ${wowRun.volumeChangePct}% vs last week`);
+    else if (wowRun.volumeChangePct < -15) parts.push(`Run volume down ${Math.abs(wowRun.volumeChangePct)}% vs last week`);
+    else parts.push('Run volume steady vs last week');
+  } else if (thisWeekRun.distanceKm > 0) {
+    parts.push(`${thisWeekRun.distanceKm} km running so far this week`);
   }
 
   const volSimilar =
-    lastWeek.distanceKm === 0 || wow.volumeChangePct == null || Math.abs(wow.volumeChangePct) <= 10;
+    lastWeekRun.distanceKm === 0 || wowRun.volumeChangePct == null || Math.abs(wowRun.volumeChangePct) <= 10;
   if (
     volSimilar &&
-    thisWeek.avgPaceMinPerKm != null &&
-    lastWeek.avgPaceMinPerKm != null &&
-    wow.avgPaceDeltaSec != null
+    wowRun.avgPaceDeltaSec != null &&
+    thisWeekRun.avgPaceMinPerKm != null &&
+    lastWeekRun.avgPaceMinPerKm != null
   ) {
-    if (wow.avgPaceDeltaSec < -5) {
-      parts.push(`Pace improved ${Math.round(-wow.avgPaceDeltaSec)} sec/km`);
-    } else if (wow.avgPaceDeltaSec > 5) {
+    if (wowRun.avgPaceDeltaSec < -5) {
+      parts.push(`Pace improved ${Math.round(-wowRun.avgPaceDeltaSec)} sec/km`);
+    } else if (wowRun.avgPaceDeltaSec > 5) {
       parts.push('Pace slower at similar volume');
     }
   }
 
-  if (weeklyTarget.minutesRemaining > 0 && thisWeek.movingMin > 0) {
+  if (weeklyTarget.minutesRemaining > 0 && thisWeekMovingMinTotal > 0) {
     parts.push(`${weeklyTarget.minutesRemaining} min to weekly cardio goal`);
   }
 
-  if ((wow.volumeChangePct ?? 0) > 20 && recoveryBand === 'poor') {
-    parts.push('high volume jump — watch recovery');
+  if ((wowRun.volumeChangePct ?? 0) > 20 && recoveryBand === 'poor') {
+    parts.push('high run volume jump. Watch recovery');
   }
 
   return parts.join(' · ') || 'Keep building consistency week over week';
 }
 
 export function buildProgressChips(input: {
-  thisWeek: RunningPeriodStats;
-  lastWeek: RunningPeriodStats;
-  wow: RunningWeekOverWeek;
+  thisWeekRun: RunningModalityStats;
+  thisWeekWalk: RunningModalityStats;
+  lastWeekRun: RunningModalityStats;
+  wowRun: RunningWeekOverWeek;
   weeklyTarget: RunningWeeklyTarget;
+  thisWeekMovingMinTotal: number;
   recoveryBand?: string | null;
   loadCaution?: boolean;
 }): RunningProgressChip[] {
-  const { thisWeek, lastWeek, wow, weeklyTarget, recoveryBand, loadCaution } = input;
+  const {
+    thisWeekRun,
+    thisWeekWalk,
+    lastWeekRun,
+    wowRun,
+    weeklyTarget,
+    thisWeekMovingMinTotal,
+    recoveryBand,
+    loadCaution,
+  } = input;
   const chips: RunningProgressChip[] = [];
 
-  if (thisWeek.runs === 0) {
-    chips.push({ label: 'No runs yet', tone: 'neutral' });
-  } else if (weeklyTarget.minutesRemaining <= 0) {
+  if (thisWeekRun.sessions === 0) {
+    chips.push({
+      label: thisWeekWalk.sessions > 0 ? 'Walk only this week' : 'No runs yet',
+      tone: 'neutral',
+    });
+  } else if (weeklyTarget.minutesRemaining <= 0 && thisWeekMovingMinTotal > 0) {
     chips.push({ label: 'Cardio goal met', tone: 'good' });
   } else if (weeklyTarget.minutesRemaining <= weeklyTarget.minutesGoal * 0.35) {
     chips.push({ label: 'On track', tone: 'good' });
@@ -366,28 +516,28 @@ export function buildProgressChips(input: {
     chips.push({ label: `${weeklyTarget.minutesRemaining} min to goal`, tone: 'warn' });
   }
 
-  if (lastWeek.distanceKm > 0 && wow.volumeChangePct != null && Math.abs(wow.volumeChangePct) >= 8) {
-    const up = wow.volumeChangePct > 0;
-    const big = Math.abs(wow.volumeChangePct) >= 15;
+  if (lastWeekRun.distanceKm > 0 && wowRun.volumeChangePct != null && Math.abs(wowRun.volumeChangePct) >= 8) {
+    const up = wowRun.volumeChangePct > 0;
+    const big = Math.abs(wowRun.volumeChangePct) >= 15;
     chips.push({
-      label: up ? `↑${wow.volumeChangePct}% volume` : `↓${Math.abs(wow.volumeChangePct)}% volume`,
+      label: up ? `↑${wowRun.volumeChangePct}% run vol` : `↓${Math.abs(wowRun.volumeChangePct)}% run vol`,
       tone: up && loadCaution ? 'caution' : up && big ? 'good' : 'neutral',
     });
-  } else if (thisWeek.runs > 0 && lastWeek.distanceKm > 0) {
-    chips.push({ label: 'Volume steady', tone: 'neutral' });
+  } else if (thisWeekRun.sessions > 0 && lastWeekRun.distanceKm > 0) {
+    chips.push({ label: 'Run volume steady', tone: 'neutral' });
   }
 
   const volSimilar =
-    lastWeek.distanceKm === 0 || wow.volumeChangePct == null || Math.abs(wow.volumeChangePct) <= 10;
+    lastWeekRun.distanceKm === 0 || wowRun.volumeChangePct == null || Math.abs(wowRun.volumeChangePct) <= 10;
   if (
     volSimilar &&
-    wow.avgPaceDeltaSec != null &&
-    thisWeek.avgPaceMinPerKm != null &&
-    lastWeek.avgPaceMinPerKm != null
+    wowRun.avgPaceDeltaSec != null &&
+    thisWeekRun.avgPaceMinPerKm != null &&
+    lastWeekRun.avgPaceMinPerKm != null
   ) {
-    if (wow.avgPaceDeltaSec < -5) {
+    if (wowRun.avgPaceDeltaSec < -5) {
       chips.push({ label: 'Pace improving', tone: 'good' });
-    } else if (wow.avgPaceDeltaSec > 5) {
+    } else if (wowRun.avgPaceDeltaSec > 5) {
       chips.push({ label: 'Hold pace', tone: 'warn' });
     }
   }
@@ -399,6 +549,492 @@ export function buildProgressChips(input: {
   if (loadCaution) chips.push({ label: 'Load spike', tone: 'caution' });
 
   return chips;
+}
+
+function formatPaceInsight(paceMinPerKm: number): string {
+  const min = Math.floor(paceMinPerKm);
+  const sec = Math.round((paceMinPerKm - min) * 60);
+  return `${min}:${sec.toString().padStart(2, '0')}/km`;
+}
+
+export function sumRunStatsFromWeeks(weeks: RunningWeekBucket[]): RunningModalityStats {
+  let sessions = 0;
+  let distanceKm = 0;
+  let movingMin = 0;
+  for (const w of weeks) {
+    sessions += w.run.sessions;
+    distanceKm += w.run.distanceKm;
+    movingMin += w.run.movingMin;
+  }
+  return {
+    sessions,
+    distanceKm: round1(distanceKm),
+    movingMin,
+    avgPaceMinPerKm: distanceKm > 0 && movingMin > 0 ? round1(movingMin / distanceKm) : null,
+  };
+}
+
+export function avgPerWeekRunStats(weeks: RunningWeekBucket[]): RunningModalityStats {
+  if (!weeks.length) return emptyModalityStats();
+  const n = weeks.length;
+  const totals = sumRunStatsFromWeeks(weeks);
+  return {
+    sessions: Math.round((totals.sessions / n) * 10) / 10,
+    distanceKm: round1(totals.distanceKm / n),
+    movingMin: Math.round(totals.movingMin / n),
+    avgPaceMinPerKm:
+      totals.distanceKm > 0 && totals.movingMin > 0 ? round1(totals.movingMin / totals.distanceKm) : null,
+  };
+}
+
+export function pickRollingWeeks(
+  weeklyVolume: RunningWeekBucket[],
+  currentWeekStart: string,
+  count = 4
+): RunningWeekBucket[] {
+  const sorted = [...weeklyVolume].sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+  const idx = sorted.findIndex((w) => w.weekStart === currentWeekStart);
+  const endIdx = idx >= 0 ? idx + 1 : sorted.length;
+  return sorted.slice(Math.max(0, endIdx - count), endIdx);
+}
+
+export function describeFourWeekVolumeTrend(
+  weeks: RunningWeekBucket[]
+): 'rising' | 'falling' | 'steady' | 'mixed' {
+  if (weeks.length < 3) return 'steady';
+  const dists = weeks.map((w) => w.run.distanceKm);
+  let ups = 0;
+  let downs = 0;
+  for (let i = 1; i < dists.length; i++) {
+    const delta = dists[i] - dists[i - 1];
+    if (delta > 0.5) ups++;
+    else if (delta < -0.5) downs++;
+  }
+  if (ups >= 2 && downs === 0) return 'rising';
+  if (downs >= 2 && ups === 0) return 'falling';
+  if (ups === 0 && downs === 0) return 'steady';
+  return 'mixed';
+}
+
+function formatFourWeekDistanceTrail(weeks: RunningWeekBucket[]): string {
+  return weeks.map((w) => (w.run.distanceKm > 0 ? String(w.run.distanceKm) : '0')).join(' → ');
+}
+
+export function buildWeeklyRunningInsights(input: {
+  thisWeekRun: RunningModalityStats;
+  thisWeekWalk: RunningModalityStats;
+  lastWeekRun: RunningModalityStats;
+  wowRun: RunningWeekOverWeek;
+  weeklyTarget: RunningWeeklyTarget;
+  thisWeekMovingMinTotal: number;
+  fourWeekAvgDistanceKm: number | null;
+  weeklyVolume: RunningWeekBucket[];
+  currentWeekStart: string;
+  recoveryBand?: string | null;
+  loadCaution?: boolean;
+}): RunningInsight[] {
+  const {
+    thisWeekWalk,
+    lastWeekRun,
+    wowRun,
+    weeklyTarget,
+    thisWeekMovingMinTotal,
+    weeklyVolume,
+    currentWeekStart,
+    recoveryBand,
+    loadCaution,
+  } = input;
+
+  const rolling4 = pickRollingWeeks(weeklyVolume, currentWeekStart, 4);
+  const prior3 = rolling4.slice(0, -1);
+  const thisWeekRun = rolling4[rolling4.length - 1]?.run ?? input.thisWeekRun;
+  const prior3Avg = avgPerWeekRunStats(prior3);
+  const prior3Aggregate = sumRunStatsFromWeeks(prior3);
+  const rolling4Avg = avgPerWeekRunStats(rolling4);
+  const trend = describeFourWeekVolumeTrend(rolling4);
+  const trail = formatFourWeekDistanceTrail(rolling4);
+  const weeksWithRuns = rolling4.filter((w) => w.run.sessions > 0).length;
+
+  const vs3wkPct =
+    prior3Avg.distanceKm > 0
+      ? Math.round(((thisWeekRun.distanceKm - prior3Avg.distanceKm) / prior3Avg.distanceKm) * 100)
+      : null;
+
+  const insights: RunningInsight[] = [];
+
+  if (thisWeekRun.sessions === 0) {
+    const priorKm = round1(prior3Aggregate.distanceKm);
+    insights.push({
+      category: 'distance',
+      title: 'Run volume',
+      metric:
+        prior3.length > 0 && priorKm > 0
+          ? `No runs yet · prior 3 wk ${priorKm} km total`
+          : thisWeekWalk.sessions > 0
+            ? `${thisWeekWalk.distanceKm} km walking this week`
+            : 'No runs this week',
+      body:
+        prior3.length >= 2 && weeksWithRuns >= 2
+          ? `You ran ${weeksWithRuns} of the last ${rolling4.length} weeks. This week is a gap. One easy run keeps the aerobic base you built (${trail} km over 4 wk).`
+          : thisWeekWalk.sessions > 0
+            ? 'Walking still counts toward movement and recovery. Adding 1-2 easy runs rebuilds run-specific fitness and bone strength.'
+            : 'Consistent weekly running is the strongest lever for fitness. Even short easy runs twice a week improve heart health and set up faster paces later.',
+      tone: 'neutral',
+    });
+  } else if (prior3Avg.distanceKm > 0 && vs3wkPct != null) {
+    const sign = thisWeekRun.distanceKm - prior3Avg.distanceKm;
+    const signLabel = sign > 0 ? '+' : '';
+    if (vs3wkPct > 15) {
+      insights.push({
+        category: 'distance',
+        title: 'Run volume',
+        metric: `${thisWeekRun.distanceKm} km · ${signLabel}${round1(sign)} km vs 3-wk avg (${prior3Avg.distanceKm} km/wk)`,
+        body:
+          trend === 'rising'
+            ? `Distance is climbing over 4 weeks (${trail} km). That builds endurance. Keep most miles easy so the trend stays sustainable and joints adapt.`
+            : loadCaution
+              ? 'This week is well above your recent 3-week average. Pair the jump with sleep and easy days so tendons keep up with the extra load.'
+              : 'A strong week above your recent baseline expands aerobic capacity, the foundation for endurance and metabolic health.',
+        tone: loadCaution ? 'caution' : 'positive',
+      });
+    } else if (vs3wkPct < -15) {
+      insights.push({
+        category: 'distance',
+        title: 'Run volume',
+        metric: `${thisWeekRun.distanceKm} km · ${vs3wkPct}% vs 3-wk avg (${prior3Avg.distanceKm} km/wk)`,
+        body:
+          trend === 'falling'
+            ? `Volume has tapered over 4 weeks (${trail} km). A planned down week aids recovery. Aim to stabilise before ramping again.`
+            : 'A lighter week vs your 3-week average can absorb fatigue. Use extra recovery for sleep and mobility. Adaptation often happens on easier weeks.',
+        tone: 'neutral',
+      });
+    } else {
+      insights.push({
+        category: 'distance',
+        title: 'Run volume',
+        metric: `${thisWeekRun.distanceKm} km · in line with 3-wk avg (${prior3Avg.distanceKm} km/wk)`,
+        body: `Four-week pattern: ${trail} km (${trend}). Steady weeks consolidate fitness. Consistency beats erratic spikes for health and race prep.`,
+        tone: 'positive',
+      });
+    }
+  } else if (lastWeekRun.distanceKm > 0 && wowRun.volumeChangePct != null) {
+    const pct = wowRun.volumeChangePct;
+    const delta = wowRun.distanceKmDelta;
+    const sign = delta > 0 ? '+' : '';
+    insights.push({
+      category: 'distance',
+      title: 'Run volume',
+      metric: `${thisWeekRun.distanceKm} km · ${sign}${delta} km vs last week`,
+      body: 'Limited prior-week history. Comparing to last week only. Keep logging to unlock fuller 4-week trend insights.',
+      tone: Math.abs(pct) > 20 ? (loadCaution ? 'caution' : 'neutral') : 'positive',
+    });
+  } else {
+    insights.push({
+      category: 'distance',
+      title: 'Run volume',
+      metric: `${thisWeekRun.distanceKm} km this week`,
+      body: 'Building your 4-week history. Each week of data unlocks richer trend insights on volume and health impact.',
+      tone: 'positive',
+    });
+  }
+
+  const prior3Pace = prior3Aggregate.avgPaceMinPerKm;
+  const paceDeltaVs3wkSec =
+    thisWeekRun.avgPaceMinPerKm != null && prior3Pace != null
+      ? Math.round((thisWeekRun.avgPaceMinPerKm - prior3Pace) * 60)
+      : null;
+  const volSimilar3wk =
+    prior3Avg.distanceKm === 0 || vs3wkPct == null || Math.abs(vs3wkPct) <= 12;
+
+  if (thisWeekRun.avgPaceMinPerKm != null && prior3Pace != null && paceDeltaVs3wkSec != null && prior3.length >= 2) {
+    if (paceDeltaVs3wkSec < -5 && volSimilar3wk) {
+      insights.push({
+        category: 'pace',
+        title: 'Average pace',
+        metric: `${Math.round(-paceDeltaVs3wkSec)}s/km faster than prior 3 weeks`,
+        body: `This week's pace beats your recent 3-week baseline (${formatPaceInsight(prior3Pace)}). At similar volume, that signals better running economy and aerobic efficiency.`,
+        tone: 'positive',
+      });
+    } else if (paceDeltaVs3wkSec > 5 && volSimilar3wk) {
+      insights.push({
+        category: 'pace',
+        title: 'Average pace',
+        metric: `${Math.round(paceDeltaVs3wkSec)}s/km slower than prior 3 weeks`,
+        body: 'Slower than your 3-week average may reflect fatigue, terrain, or more easy miles. Still valuable for heart health and base building.',
+        tone: recoveryBand === 'poor' ? 'caution' : 'neutral',
+      });
+    } else {
+      insights.push({
+        category: 'pace',
+        title: 'Average pace',
+        metric: `${formatPaceInsight(thisWeekRun.avgPaceMinPerKm)} · 3-wk avg ${formatPaceInsight(prior3Pace)}`,
+        body: `Pace is holding near your recent norm across ${prior3.length + 1} weeks. Watch for faster splits as ${rolling4Avg.distanceKm} km/wk average volume compounds.`,
+        tone: 'neutral',
+      });
+    }
+  } else if (
+    thisWeekRun.avgPaceMinPerKm != null &&
+    lastWeekRun.avgPaceMinPerKm != null &&
+    wowRun.avgPaceDeltaSec != null
+  ) {
+    const sec = wowRun.avgPaceDeltaSec;
+    const volSimilar =
+      lastWeekRun.distanceKm === 0 || wowRun.volumeChangePct == null || Math.abs(wowRun.volumeChangePct) <= 10;
+    if (sec < -5 && volSimilar) {
+      insights.push({
+        category: 'pace',
+        title: 'Average pace',
+        metric: `${Math.round(-sec)}s/km faster than last week`,
+        body: 'Faster than last week at similar volume. Early sign of improving fitness. More weeks of data will confirm the trend.',
+        tone: 'positive',
+      });
+    } else {
+      insights.push({
+        category: 'pace',
+        title: 'Average pace',
+        metric: formatPaceInsight(thisWeekRun.avgPaceMinPerKm),
+        body: 'Your average pace blends easy and hard efforts. Compare week-over-week as your 4-week window fills in.',
+        tone: 'neutral',
+      });
+    }
+  } else if (thisWeekRun.avgPaceMinPerKm != null) {
+    insights.push({
+      category: 'pace',
+      title: 'Average pace',
+      metric: formatPaceInsight(thisWeekRun.avgPaceMinPerKm),
+      body: 'As fitness improves, the same effort tends to produce faster splits. Track this against your 3-week rolling average over time.',
+      tone: 'neutral',
+    });
+  }
+
+  const runMin = thisWeekRun.movingMin;
+  const avg3wkMin = prior3Avg.movingMin;
+  const cardioPct =
+    weeklyTarget.minutesGoal > 0
+      ? Math.round((thisWeekMovingMinTotal / weeklyTarget.minutesGoal) * 100)
+      : null;
+
+  if (weeklyTarget.minutesRemaining <= 0 && thisWeekMovingMinTotal > 0) {
+    insights.push({
+      category: 'time',
+      title: 'Cardio time',
+      metric: `${thisWeekMovingMinTotal} min this week · goal met`,
+      body: `Over the last ${rolling4.length} weeks you averaged ~${rolling4Avg.movingMin} min/wk running. Sustained aerobic time lowers blood pressure and supports metabolic health.`,
+      tone: 'positive',
+    });
+  } else if (runMin > 0) {
+    const vs3wkMin =
+      avg3wkMin > 0 ? Math.round(((runMin - avg3wkMin) / avg3wkMin) * 100) : null;
+    insights.push({
+      category: 'time',
+      title: 'Cardio time',
+      metric:
+        avg3wkMin > 0 && vs3wkMin != null
+          ? `${runMin} min · ${vs3wkMin > 0 ? '+' : ''}${vs3wkMin}% vs 3-wk run avg`
+          : cardioPct != null
+            ? `${runMin} min running (${cardioPct}% of weekly goal)`
+            : `${runMin} min running`,
+      body:
+        weeklyTarget.minutesRemaining > 0
+          ? `${weeklyTarget.minutesRemaining} min remain toward your weekly cardio target. Your 3-week run average is ~${avg3wkMin} min/wk. Short sessions still compound.`
+          : `Time on feet over ${weeksWithRuns} of ${rolling4.length} recent weeks builds mitochondrial density and stroke volume.`,
+      tone: weeklyTarget.minutesRemaining <= weeklyTarget.minutesGoal * 0.35 ? 'positive' : 'neutral',
+    });
+  }
+
+  if (weeksWithRuns >= 3 && trend === 'rising' && recoveryBand === 'good') {
+    insights.push({
+      category: 'health',
+      title: '4-week pattern',
+      metric: `${weeksWithRuns}/4 weeks active · volume rising`,
+      body: 'You are showing up consistently while gradually building load, the pattern most linked to durable fitness gains without burnout.',
+      tone: 'positive',
+    });
+  } else if (loadCaution || recoveryBand === 'poor') {
+    insights.push({
+      category: 'health',
+      title: 'Recovery & load',
+      metric: loadCaution ? 'Above 3-wk avg + recovery flag' : 'Recovery needs attention',
+      body: `Recent weeks: ${trail} km. When load outpaces recovery, injury risk rises. Hold or reduce volume until sleep and HRV rebound.`,
+      tone: 'caution',
+    });
+  } else if (weeksWithRuns >= 3) {
+    insights.push({
+      category: 'health',
+      title: 'Consistency',
+      metric: `${weeksWithRuns} of last ${rolling4.length} weeks with runs`,
+      body: `Four-week run average: ${rolling4Avg.distanceKm} km/wk. Regular frequency matters as much as any single long run for cardiovascular and mental health benefits.`,
+      tone: 'positive',
+    });
+  } else {
+    insights.push({
+      category: 'health',
+      title: 'Building habit',
+      metric: `${weeksWithRuns} of last ${rolling4.length} weeks with runs`,
+      body: 'Aim for 2-3 run weeks in a row. Frequency creates the habit loop that compounds into a healthier, faster you over months.',
+      tone: 'neutral',
+    });
+  }
+
+  return insights;
+}
+
+export function buildMonthlyRunningInsights(
+  weeklyVolume: RunningWeekBucket[],
+  currentWeekStart: string
+): RunningInsight[] {
+  const sorted = [...weeklyVolume].sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+  if (sorted.length < 2) {
+    return [
+      {
+        category: 'health',
+        title: 'Building history',
+        metric: 'Need more weeks of data',
+        body: 'Keep logging runs for a few more weeks. Monthly trends on distance, pace, and time will show how your training is shaping fitness and health.',
+        tone: 'neutral',
+      },
+    ];
+  }
+
+  const currentIdx = sorted.findIndex((w) => w.weekStart === currentWeekStart);
+  const endIdx = currentIdx >= 0 ? currentIdx + 1 : sorted.length;
+  const recent4 = sorted.slice(Math.max(0, endIdx - 4), endIdx);
+  const prior4 = sorted.slice(Math.max(0, endIdx - 8), Math.max(0, endIdx - 4));
+  const recent = sumRunStatsFromWeeks(recent4);
+  const prior = sumRunStatsFromWeeks(prior4);
+  const wow = buildWeekOverWeekForModality(recent, prior);
+  const insights: RunningInsight[] = [];
+
+  if (recent.sessions === 0) {
+    return [
+      {
+        category: 'distance',
+        title: 'Monthly volume',
+        metric: 'No runs in the last 4 weeks',
+        body: 'A month without runs is a clean slate. Two to three short easy runs per week rebuild aerobic base safely and restore the cardiovascular benefits of regular movement.',
+        tone: 'neutral',
+      },
+    ];
+  }
+
+  if (prior.sessions > 0 && prior.distanceKm > 0) {
+    const pct = wow.volumeChangePct;
+    if (pct != null && pct > 10) {
+      insights.push({
+        category: 'distance',
+        title: 'Monthly volume',
+        metric: `${recent.distanceKm} km · +${pct}% vs prior 4 weeks`,
+        body: 'A month-over-month volume increase builds endurance capacity. Keep most miles easy so the extra distance strengthens your heart and muscles without excessive strain.',
+        tone: pct > 25 ? 'caution' : 'positive',
+      });
+    } else if (pct != null && pct < -10) {
+      insights.push({
+        category: 'distance',
+        title: 'Monthly volume',
+        metric: `${recent.distanceKm} km · ${pct}% vs prior 4 weeks`,
+        body: 'Lower monthly volume may reflect a recovery block, travel, or life stress. Health markers often rebound quickly when you return to a steady 3-4 runs per week.',
+        tone: 'neutral',
+      });
+    } else {
+      insights.push({
+        category: 'distance',
+        title: 'Monthly volume',
+        metric: `${recent.distanceKm} km over ${recent4.length} weeks`,
+        body: 'Stable monthly mileage is the hallmark of durable runners. It reduces overuse injury risk while maintaining the aerobic fitness that protects metabolic and heart health.',
+        tone: 'positive',
+      });
+    }
+  } else {
+    insights.push({
+      category: 'distance',
+      title: 'Monthly volume',
+      metric: `${recent.distanceKm} km · ${recent.sessions} runs`,
+      body: 'Your recent month establishes a baseline. Repeating similar volume for 4-6 weeks lets your body adapt before adding distance or intensity.',
+      tone: 'positive',
+    });
+  }
+
+  if (recent.avgPaceMinPerKm != null && prior.avgPaceMinPerKm != null && wow.avgPaceDeltaSec != null) {
+    const sec = wow.avgPaceDeltaSec;
+    const volSimilar = prior.distanceKm === 0 || wow.volumeChangePct == null || Math.abs(wow.volumeChangePct) <= 12;
+    if (sec < -8 && volSimilar) {
+      insights.push({
+        category: 'pace',
+        title: 'Monthly pace trend',
+        metric: `${Math.round(-sec)}s/km faster over the month`,
+        body: 'Month-level pace improvement at steady volume reflects real aerobic gains. Your body is delivering more oxygen per stride with less effort.',
+        tone: 'positive',
+      });
+    } else if (sec > 8 && volSimilar) {
+      insights.push({
+        category: 'pace',
+        title: 'Monthly pace trend',
+        metric: `${Math.round(sec)}s/km slower over the month`,
+        body: 'Slower monthly averages can mean more easy miles (a good thing) or accumulated fatigue. Easy pace still drives the health benefits of aerobic exercise.',
+        tone: 'neutral',
+      });
+    } else {
+      insights.push({
+        category: 'pace',
+        title: 'Monthly pace trend',
+        metric: formatPaceInsight(recent.avgPaceMinPerKm),
+        body: 'Monthly pace averages smooth out day-to-day noise. Watch this number alongside volume. Fitness often improves when pace holds while distance climbs.',
+        tone: 'neutral',
+      });
+    }
+  } else if (recent.avgPaceMinPerKm != null) {
+    insights.push({
+      category: 'pace',
+      title: 'Monthly pace trend',
+      metric: formatPaceInsight(recent.avgPaceMinPerKm),
+      body: 'Tracking pace month over month reveals efficiency gains that single workouts hide. Faster splits at the same effort level are a sign of a healthier, stronger engine.',
+      tone: 'neutral',
+    });
+  }
+
+  const avgWeeklyMin = recent.movingMin > 0 ? Math.round(recent.movingMin / Math.max(1, recent4.length)) : 0;
+  insights.push({
+    category: 'time',
+    title: 'Monthly time on feet',
+    metric: `${recent.movingMin} min total · ~${avgWeeklyMin} min/wk`,
+    body: 'WHO guidelines recommend 150+ minutes of moderate aerobic activity per week. Your monthly running minutes directly contribute to lower blood pressure, better sleep, and improved mood.',
+    tone: avgWeeklyMin >= 120 ? 'positive' : 'neutral',
+  });
+
+  const freq = recent.sessions / Math.max(1, recent4.length);
+  insights.push({
+    category: 'health',
+    title: 'Training pattern',
+    metric: `${recent.sessions} runs · ~${freq.toFixed(1)}/week`,
+    body:
+      freq >= 3
+        ? 'Three or more runs per week is a strong pattern for cardiovascular fitness and weight management. Spacing efforts allows recovery between sessions.'
+        : 'Increasing to 2-3 runs per week creates a sustainable habit loop. Frequency matters as much as any single long run for long-term health outcomes.',
+    tone: freq >= 2.5 ? 'positive' : 'neutral',
+  });
+
+  return insights;
+}
+
+export function buildRunningInsights(input: {
+  thisWeekRun: RunningModalityStats;
+  thisWeekWalk: RunningModalityStats;
+  lastWeekRun: RunningModalityStats;
+  wowRun: RunningWeekOverWeek;
+  weeklyTarget: RunningWeeklyTarget;
+  thisWeekMovingMinTotal: number;
+  fourWeekAvgDistanceKm: number | null;
+  weeklyVolume: RunningWeekBucket[];
+  currentWeekStart: string;
+  recoveryBand?: string | null;
+  loadCaution?: boolean;
+}): RunningInsightsBundle {
+  return {
+    weekly: buildWeeklyRunningInsights(input),
+    monthly: buildMonthlyRunningInsights(input.weeklyVolume, input.currentWeekStart),
+    weeklyNarrative: null,
+    monthlyNarrative: null,
+  };
 }
 
 export function buildNextRunAction(input: {
@@ -415,7 +1051,7 @@ export function buildNextRunAction(input: {
       kind: 'rest',
       label: 'Rest or walk',
       detail: ranToday
-        ? 'You already ran today — prioritize recovery after this week’s load.'
+        ? 'You already ran today. Prioritize recovery after this week’s load.'
         : 'Recovery and load suggest holding off hard running today.',
       prefill: 'Should I back off running this week given my volume jump and recovery?',
     };
@@ -425,7 +1061,7 @@ export function buildNextRunAction(input: {
     return {
       kind: 'easy',
       label: 'Easy run',
-      detail: '30–45 min conversational pace — no intervals.',
+      detail: '30-45 min conversational pace. No intervals.',
       prefill: 'What pace and duration for an easy run today given my recovery?',
     };
   }
@@ -457,17 +1093,37 @@ export function buildWeeklyRunningVolume(
   for (let i = weeks - 1; i >= 0; i--) {
     const anchor = dateDaysAgo(endDate, i * 7);
     const start = weekStartMonday(anchor);
-    buckets.set(start, { weekStart: start, runs: 0, distanceKm: 0, movingMin: 0, elevationM: 0, distanceDeltaKm: null });
+    buckets.set(start, {
+      weekStart: start,
+      run: emptyModalityStats(),
+      walk: emptyModalityStats(),
+      runs: 0,
+      distanceKm: 0,
+      movingMin: 0,
+      elevationM: 0,
+      distanceDeltaKm: null,
+      activities: [],
+    });
   }
 
+  const byWeek = new Map<string, CardioSession[]>();
   for (const r of runs) {
     const start = weekStartMonday(r.date);
+    if (!buckets.has(start)) continue;
+    const list = byWeek.get(start) ?? [];
+    list.push(r);
+    byWeek.set(start, list);
+  }
+
+  for (const [start, weekRuns] of byWeek) {
     const bucket = buckets.get(start);
     if (!bucket) continue;
-    bucket.runs += 1;
-    bucket.distanceKm = round1(bucket.distanceKm + (r.distanceKm ?? 0));
-    bucket.movingMin += r.durationMin;
-    bucket.elevationM += r.elevationM ?? 0;
+    bucket.run = aggregateModalityStats(weekRuns, 'run');
+    bucket.walk = aggregateModalityStats(weekRuns, 'walk');
+    bucket.runs = weekRuns.length;
+    bucket.distanceKm = round1(bucket.run.distanceKm + bucket.walk.distanceKm);
+    bucket.movingMin = bucket.run.movingMin + bucket.walk.movingMin;
+    bucket.elevationM = weekRuns.reduce((s, r) => s + (r.elevationM ?? 0), 0);
   }
 
   const sorted = Array.from(buckets.values()).sort((a, b) => a.weekStart.localeCompare(b.weekStart));
@@ -478,6 +1134,27 @@ export function buildWeeklyRunningVolume(
       prev.runs > 0 || cur.runs > 0 ? round1(cur.distanceKm - prev.distanceKm) : null;
   }
   return sorted;
+}
+
+export function attachWeekActivities(
+  buckets: RunningWeekBucket[],
+  runs: RunningDashboardRun[],
+): RunningWeekBucket[] {
+  const byWeek = new Map<string, RunningDashboardRun[]>();
+  for (const r of runs) {
+    const start = weekStartMonday(r.date);
+    const list = byWeek.get(start) ?? [];
+    list.push(r);
+    byWeek.set(start, list);
+  }
+  return buckets.map((bucket) => ({
+    ...bucket,
+    activities: (byWeek.get(bucket.weekStart) ?? []).sort(
+      (a, b) =>
+        compareIsoDatesDesc(a.date, b.date) ||
+        (b.startTimeLocal ?? '').localeCompare(a.startTimeLocal ?? ''),
+    ),
+  }));
 }
 
 function filterRunsSince(runs: RunningDashboardRun[], startDate: string): RunningDashboardRun[] {
@@ -505,6 +1182,7 @@ function whoopWorkoutToRun(date: string, w: WhoopWorkoutDetail): RunningDashboar
     maxHr: w.maxHr,
     avgPaceMinPerKm: null,
     sources: ['whoop'],
+    activityKind: classifyRunWalk(w.type),
     whoopStrain: w.strain,
   };
 }
@@ -546,6 +1224,7 @@ export function mergeRunningSources(
   const merged: RunningDashboardRun[] = stravaRuns.map((s) => ({
     ...s,
     sources: ['strava'] as Array<'strava' | 'whoop'>,
+    activityKind: classifyRunWalk(s.sport),
   }));
 
   const absorbedWhoop = new Set<number>();
@@ -639,29 +1318,59 @@ export function enrichRunsWithComparisons(runs: RunningDashboardRun[]): RunningD
 }
 
 function emptyDashboard(
-  partial: Pick<RunningDashboard, 'connected' | 'stravaConnected' | 'whoopConnected' | 'hasRunData' | 'configured' | 'lastSyncAt' | 'rangeDays' | 'endDate' | 'coach'>
+  partial: Pick<
+    RunningDashboard,
+    'connected' | 'stravaConnected' | 'whoopConnected' | 'hasRunData' | 'configured' | 'lastSyncAt' | 'rangeDays' | 'endDate' | 'coach'
+  > & { minutesGoal: number; minutesGoalNote: string }
 ): RunningDashboard {
   const emptyPeriod = aggregateRunningStats([]);
   const emptyWow = buildWeekOverWeek(emptyPeriod, emptyPeriod);
   const weeklyVolume = buildWeeklyRunningVolume([], 8, partial.endDate);
   const weekStart = weekStartMonday(partial.endDate);
-  const minutesGoal = partial.coach?.weeklyCardioGoalMinutes ?? 300;
+  const minutesGoal = partial.minutesGoal;
   const distanceKmGoal = weeklyDistanceTarget(weeklyVolume, weekStart);
+  const minutesGoalNote = partial.minutesGoalNote;
 
   return {
     ...partial,
     period: emptyPeriod,
     thisWeek: emptyPeriod,
     lastWeek: emptyPeriod,
+    thisWeekModalities: { run: emptyModalityStats(), walk: emptyModalityStats() },
+    lastWeekModalities: { run: emptyModalityStats(), walk: emptyModalityStats() },
     weekOverWeek: emptyWow,
+    weekOverWeekRun: emptyWow,
+    weekOverWeekWalk: emptyWow,
     weeklyTarget: {
       minutesGoal,
       distanceKmGoal,
       minutesRemaining: minutesGoal,
       distanceKmRemaining: distanceKmGoal,
+      minutesGoalNote,
+      distanceKmGoalNote: distanceKmGoal != null ? 'Your 4-week run average' : null,
     },
     progressInsight: 'Connect Strava or WHOOP to track running progression',
     progressChips: [],
+    insights: buildRunningInsights({
+      thisWeekRun: emptyModalityStats(),
+      thisWeekWalk: emptyModalityStats(),
+      lastWeekRun: emptyModalityStats(),
+      wowRun: emptyWow,
+      weeklyTarget: {
+        minutesGoal,
+        distanceKmGoal,
+        minutesRemaining: minutesGoal,
+        distanceKmRemaining: distanceKmGoal,
+        minutesGoalNote,
+        distanceKmGoalNote: distanceKmGoal != null ? 'Your 4-week run average' : null,
+      },
+      thisWeekMovingMinTotal: 0,
+      fourWeekAvgDistanceKm: null,
+      weeklyVolume,
+      currentWeekStart: weekStart,
+      recoveryBand: partial.coach?.recoveryBand,
+      loadCaution: false,
+    }),
     fourWeekAvgDistanceKm: null,
     prs: buildRunningPrs([]),
     weeklyVolume,
@@ -689,14 +1398,18 @@ export async function buildRunningDashboard(
 
   const sports = profile?.sports ?? [];
   const minutesGoal = weeklyCardioGoalMinutes(sports);
+  const minutesGoalNote = weeklyCardioGoalNote(sports);
   const weekStart = weekStartMonday(endDate);
   const lastWeekStart = dateDaysAgo(weekStart, 7);
 
   const coach: RunningCoachContext | null = athleteCtx
     ? {
         recoveryBand: athleteCtx.recommendationInput.recoveryBand,
+        readiness: athleteCtx.recommendation.readiness,
         whoopRecoveryPct: coerceNum(athleteCtx.recommendationInput.whoopRecoveryPct),
         strainToday: coerceNum(athleteCtx.recommendationInput.whoopStrainToday),
+        caloriesRemaining: athleteCtx.recommendation.signals.caloriesRemaining,
+        proteinRemaining: athleteCtx.recommendation.signals.proteinRemaining,
         cardioRecommendation: athleteCtx.recommendation.cardioRecommendation,
         weeklyCardioMinutes: athleteCtx.wearableSnapshot.cardio.weeklyMinutes,
         weeklyCardioGoalMinutes: minutesGoal,
@@ -741,6 +1454,8 @@ export async function buildRunningDashboard(
       rangeDays: feedDays,
       endDate,
       coach,
+      minutesGoal,
+      minutesGoalNote,
     });
   }
 
@@ -753,7 +1468,17 @@ export async function buildRunningDashboard(
   const period = aggregateRunningStats(periodRuns);
   const thisWeek = aggregateRunningStats(thisWeekRuns);
   const lastWeek = aggregateRunningStats(lastWeekRuns);
+  const thisWeekModalities = {
+    run: aggregateModalityStats(thisWeekRuns, 'run'),
+    walk: aggregateModalityStats(thisWeekRuns, 'walk'),
+  };
+  const lastWeekModalities = {
+    run: aggregateModalityStats(lastWeekRuns, 'run'),
+    walk: aggregateModalityStats(lastWeekRuns, 'walk'),
+  };
   const wow = buildWeekOverWeek(thisWeek, lastWeek);
+  const wowRun = buildWeekOverWeekForModality(thisWeekModalities.run, lastWeekModalities.run);
+  const wowWalk = buildWeekOverWeekForModality(thisWeekModalities.walk, lastWeekModalities.walk);
   const weeklyVolume = buildWeeklyRunningVolume(volumeRuns, 8, endDate);
   const distanceKmGoal = weeklyDistanceTarget(weeklyVolume, weekStart);
   const fourWeekAvg = fourWeekAvgDistance(weeklyVolume, weekStart);
@@ -762,39 +1487,81 @@ export async function buildRunningDashboard(
     minutesGoal,
     distanceKmGoal,
     minutesRemaining: Math.max(0, minutesGoal - thisWeek.movingMin),
-    distanceKmRemaining: Math.max(0, round1(distanceKmGoal - thisWeek.distanceKm)),
+    distanceKmRemaining:
+      distanceKmGoal != null ? Math.max(0, round1(distanceKmGoal - thisWeekModalities.run.distanceKm)) : null,
+    minutesGoalNote,
+    distanceKmGoalNote: distanceKmGoal != null ? 'Your 4-week run average' : null,
   };
 
   if (coach) {
-    coach.loadCaution = (wow.volumeChangePct ?? 0) > 20 && coach.recoveryBand === 'poor';
+    coach.weeklyCardioMinutes = thisWeek.movingMin;
+    coach.loadCaution = (wowRun.volumeChangePct ?? 0) > 20 && coach.recoveryBand === 'poor';
     if (athleteCtx) {
       coach.nextAction = buildNextRunAction({
         readiness: athleteCtx.recommendation.readiness,
         loadCaution: coach.loadCaution,
         recoveryBand: coach.recoveryBand,
         weeklyTarget,
-        ranToday: thisWeekRuns.some((r) => r.date === endDate),
+        ranToday: thisWeekRuns.some(
+          (r) => r.date === endDate && classifyRunWalk(r.sport) === 'run'
+        ),
       });
     }
   }
 
   const progressInsight = buildProgressInsight({
-    thisWeek,
-    lastWeek,
-    wow,
+    thisWeekRun: thisWeekModalities.run,
+    thisWeekWalk: thisWeekModalities.walk,
+    lastWeekRun: lastWeekModalities.run,
+    wowRun,
     weeklyTarget,
     fourWeekAvgDistanceKm: fourWeekAvg,
     recoveryBand: coach?.recoveryBand,
+    thisWeekMovingMinTotal: thisWeek.movingMin,
   });
 
   const progressChips = buildProgressChips({
-    thisWeek,
-    lastWeek,
-    wow,
+    thisWeekRun: thisWeekModalities.run,
+    thisWeekWalk: thisWeekModalities.walk,
+    lastWeekRun: lastWeekModalities.run,
+    wowRun,
     weeklyTarget,
+    thisWeekMovingMinTotal: thisWeek.movingMin,
     recoveryBand: coach?.recoveryBand,
     loadCaution: coach?.loadCaution,
   });
+
+  const insightsBase = buildRunningInsights({
+    thisWeekRun: thisWeekModalities.run,
+    thisWeekWalk: thisWeekModalities.walk,
+    lastWeekRun: lastWeekModalities.run,
+    wowRun,
+    weeklyTarget,
+    thisWeekMovingMinTotal: thisWeek.movingMin,
+    fourWeekAvgDistanceKm: fourWeekAvg,
+    weeklyVolume,
+    currentWeekStart: weekStart,
+    recoveryBand: coach?.recoveryBand,
+    loadCaution: coach?.loadCaution,
+  });
+
+  const { attachRunningInsightNarratives } = await import('./running-insights-llm');
+  const insights = hasRunData
+    ? await attachRunningInsightNarratives(userId, endDate, insightsBase, {
+        weeklyVolume,
+        currentWeekStart: weekStart,
+        thisWeekRun: thisWeekModalities.run,
+        thisWeekWalk: thisWeekModalities.walk,
+        lastWeekRun: lastWeekModalities.run,
+        wowRun,
+        weeklyTarget,
+        thisWeekMovingMinTotal: thisWeek.movingMin,
+        fourWeekAvgDistanceKm: fourWeekAvg,
+        recoveryBand: coach?.recoveryBand,
+        loadCaution: coach?.loadCaution,
+        readiness: coach?.readiness ?? null,
+      })
+    : insightsBase;
 
   return {
     connected: true,
@@ -808,14 +1575,19 @@ export async function buildRunningDashboard(
     period,
     thisWeek,
     lastWeek,
+    thisWeekModalities,
+    lastWeekModalities,
     weekOverWeek: wow,
+    weekOverWeekRun: wowRun,
+    weekOverWeekWalk: wowWalk,
     weeklyTarget,
     progressInsight,
     progressChips,
+    insights,
     fourWeekAvgDistanceKm: fourWeekAvg,
     coach,
     prs,
-    weeklyVolume,
+    weeklyVolume: attachWeekActivities(weeklyVolume, volumeRuns),
     stravaTotals,
     runs: periodRuns,
   };

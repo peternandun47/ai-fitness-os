@@ -24,13 +24,24 @@ function buildFactsSignals(facts: AthleteFacts): InsightChip[] {
   if (load.strainToday != null) {
     signals.push({ type: load.strainToday >= 14 ? 'warn' : 'cap', text: `Strain today ${load.strainToday}` });
   }
-  if (load.weeklyHardDays > 0) {
-    signals.push({ type: 'cap', text: `${load.weeklyHardDays} hard day${load.weeklyHardDays === 1 ? '' : 's'} (7d)` });
+  if (load.hrZones.today || load.hrZones.week) {
+    const parts: string[] = [];
+    if (load.hrZones.today) {
+      parts.push(
+        `Z1–3 ${load.hrZones.today.zone1to3Min}m · Z4–5 ${load.hrZones.today.zone4to5Min}m today`
+      );
+    }
+    if (load.hrZones.week) {
+      parts.push(
+        `Z1–3 ${load.hrZones.week.zone1to3Min}m · Z4–5 ${load.hrZones.week.zone4to5Min}m this week`
+      );
+    }
+    signals.push({ type: 'suggest', text: `HR zones: ${parts.join(' · ')}` });
   }
-  if (load.weeklyCardioMinutes > 0) {
+  if (load.weeklyRunKm > 0) {
     signals.push({
       type: 'suggest',
-      text: `${load.weeklyCardioMinutes} min cardio · ${load.weeklyRunKm} km run`,
+      text: `${load.weeklyRunKm} km run this week`,
     });
   }
   if (n.proteinRemaining > 25) {
@@ -101,13 +112,24 @@ function buildDataSignals(data: TodayResponse): InsightChip[] {
   if (load.strainToday != null) {
     signals.push({ type: load.strainToday >= 14 ? 'warn' : 'cap', text: `Strain today ${load.strainToday}` });
   }
-  if (load.weeklyHardDays > 0) {
-    signals.push({ type: 'cap', text: `${load.weeklyHardDays} hard day${load.weeklyHardDays === 1 ? '' : 's'} (7d)` });
+  if (load.hrZones.today || load.hrZones.week) {
+    const parts: string[] = [];
+    if (load.hrZones.today) {
+      parts.push(
+        `Z1–3 ${load.hrZones.today.zone1to3Min}m · Z4–5 ${load.hrZones.today.zone4to5Min}m today`
+      );
+    }
+    if (load.hrZones.week) {
+      parts.push(
+        `Z1–3 ${load.hrZones.week.zone1to3Min}m · Z4–5 ${load.hrZones.week.zone4to5Min}m this week`
+      );
+    }
+    signals.push({ type: 'suggest', text: `HR zones: ${parts.join(' · ')}` });
   }
-  if (load.weeklyCardioMinutes > 0) {
+  if (load.weeklyRunKm > 0) {
     signals.push({
       type: 'suggest',
-      text: `${load.weeklyCardioMinutes} min cardio · ${load.weeklyRunKm} km run`,
+      text: `${load.weeklyRunKm} km run this week`,
     });
   }
   if (n.proteinRemaining > 25) {

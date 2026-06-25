@@ -26,6 +26,7 @@ export function MacroBar({
   status = 'neutral',
   statusLabel,
   macroKey,
+  targetHint,
 }: {
   label: string;
   current: number;
@@ -36,6 +37,7 @@ export function MacroBar({
   status?: MacroBarStatus;
   statusLabel?: string;
   macroKey?: string;
+  targetHint?: string;
 }) {
   const pct = target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0;
   const fillColor =
@@ -64,6 +66,7 @@ export function MacroBar({
           style={{ width: `${pct}%`, background: fillColor }}
         />
       </div>
+      {targetHint && <p className="macro-bar-hint">{targetHint}</p>}
     </div>
   );
 }

@@ -230,6 +230,16 @@ export interface TodayCoachBrief {
   source: 'llm' | 'fallback';
 }
 
+export interface HrZonesBucketSummary {
+  zone1to3Min: number;
+  zone4to5Min: number;
+}
+
+export interface HrZonesLoadSummary {
+  today: HrZonesBucketSummary | null;
+  week: HrZonesBucketSummary | null;
+}
+
 export interface CardioSnapshot {
   connected: boolean;
   lastSyncAt: string | null;
@@ -246,4 +256,6 @@ export interface CardioSnapshot {
   lastHardSession: CardioSession | null;
   /** Strava minutes already reflected in WHOOP strain/workouts (when both connected). */
   overlapMinutesWithWhoop?: number;
+  /** Reported WHOOP HR zone time from workouts (Z1–3 and Z4–5). */
+  hrZones?: HrZonesLoadSummary;
 }

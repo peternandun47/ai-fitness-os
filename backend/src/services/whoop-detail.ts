@@ -2,6 +2,7 @@ import { parseLocalTimeFragment, underscoreToSpace } from '@ai-fitness-os/shared
 import { query, queryOne } from '../db/client';
 import { toIsoDateString } from '../utils/dates';
 import type { WearableImportPayload } from './wearable-import';
+import { parseWhoopZoneDurations, type WhoopZoneDurationsMs } from './hr-zones';
 
 export interface WhoopWorkoutDetail {
   type: string;
@@ -11,6 +12,8 @@ export interface WhoopWorkoutDetail {
   maxHr: number | null;
   calories: number | null;
   startTimeLocal: string | null;
+  distanceKm: number | null;
+  zoneDurations: WhoopZoneDurationsMs | null;
 }
 
 export interface WhoopDayDetail {
@@ -52,6 +55,11 @@ function mapWhoopWorkoutsFromJson(
     maxHr: numOrNull(w.maxHr),
     calories: numOrNull(w.calories),
     startTimeLocal: normalizeLocalTime(typeof w.startTimeLocal === 'string' ? w.startTimeLocal : null),
+    distanceKm: numOrNull(w.distanceKm),
+    zoneDurations:
+      (w.zoneDurations as WhoopZoneDurationsMs | undefined) ??
+      parseWhoopZoneDurations(w.zone_durations) ??
+      null,
   }));
 }
 

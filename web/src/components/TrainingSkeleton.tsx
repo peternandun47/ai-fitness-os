@@ -20,7 +20,10 @@ export function TrainingSkeleton({ variant = 'daily' }: { variant?: 'daily' | 'h
         <div className="skeleton" style={{ height: 40, width: 280, borderRadius: 10 }} />
       )}
 
-      <div className="skeleton trn-skeleton-block" />
+      <div
+        className="skeleton trn-skeleton-block"
+        style={variant === 'daily' ? { minHeight: 108, borderRadius: 'var(--radius-hero)' } : undefined}
+      />
 
       {variant === 'history' && (
         <div className="skeleton" style={{ height: 36, borderRadius: 8 }} />

@@ -75,7 +75,7 @@ export function buildCoachChatContextForLlm(
   }
 
   if (droppedCoaching > 0) {
-    text += `\n\n(${droppedCoaching} older coaching exchange${droppedCoaching > 1 ? 's' : ''} omitted — durable context is in athlete memory.)`;
+    text += `\n\n(${droppedCoaching} older coaching exchange${droppedCoaching > 1 ? 's' : ''} omitted. Durable context is in athlete memory.)`;
   }
 
   return text;
@@ -131,7 +131,7 @@ function formatLogDigest(counts: ReturnType<typeof countLogTurns>): string {
   if (counts.workout_log) parts.push(`${counts.workout_log} workout${counts.workout_log > 1 ? 's' : ''}`);
   if (counts.soreness_log) parts.push(`${counts.soreness_log} soreness update${counts.soreness_log > 1 ? 's' : ''}`);
   if (!parts.length) return '';
-  return `(Between earlier coaching and recent chat: logged ${parts.join(', ')} — details in today's ledger.)`;
+  return `(Between earlier coaching and recent chat: logged ${parts.join(', ')}. Details in today's ledger.)`;
 }
 
 function formatTurnBlock(turns: ChatTurn[], opts: { compressLogs: boolean }): string[] {

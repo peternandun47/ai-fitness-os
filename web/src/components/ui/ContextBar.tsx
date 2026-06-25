@@ -61,7 +61,7 @@ export function ContextBar({ today }: { today: TodayResponse }) {
           color="var(--metric-recovery)"
           size="xs"
           centerMode="current"
-          centerText={recovery != null ? `${recovery}` : '—'}
+          centerText={recovery != null ? `${recovery}` : '-'}
           hideLabel
         />
         <ProgressRing
@@ -72,7 +72,7 @@ export function ContextBar({ today }: { today: TodayResponse }) {
           color="var(--metric-strain)"
           size="xs"
           centerMode="current"
-          centerText={strain != null ? formatStrain(strain) : '—'}
+          centerText={strain != null ? formatStrain(strain) : '-'}
           hideLabel
         />
       </div>

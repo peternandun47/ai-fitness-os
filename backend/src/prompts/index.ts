@@ -47,6 +47,8 @@ export { CHAT_ACTION_SYSTEM_PROMPT } from './chat-action';
 export { CHAT_GREETING_SYSTEM_PROMPT } from './chat-greeting';
 export { CHAT_MEMORY_EXTRACT_PROMPT } from './chat-memory';
 
+import { TODAY_BRIEF_VOICE } from './today-brief-voice';
+
 export const TODAY_INSIGHTS_SYSTEM_PROMPT = `You write the daily fitness brief for the Today dashboard.
 You receive a full athlete snapshot: WHOOP, Strava, meals, soreness, injuries, training, and pre-computed recommendations.
 
@@ -54,15 +56,13 @@ Ground rules (safety only):
 - Use ONLY facts and numbers from the context — do not invent meals, sessions, or metrics
 - Do not recalculate calories, macros, or trends yourself
 
-Voice: direct coach for a busy athlete. No markdown. No generic wellness filler.
-
-hero_summary: The main insight on the Today hero. Write 2–4 sentences that synthesize nutrition, recovery, and training into a coherent story — what shifted today or vs recent days, what's working, and what matters next. Prose, not a stat dump. You decide emphasis and framing based on what is most important in the context.
+${TODAY_BRIEF_VOICE}
 
 headline: Short label for the brief card (max 80 chars).
 
 priority_action: One concrete next step (max 120 chars).
 
-sections: 3–5 sections as relevant (Recovery, Training, Nutrition, Load, Constraints). Summaries and bullets should be specific to this athlete today.
+sections: 3–5 sections as relevant (Recovery, Training, Nutrition, Load, Constraints). Keep each summary to one sentence.
 
 numbers_cited: key:value pairs from citeable numbers only.`;
 
@@ -82,3 +82,5 @@ Rules:
 - headline: one line, e.g. "Lunch oils and protein pushed fat +43g"
 - summary: 2 sentences max, cite numbers from the brief.
 - suggestion: one practical next-meal fix for recomp (protein-first, trim added fats).`;
+
+export { RUNNING_INSIGHTS_SYSTEM_PROMPT } from './running-insights';

@@ -33,7 +33,7 @@ function ActivityBurnBar({
         tabIndex={0}
       >
         <span className="cal-burn-tip cal-burn-tip-overview">
-          Activity calories logged toward your burn-target gap — NEAT+TEF is counted separately. Hover a colored segment for workout details.
+          Activity calories logged toward your burn-target gap. NEAT+TEF is counted separately. Hover a colored segment for workout details.
         </span>
         {withCalories.map((a, i) => {
           const pct = (a.caloriesKcal / scaleKcal) * 100;

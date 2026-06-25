@@ -96,7 +96,7 @@ export async function triageChatPlan(
 
 const STREAM_COACH_APPEND = `
 
-Reply in plain prose only — this is coach_message shown live to the athlete. No JSON, no markdown headers.`;
+Reply in plain prose only — this is coach_message shown live to the athlete. No JSON, no markdown headers. Never say "reflecting below" or echo a diary log line. Coach on what the numbers mean.`;
 
 /** Stream coach reply as plain text (strong model, full context). */
 export async function* streamCoachText(

@@ -2,6 +2,7 @@ import type {
   CardioSnapshot,
   CoachBrief,
   DayType,
+  HrZonesLoadSummary,
   PhaseType,
   SorenessMap,
 } from '@ai-fitness-os/shared';
@@ -10,6 +11,7 @@ import { query, queryOne } from '../db/client';
 import { weightTrendKgPerWeek } from './calculations';
 import { formatCardioSessionForLlm } from './cardio-context';
 import { getTodayState } from './ledger';
+import { formatMealSummary } from './meal-display';
 import {
   buildDailyRecommendation,
   effectiveTrainingDay,
@@ -83,6 +85,7 @@ export interface AthleteContextFacts {
     strainToday: number | null;
     strain7dAvg: number | null;
     weeklyHardDays: number;
+    hrZones: HrZonesLoadSummary;
     weeklyCardioMinutes: number;
     weeklyRunKm: number;
     weeklyRideKm: number;
@@ -375,6 +378,7 @@ function buildFacts(
       strainToday: input.whoopStrainToday ?? null,
       strain7dAvg: input.whoopStrain7dAvg ?? null,
       weeklyHardDays: input.weeklyHardSessions,
+      hrZones: snapshot.cardio.hrZones ?? { today: null, week: null },
       weeklyCardioMinutes: snapshot.cardio.weeklyMinutes,
       weeklyRunKm: snapshot.cardio.weeklyDistanceKm.run,
       weeklyRideKm: snapshot.cardio.weeklyDistanceKm.ride,
@@ -404,6 +408,26 @@ function buildFacts(
   };
 }
 
+type TodayMealRow = {
+  meal_type: string;
+  raw_input_text: string | null;
+  calories_best: number;
+  protein_best: number;
+  fat_best: number;
+  carbs_best: number;
+};
+
+function formatTodayMealsForChat(meals: TodayMealRow[]): string {
+  if (!meals.length) return 'No meals logged today.';
+  return meals
+    .map((m) => {
+      const summary = formatMealSummary(m.raw_input_text, []);
+      const macros = `${Math.round(Number(m.calories_best))} kcal · ${Math.round(Number(m.protein_best))}g P · ${Math.round(Number(m.fat_best))}g F · ${Math.round(Number(m.carbs_best))}g C`;
+      return `${m.meal_type}: ${summary} (${macros})`;
+    })
+    .join('\n');
+}
+
 function buildNarrative(
   input: RecommendationInput,
   rec: DailyRecommendation,
@@ -414,7 +438,8 @@ function buildNarrative(
   todayWorkouts: AthleteContext['todayWorkouts'],
   weightTrend: number | null,
   latestWeight: number | null,
-  overlays: AthleteContextOverlays
+  overlays: AthleteContextOverlays,
+  todayMeals: TodayMealRow[] = []
 ): AthleteContextNarrative {
   const { nutrition } = rec;
   const cardio = input.cardio;
@@ -425,6 +450,7 @@ function buildNarrative(
   ];
   if (nutrition.fatEaten != null) nutritionLines.push(`Fat ${nutrition.fatEaten}g · Carbs ${nutrition.carbsEaten ?? 0}g`);
   if (rec.calorieAdjustmentReason) nutritionLines.push(`Calorie note: ${rec.calorieAdjustmentReason}`);
+  nutritionLines.push('', 'Food diary today:', formatTodayMealsForChat(todayMeals));
 
   const trainingBits = [
     `Recovery band: ${input.recoveryBand}`,
@@ -446,7 +472,7 @@ function buildNarrative(
 
   return {
     athleteProfile: formatAthleteProfile(profile, input),
-    nutrition: nutritionLines.join(' '),
+    nutrition: nutritionLines.join('\n'),
     whoop: formatWhoopBrief(input, whoopDetail),
     strava: formatStravaBrief(cardio),
     activities: formatActivitiesBrief(todayActivities, yesterdayActivities),
@@ -485,7 +511,7 @@ export async function buildAthleteContext(
     sports: [] as string[],
   };
 
-  const [goal, wearableSnapshot, whoopDetail, whoopDetailYesterday, workoutRows, yesterdayWorkoutRows] =
+  const [goal, wearableSnapshot, whoopDetail, whoopDetailYesterday, workoutRows, yesterdayWorkoutRows, todayMealRows] =
     await Promise.all([
       queryOne<{ phase_type: string; primary_goal_notes: string | null }>(
         'SELECT phase_type, primary_goal_notes FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
@@ -499,8 +525,10 @@ export async function buildAthleteContext(
         total_volume_kg: number;
         fatigue_score: number;
         raw_input_text: string | null;
+        duration_min: number | null;
+        started_at: string | null;
       }>(
-        `SELECT w.workout_type, w.total_volume_kg, w.fatigue_score, w.raw_input_text
+        `SELECT w.workout_type, w.total_volume_kg, w.fatigue_score, w.raw_input_text, w.duration_min, w.started_at
          FROM workouts w JOIN daily_logs dl ON dl.id = w.daily_log_id
          WHERE dl.user_id = $1 AND dl.log_date = $2 ORDER BY w.started_at ASC`,
         [userId, date]
@@ -520,6 +548,12 @@ export async function buildAthleteContext(
          FROM workouts w JOIN daily_logs dl ON dl.id = w.daily_log_id
          WHERE dl.user_id = $1 AND dl.log_date = $2 ORDER BY w.started_at ASC`,
         [userId, yesterday]
+      ),
+      query<TodayMealRow>(
+        `SELECT m.meal_type, m.raw_input_text, m.calories_best, m.protein_best, m.fat_best, m.carbs_best
+         FROM meals m JOIN daily_logs dl ON dl.id = m.daily_log_id
+         WHERE dl.user_id = $1 AND dl.log_date = $2 ORDER BY m.created_at ASC`,
+        [userId, date]
       ),
     ]);
 
@@ -548,6 +582,8 @@ export async function buildAthleteContext(
       muscle_groups_json: {},
       tags: [],
       raw_input_text: w.raw_input_text,
+      duration_min: w.duration_min,
+      started_at: w.started_at,
     })),
     stravaSessions: wearableSnapshot.cardioRaw.todaySessions,
     whoopWorkouts: whoopDetail?.workouts ?? [],
@@ -612,7 +648,8 @@ export async function buildAthleteContext(
     todayWorkouts,
     weightTrend,
     latestWeight,
-    overlays
+    overlays,
+    todayMealRows
   );
 
   const result: AthleteContext = {
@@ -737,7 +774,7 @@ export function formatAthleteContextForChat(
     '## Injuries',
     n.injuries,
     '',
-    '## Signals (computed facts — you judge training from these + data above)',
+    '## Signals (computed facts — you judge training and nutrition from these + data above)',
     n.signals,
     '',
     '## Citeable numbers (cite ONLY these key:value pairs)',

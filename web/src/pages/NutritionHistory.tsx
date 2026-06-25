@@ -117,12 +117,12 @@ export default function NutritionHistoryPage() {
               <StatTile label="Days logged" value={`${data.summary.daysLogged} / ${data.summary.daysInRange}`} />
               <StatTile
                 label="Avg calories"
-                value={data.summary.avgCaloriesEaten != null ? String(data.summary.avgCaloriesEaten) : '—'}
+                value={data.summary.avgCaloriesEaten != null ? String(data.summary.avgCaloriesEaten) : '-'}
                 unit="kcal"
               />
               <StatTile
                 label="Avg protein"
-                value={data.summary.avgProteinEaten != null ? String(data.summary.avgProteinEaten) : '—'}
+                value={data.summary.avgProteinEaten != null ? String(data.summary.avgProteinEaten) : '-'}
                 unit="g"
               />
               <StatTile label="Protein hit rate" value={String(data.summary.proteinHitRate)} unit="%" />
@@ -167,20 +167,20 @@ export default function NutritionHistoryPage() {
                             )}
                           </Link>
                         </td>
-                        <td>{day.mealCount || '—'}</td>
-                        <td>{day.mealCount ? day.caloriesEaten.toLocaleString() : '—'}</td>
-                        <td>{day.mealCount ? `${day.proteinEaten}g` : '—'}</td>
+                        <td>{day.mealCount || '-'}</td>
+                        <td>{day.mealCount ? day.caloriesEaten.toLocaleString() : '-'}</td>
+                        <td>{day.mealCount ? `${day.proteinEaten}g` : '-'}</td>
                         <td className="nut-history-muted">
                           {day.caloriesTarget.toLocaleString()} kcal · {day.proteinTarget}g
                         </td>
-                        <td>{day.mealCount ? day.caloriesRemaining.toLocaleString() : '—'}</td>
+                        <td>{day.mealCount ? day.caloriesRemaining.toLocaleString() : '-'}</td>
                         <td>
                           {day.mealCount > 0 ? (
                             <span className={`nut-hit-badge${day.proteinHit ? ' nut-hit-badge-yes' : ''}`}>
-                              {day.proteinHit ? '✓' : '—'}
+                              {day.proteinHit ? '✓' : '-'}
                             </span>
                           ) : (
-                            '—'
+                            '-'
                           )}
                         </td>
                       </tr>

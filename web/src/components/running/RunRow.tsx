@@ -8,7 +8,12 @@ export function RunRow({ run }: { run: RunningDashboardRun }) {
   const title = run.name?.trim() || capitalizeWords(run.sport);
   const time = formatTime(run.startTimeLocal);
   const primary = run.distanceKm != null && run.distanceKm > 0 ? `${run.distanceKm} km` : `${run.durationMin} min`;
-  const sources = run.sources?.length ? run.sources : ['strava'];
+  const sources = run.sources?.length
+    ? run.sources
+    : run.stravaId != null
+      ? (['strava'] as const)
+      : (['whoop'] as const);
+  const kind = run.activityKind ?? 'run';
   const stravaUrl = run.stravaId != null ? `https://www.strava.com/activities/${run.stravaId}` : null;
   const strainLabel = run.whoopStrain != null ? formatStrain(run.whoopStrain) : null;
 
@@ -39,6 +44,7 @@ export function RunRow({ run }: { run: RunningDashboardRun }) {
                 </a>
               ) : null}
               <div className="run-row-badges">
+                <span className={`run-badge run-badge-${kind}`}>{kind === 'walk' ? 'Walk' : 'Run'}</span>
                 {run.indoor && <span className="run-badge">Indoor</span>}
                 {run.commute && <span className="run-badge">Commute</span>}
                 {sources.includes('strava') && <span className="run-badge run-badge-strava">Strava</span>}
@@ -116,7 +122,7 @@ function RunStat({
 }
 
 function formatTime(raw: string | null | undefined): string {
-  if (!raw?.trim()) return '—';
+  if (!raw?.trim()) return '-';
   const fragment = parseLocalTimeFragment(raw.trim());
   if (fragment) return fragment;
   return raw.trim().slice(0, 5);

@@ -1,58 +1,40 @@
 import type { RunningPrs } from '../../lib/api';
 import { Panel } from '../ui/Panel';
-import { formatPace } from '../training/utils';
-import { formatShortDate } from '../training/utils';
+import { formatPace, formatShortDate } from '../training/utils';
 
-export function RunningPrsPanel({ prs, rangeLabel }: { prs: RunningPrs; rangeLabel: string }) {
-  const showDuration =
-    prs.longestDuration != null &&
-    (prs.longestRun == null ||
-      prs.longestDuration.durationMin > prs.longestRun.durationMin ||
-      prs.longestRun.distanceKm <= 0);
+export function RunningPrsPanel({ prs }: { prs: RunningPrs }) {
+  const hasAny = prs.bestPace != null || (prs.longestRun != null && prs.longestRun.distanceKm > 0);
 
-  const hasAny = prs.bestPace != null || prs.longestRun != null || showDuration;
   if (!hasAny) {
     return (
       <Panel title="Personal records" className="run-bento-prs">
-        <p className="run-prs-empty">No PRs yet — runs with distance or pace will show here.</p>
+        <p className="run-prs-empty">No PRs in the last 180 days.</p>
       </Panel>
     );
   }
 
   return (
     <Panel title="Personal records" className="run-bento-prs">
-      <p className="run-prs-range">{rangeLabel}</p>
-      <div className="run-prs">
+      <p className="run-prs-range">Last 180 days</p>
+      <div className="run-pr-tiles">
         {prs.bestPace && (
-          <PrCard
-            kind="pace"
+          <PrTile
+            variant="pace"
             label="Best pace"
-            hint={prs.bestPace.qualifies5k ? '5k or longer' : 'Best in range'}
-            title={prs.bestPace.name}
-            value={prs.bestPace.paceMinPerKm != null ? formatPace(prs.bestPace.paceMinPerKm) : '—'}
-            sub={`${prs.bestPace.distanceKm} km · ${prs.bestPace.durationMin} min · ${formatShortDate(prs.bestPace.date)}`}
+            value={prs.bestPace.paceMinPerKm != null ? formatPace(prs.bestPace.paceMinPerKm) : '-'}
+            meta={`${prs.bestPace.distanceKm} km · ${formatShortDate(prs.bestPace.date)}`}
           />
         )}
         {prs.longestRun && prs.longestRun.distanceKm > 0 && (
-          <PrCard
-            kind="distance"
+          <PrTile
+            variant="distance"
             label="Longest run"
-            title={prs.longestRun.name}
             value={`${prs.longestRun.distanceKm} km`}
-            sub={
+            meta={
               prs.longestRun.paceMinPerKm != null
-                ? `${formatPace(prs.longestRun.paceMinPerKm)} · ${prs.longestRun.durationMin} min · ${formatShortDate(prs.longestRun.date)}`
-                : `${prs.longestRun.durationMin} min · ${formatShortDate(prs.longestRun.date)}`
+                ? `${formatPace(prs.longestRun.paceMinPerKm)} · ${formatShortDate(prs.longestRun.date)}`
+                : formatShortDate(prs.longestRun.date)
             }
-          />
-        )}
-        {showDuration && prs.longestDuration && (
-          <PrCard
-            kind="duration"
-            label="Longest session"
-            title={prs.longestDuration.name}
-            value={`${prs.longestDuration.durationMin} min`}
-            sub={formatShortDate(prs.longestDuration.date)}
           />
         )}
       </div>
@@ -60,30 +42,22 @@ export function RunningPrsPanel({ prs, rangeLabel }: { prs: RunningPrs; rangeLab
   );
 }
 
-function PrCard({
-  kind,
+function PrTile({
+  variant,
   label,
-  hint,
-  title,
   value,
-  sub,
+  meta,
 }: {
-  kind: 'pace' | 'distance' | 'duration';
+  variant: 'pace' | 'distance';
   label: string;
-  hint?: string;
-  title: string;
   value: string;
-  sub: string;
+  meta: string;
 }) {
   return (
-    <div className={`run-pr-card run-pr-card-${kind}`}>
-      <div className="run-pr-head">
-        <span className="run-pr-label">{label}</span>
-        {hint && <span className="run-pr-hint">{hint}</span>}
-      </div>
-      <span className="run-pr-value">{value}</span>
-      <strong className="run-pr-title">{title}</strong>
-      <span className="run-pr-sub">{sub}</span>
-    </div>
+    <article className={`run-pr-tile run-pr-tile-${variant}`}>
+      <span className="run-pr-tile-label">{label}</span>
+      <span className="run-pr-tile-value">{value}</span>
+      <span className="run-pr-tile-meta">{meta}</span>
+    </article>
   );
 }

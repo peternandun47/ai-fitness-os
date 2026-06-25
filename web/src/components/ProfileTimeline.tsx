@@ -16,7 +16,7 @@ const TYPE_LABELS: Record<ProfileTimelineEvent['type'], string> = {
 
 const PLAN_TYPES = new Set<ProfileTimelineEvent['type']>(['target_change', 'phase', 'onboarding']);
 
-const EMPTY_RANGE = { start: '', end: '', today: '', months: 6, pastMonths: 6, futureMonths: 0 };
+const EMPTY_RANGE = { start: '', end: '', today: '', months: 6, pastMonths: 2, futureMonths: 4 };
 
 const EMPTY_TARGET = {
   weightKg: null,
@@ -78,7 +78,7 @@ export function ProfileTimeline({ data }: { data: ProfileTimelineResponse }) {
           {range.months > 0 && (
             <p className="ptl-header-range">
               {range.futureMonths > 0
-                ? `${range.pastMonths} months back · ${range.futureMonths} months ahead`
+                ? `${range.pastMonths} mo history · ${range.futureMonths} mo ahead`
                 : `Last ${range.pastMonths} months`}
             </p>
           )}
@@ -94,7 +94,7 @@ export function ProfileTimeline({ data }: { data: ProfileTimelineResponse }) {
               <span className="ptl-weight-unit">kg</span>
             </p>
           ) : (
-            <p className="ptl-weight ptl-weight--empty">—</p>
+            <p className="ptl-weight ptl-weight--empty">-</p>
           )}
 
           {phaseType && (
@@ -180,7 +180,7 @@ export function ProfileTimeline({ data }: { data: ProfileTimelineResponse }) {
                 <span style={{ width: `${Math.max(0, progressPct)}%` }} />
               </div>
               {progressPct === 0 && summary.weightTrendKg != null && summary.weightTrendKg > 0 && targetWeightKg < (currentWeightKg ?? 0) && (
-                <p className="ptl-progress-hint">Moving away from target — adjust plan or check-ins.</p>
+                <p className="ptl-progress-hint">Moving away from target. Adjust plan or check-ins.</p>
               )}
             </div>
           )}

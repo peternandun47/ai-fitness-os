@@ -110,7 +110,7 @@ export function TimelineScrubber({
     const el = viewportRef.current;
     if (!el || !range.today) return;
     const todayX = xAt(range.today);
-    el.scrollLeft = Math.max(0, todayX - el.clientWidth * 0.38);
+    el.scrollLeft = Math.max(0, todayX - el.clientWidth * 0.22);
   }, [trackWidth, range.today, xAt, weightSeries.length]);
 
   useEffect(() => {
@@ -161,7 +161,7 @@ export function TimelineScrubber({
 
   const scrubHint =
     range.futureMonths > 0
-      ? `Drag or scroll · past ${range.pastMonths} mo · projected ${range.futureMonths} mo`
+      ? `Drag or scroll · ${range.pastMonths} mo back · ${range.futureMonths} mo ahead to goal`
       : `Drag or scroll · last ${range.pastMonths} months`;
 
   return (

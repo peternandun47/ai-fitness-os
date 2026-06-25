@@ -7,7 +7,7 @@ export type InjuryUpdateParse = InjuryUpdatePayload;
 
 export function injuryClarificationMessage(): string {
   return (
-    'Which area is affected? Reply with e.g. **shoulder**, **knee**, **achilles**, **lower back**, **wrist**, or **hip** — ' +
+    'Which area is affected? Reply with e.g. **shoulder**, **knee**, **achilles**, **lower back**, **wrist**, or **hip**. ' +
     'and whether it is **active**, **monitor**, or **resolved**.'
   );
 }

@@ -184,10 +184,47 @@ button, input, textarea, select { font-family: inherit; font-size: inherit; colo
   color: var(--text);
 }
 
+.macro-status-pill {
+  display: inline-block;
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.macro-status-win {
+  color: var(--macro-win);
+  background: color-mix(in srgb, var(--macro-win) 14%, transparent);
+}
+
+.macro-status-over {
+  color: var(--macro-over);
+  background: color-mix(in srgb, var(--macro-over) 14%, transparent);
+}
+
+.macro-status-behind {
+  color: var(--macro-behind);
+  background: color-mix(in srgb, var(--macro-behind) 14%, transparent);
+}
+
+.macro-status-caution {
+  color: var(--macro-caution, var(--warning));
+  background: color-mix(in srgb, var(--macro-caution, var(--warning)) 14%, transparent);
+}
+
 .macro-bar-values { color: var(--text-secondary); text-align: right; }
 .macro-bar-values strong { color: var(--text); font-weight: 600; }
 .macro-bar-muted { color: var(--muted); }
 .macro-bar-remaining { color: var(--accent-text); font-weight: 500; }
+
+.macro-bar-hint {
+  margin: 0;
+  font-size: 0.62rem;
+  line-height: 1.35;
+  color: var(--text-tertiary);
+}
 
 .macro-bar-track {
   height: 8px;

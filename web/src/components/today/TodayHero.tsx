@@ -82,7 +82,7 @@ export function TodayHero({
       unit: '%',
       color: 'var(--metric-recovery)',
       centerMode: 'current' as const,
-      centerText: recovery != null ? undefined : '—',
+      centerText: recovery != null ? undefined : '-',
       detail: recovery != null ? 'WHOOP' : whoopConnected && syncing ? 'Syncing…' : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
     },
     {
@@ -93,7 +93,7 @@ export function TodayHero({
       unit: '',
       color: 'var(--metric-strain)',
       centerMode: 'current' as const,
-      centerText: strain != null ? undefined : '—',
+      centerText: strain != null ? undefined : '-',
       detail: strain != null ? `of ${strainMax}` : whoopConnected && syncing ? 'Syncing…' : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
     },
   ];

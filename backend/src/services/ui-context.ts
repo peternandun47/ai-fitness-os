@@ -205,3 +205,18 @@ export function weeklyCardioGoalMinutes(sports: string[]): number {
   if (normalized.length > 0) return 180;
   return 120;
 }
+
+/** Human-readable note for auto-derived weekly cardio baseline (not a user-set goal). */
+export function weeklyCardioGoalNote(sports: string[]): string {
+  const normalized = sports.map((s) => spacesToUnderscore(s.toLowerCase()));
+  if (normalized.some((s) => stringIncludesAny(s, RUN_SPORT_KEYS))) {
+    return 'Baseline from running in your profile, not a goal you set';
+  }
+  if (normalized.some((s) => stringIncludesAny(s, ENDURANCE_SPORT_KEYS))) {
+    return 'Baseline from endurance sports in your profile';
+  }
+  if (normalized.length > 0) {
+    return 'Baseline from sports in your profile';
+  }
+  return 'Default baseline. Add sports in Profile to personalize';
+}

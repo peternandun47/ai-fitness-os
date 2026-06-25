@@ -29,8 +29,10 @@ export interface ProfileTimelineTarget {
   history: Array<{ date: string; weightKg: number; phaseType: string }>;
 }
 
-const TIMELINE_MONTHS_PAST = 6;
-const TIMELINE_MONTHS_FUTURE = 0;
+const TIMELINE_MONTHS_PAST = 2;
+const TIMELINE_MONTHS_FUTURE = 4;
+/** Extend chart end to goal date when it falls within this many months ahead. */
+const TIMELINE_GOAL_DATE_CAP_MONTHS = 6;
 const TIMELINE_WEEK_LIMIT = 28;
 
 export interface ProfileTimelinePhaseBand {
@@ -78,9 +80,8 @@ export async function buildProfileTimeline(
 ): Promise<ProfileTimelineResponse> {
   const timezone = await getUserTimezone(userId);
   const today = await resolveAthleteLocalDate(userId);
-  const rangeEnd = addMonthsIso(today, TIMELINE_MONTHS_FUTURE);
   const rangeStart = addMonthsIso(today, -TIMELINE_MONTHS_PAST);
-  const rangeMonths = TIMELINE_MONTHS_PAST + TIMELINE_MONTHS_FUTURE;
+  let rangeEnd = addMonthsIso(today, TIMELINE_MONTHS_FUTURE);
 
   const [user, activeGoal, phases, weights, reviews, targetChanges] = await Promise.all([
     queryOne<{ onboarding_completed_at: string | null }>(
@@ -141,6 +142,16 @@ export async function buildProfileTimeline(
     ),
   ]);
 
+  if (activeGoal?.end_date) {
+    const goalEnd = toIsoDateString(activeGoal.end_date);
+    const futureCap = addMonthsIso(today, TIMELINE_GOAL_DATE_CAP_MONTHS);
+    if (goalEnd > today && goalEnd <= futureCap && goalEnd > rangeEnd) {
+      rangeEnd = goalEnd;
+    }
+  }
+
+  const rangeMonths = monthsSpanBetween(rangeStart, rangeEnd);
+
   const events: ProfileTimelineEvent[] = [];
 
   if (user?.onboarding_completed_at) {
@@ -149,7 +160,7 @@ export async function buildProfileTimeline(
       date: toIsoDateString(user.onboarding_completed_at),
       type: 'onboarding',
       title: 'Profile started',
-      summary: 'Onboarding completed — targets and coaching activated.',
+      summary: 'Onboarding completed. Targets and coaching activated.',
       metrics: [],
       tone: 'positive',
     });
@@ -358,7 +369,7 @@ export async function buildProfileTimeline(
       today,
       months: rangeMonths,
       pastMonths: TIMELINE_MONTHS_PAST,
-      futureMonths: TIMELINE_MONTHS_FUTURE,
+      futureMonths: monthsAhead(today, rangeEnd),
     },
     phaseBands,
     target: {
@@ -448,6 +459,20 @@ function addMonthsIso(iso: string, months: number): string {
   const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
   d.setMonth(d.getMonth() + months);
   return toIsoDateString(d);
+}
+
+/** Inclusive calendar-month span for chart width (min 1). */
+function monthsSpanBetween(startIso: string, endIso: string): number {
+  const start = new Date(`${startIso.slice(0, 10)}T12:00:00`);
+  const end = new Date(`${endIso.slice(0, 10)}T12:00:00`);
+  const months = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()) + 1;
+  return Math.max(1, months);
+}
+
+function monthsAhead(fromIso: string, toIso: string): number {
+  const from = new Date(`${fromIso.slice(0, 10)}T12:00:00`);
+  const to = new Date(`${toIso.slice(0, 10)}T12:00:00`);
+  return Math.max(0, (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth()));
 }
 
 function addDaysIso(iso: string, days: number): string {

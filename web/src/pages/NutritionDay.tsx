@@ -197,7 +197,7 @@ export default function NutritionDayPage() {
         <section className="ui-coach-strip">
           <div className="ui-coach-strip-copy">
             <span className="ui-coach-strip-label">Fastest log</span>
-            <p>Tell Coach what you ate — it parses meals and macros for you.</p>
+            <p>Tell Coach what you ate. It parses meals and macros for you.</p>
           </div>
           <HeaderLink to="/chat" primary>
             Open Coach

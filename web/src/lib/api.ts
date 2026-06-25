@@ -394,6 +394,7 @@ export interface RunningHighlight {
   distanceKm: number;
   paceMinPerKm: number | null;
   durationMin: number;
+  elevationM?: number;
 }
 
 export interface RunningPeriodStats {
@@ -416,11 +417,26 @@ export interface StravaRunTotals {
 
 export interface RunningWeekBucket {
   weekStart: string;
+  run: RunningModalityStats;
+  walk: RunningModalityStats;
   runs: number;
   distanceKm: number;
   movingMin: number;
   elevationM: number;
   distanceDeltaKm: number | null;
+  activities: RunningDashboardRun[];
+}
+
+export interface RunningModalityStats {
+  sessions: number;
+  distanceKm: number;
+  movingMin: number;
+  avgPaceMinPerKm: number | null;
+}
+
+export interface RunningWeekModalities {
+  run: RunningModalityStats;
+  walk: RunningModalityStats;
 }
 
 export interface RunningWeekOverWeek {
@@ -433,15 +449,21 @@ export interface RunningWeekOverWeek {
 
 export interface RunningWeeklyTarget {
   minutesGoal: number;
-  distanceKmGoal: number;
+  distanceKmGoal: number | null;
   minutesRemaining: number;
-  distanceKmRemaining: number;
+  distanceKmRemaining: number | null;
+  minutesGoalNote: string;
+  distanceKmGoalNote: string | null;
 }
 
 export interface RunningCoachContext {
   recoveryBand: string;
+  readiness: 'push' | 'cap' | 'recover';
   whoopRecoveryPct: number | null;
   strainToday: number | null;
+  caloriesRemaining: number;
+  proteinRemaining: number;
+  /** @deprecated Use structured fields — kept for API compat */
   cardioRecommendation: string;
   weeklyCardioMinutes: number;
   weeklyCardioGoalMinutes: number;
@@ -456,6 +478,33 @@ export interface RunningProgressChip {
   tone: RunningProgressChipTone;
 }
 
+export type RunningInsightTone = 'positive' | 'neutral' | 'caution';
+export type RunningInsightCategory = 'distance' | 'pace' | 'time' | 'health';
+
+export interface RunningInsight {
+  category: RunningInsightCategory;
+  title: string;
+  metric: string;
+  body: string;
+  tone: RunningInsightTone;
+}
+
+export interface RunningInsightsBundle {
+  weekly: RunningInsight[];
+  monthly: RunningInsight[];
+  weeklyNarrative: RunningNarrativeInsight | null;
+  monthlyNarrative: RunningNarrativeInsight | null;
+}
+
+export interface RunningNarrativeInsight {
+  headline: string;
+  summary: string;
+  performance: string;
+  health: string;
+  suggestion: string;
+  source: 'llm' | 'rules';
+}
+
 export interface RunningNextAction {
   kind: 'rest' | 'easy' | 'quality';
   label: string;
@@ -467,6 +516,7 @@ export interface RunningPrs {
   bestPace: (RunningHighlight & { qualifies5k: boolean }) | null;
   longestRun: RunningHighlight | null;
   longestDuration: RunningHighlight | null;
+  mostElevation: RunningHighlight | null;
 }
 
 export interface RunningDashboardRun {
@@ -495,6 +545,7 @@ export interface RunningDashboardRun {
   indoor?: boolean | null;
   commute?: boolean | null;
   sources: Array<'strava' | 'whoop'>;
+  activityKind: 'run' | 'walk';
   whoopStrain?: number | null;
   paceDeltaSecPerKm?: number | null;
   hrDeltaBpm?: number | null;
@@ -512,10 +563,15 @@ export interface RunningDashboardResponse {
   period: RunningPeriodStats;
   thisWeek: RunningPeriodStats;
   lastWeek: RunningPeriodStats;
+  thisWeekModalities: RunningWeekModalities;
+  lastWeekModalities: RunningWeekModalities;
   weekOverWeek: RunningWeekOverWeek;
+  weekOverWeekRun: RunningWeekOverWeek;
+  weekOverWeekWalk: RunningWeekOverWeek;
   weeklyTarget: RunningWeeklyTarget;
   progressInsight: string;
   progressChips: RunningProgressChip[];
+  insights: RunningInsightsBundle;
   fourWeekAvgDistanceKm: number | null;
   coach: RunningCoachContext | null;
   prs: RunningPrs;
@@ -558,6 +614,16 @@ export interface WhoopScales {
   sleepMax: number;
 }
 
+export interface HrZonesBucketSummary {
+  zone1to3Min: number;
+  zone4to5Min: number;
+}
+
+export interface HrZonesLoadSummary {
+  today: HrZonesBucketSummary | null;
+  week: HrZonesBucketSummary | null;
+}
+
 export interface AthleteFacts {
   date: string;
   dayType: string;
@@ -581,6 +647,7 @@ export interface AthleteFacts {
   load: {
     strainToday: number | null;
     weeklyHardDays: number;
+    hrZones: HrZonesLoadSummary;
     weeklyCardioMinutes: number;
     weeklyRunKm: number;
   };
@@ -718,8 +785,10 @@ export interface TodayResponse {
     strainToday: number | null;
     strain7dAvg: number | null;
     weeklyHardDays: number;
+    hrZones: HrZonesLoadSummary;
     weeklyCardioMinutes: number;
     weeklyCardioGoalMinutes: number;
+    weeklyCardioGoalNote: string;
     weeklyRunKm: number;
     weeklyRideKm: number;
     legStrainPercentile: number | null;

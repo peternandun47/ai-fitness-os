@@ -12,6 +12,7 @@ import { compareIsoDatesDesc, toIsoDateString } from '../utils/dates';
 import { invalidateTodayBriefCache } from './today-insights-llm';
 import { whoopMetricDate } from './whoop-strain';
 import { getWhoopDayDetail } from './whoop-detail';
+import { parseWhoopZoneDurations } from './hr-zones';
 
 const WHOOP_API = 'https://api.prod.whoop.com';
 const AUTH_URL = `${WHOOP_API}/oauth/oauth2/auth`;
@@ -353,6 +354,15 @@ interface WhoopWorkoutRecord {
     kilojoule?: number;
     average_heart_rate?: number;
     max_heart_rate?: number;
+    distance_meter?: number;
+    zone_durations?: {
+      zone_zero_milli?: number;
+      zone_one_milli?: number;
+      zone_two_milli?: number;
+      zone_three_milli?: number;
+      zone_four_milli?: number;
+      zone_five_milli?: number;
+    };
   };
   sport_name?: string;
   timezone_offset?: string;
@@ -364,6 +374,11 @@ function mapWhoopWorkoutRecord(w: WhoopWorkoutRecord): NonNullable<WearableImpor
     Math.round((new Date(w.end).getTime() - new Date(w.start).getTime()) / 60_000)
   );
   const scored = w.score_state === 'SCORED' && w.score;
+  const zoneDurations = scored ? parseWhoopZoneDurations(w.score!.zone_durations) : null;
+  const distanceKm =
+    scored && w.score!.distance_meter != null && w.score!.distance_meter > 0
+      ? Math.round((w.score!.distance_meter / 1000) * 10) / 10
+      : undefined;
   return {
     whoopId: w.id,
     scoreState: w.score_state,
@@ -375,6 +390,8 @@ function mapWhoopWorkoutRecord(w: WhoopWorkoutRecord): NonNullable<WearableImpor
     avgHr: scored ? w.score!.average_heart_rate : undefined,
     maxHr: scored ? w.score!.max_heart_rate : undefined,
     startTimeLocal: w.start,
+    distanceKm,
+    zoneDurations: zoneDurations ?? undefined,
   };
 }
 
@@ -599,19 +616,19 @@ export async function getWhoopStrainDiagnostics(
   let hint: string;
   if (!opts?.hadUserHeader) {
     hint =
-      'This request had no app session (missing X-User-Id). Open the app at /settings — do not paste the API URL in the browser bar.';
+      'This request had no app session (missing X-User-Id). Open the app at /settings. Do not paste the API URL in the browser bar.';
   } else if (!conn.configured) {
     hint = 'WHOOP OAuth is not configured on the server (WHOOP_CLIENT_ID / WHOOP_CLIENT_SECRET).';
   } else if (!conn.connected) {
     hint = 'Connect WHOOP in Settings, then tap Sync.';
   } else if (!conn.lastSyncAt) {
-    hint = 'WHOOP is connected but never synced — tap Sync in Settings.';
+    hint = 'WHOOP is connected but never synced. Tap Sync in Settings.';
   } else if (!row) {
-    hint = 'No WHOOP row for this date — run Sync; check that your band has recent data.';
+    hint = 'No WHOOP row for this date. Run Sync; check that your band has recent data.';
   } else if (row.strain_score == null) {
     hint =
       workoutStrainSum != null
-        ? `Day cycle strain not scored yet. Workout strains sum to ${workoutStrainSum} but WHOOP day strain is separate — sync again after the cycle closes.`
+        ? `Day cycle strain not scored yet. Workout strains sum to ${workoutStrainSum} but WHOOP day strain is separate. Sync again after the cycle closes.`
         : 'WHOOP has not scored day strain yet (cycle in progress or pending). Sync again in a few minutes.';
   } else {
     hint = 'Day strain from WHOOP cycle (not a sum of workout strains).';
@@ -711,7 +728,7 @@ async function processWhoopWebhook(event: WhoopWebhookPayload): Promise<void> {
   }
 
   if (event.type.endsWith('.deleted')) {
-    console.info(`WHOOP webhook ${event.type} trace=${event.trace_id} — skipped (delete handling TBD)`);
+    console.info(`WHOOP webhook ${event.type} trace=${event.trace_id} - skipped (delete handling TBD)`);
     return;
   }
 
@@ -719,7 +736,7 @@ async function processWhoopWebhook(event: WhoopWebhookPayload): Promise<void> {
   console.info(`WHOOP webhook processed ${event.type} user=${userId} trace=${event.trace_id}`);
 }
 
-/** Verify signature, respond fast — processing runs async (WHOOP best practice). */
+/** Verify signature, respond fast - processing runs async (WHOOP best practice). */
 export function receiveWhoopWebhook(
   rawBody: Buffer,
   signature: string | undefined,

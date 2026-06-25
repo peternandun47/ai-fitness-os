@@ -23,8 +23,6 @@ import {
   callCoachLlm,
   collectStreamMemoryUpdates,
   extractMemoryFromUserTurn,
-  mergeChatLlmOutputs,
-  runChatLlmPipeline,
   streamCoachText,
   triageChatTurn,
   type ChatPlan,
@@ -159,7 +157,7 @@ async function processChatFallback(
   if (reason === 'no_api_key') {
     return {
       response:
-        "I'm your coach, but I need the OpenAI API connected for real conversation. Add OPENAI_API_KEY to backend/.env and restart — then I'll have your WHOOP, Strava, and food diary in context every turn.",
+        "I'm your coach, but I need the OpenAI API connected for real conversation. Add OPENAI_API_KEY to backend/.env and restart. Then I'll have your WHOOP, Strava, and food diary in context every turn.",
       metadata: { mode: 'fallback', reason: 'no_api_key' },
     };
   }
@@ -262,6 +260,10 @@ async function executeChatActions(
   }
 }
 
+function postFoodCoachFromMetadata(metadata: Record<string, unknown>): string {
+  return typeof metadata.postFoodCoach === 'string' ? metadata.postFoodCoach.trim() : '';
+}
+
 export async function processUnifiedChat(
   userId: string,
   message: string,
@@ -276,41 +278,66 @@ export async function processUnifiedChat(
   const prepared = await prepareChatTurn(userId, date, message, opts);
   const { chatHistory, contextBlock, triage, contextSlicesApplied } = prepared;
 
-  let raw: Record<string, unknown>;
+  let raw: Record<string, unknown> = {};
   let triagePlan: string = profileCoach ? 'profile_coach' : triage.plan;
+
+  const memoryUpdates: MemoryUpdate[] = [];
+  const activityNotes: string[] = [];
+  const metadata: Record<string, unknown> = {
+    mode: profileCoach ? 'profile_coach' : 'pipeline',
+    triagePlan,
+    contextSlices: contextSlicesApplied,
+    memoryApplied: [] as string[],
+    actions: [] as string[],
+    activityNotes,
+  };
 
   try {
     if (profileCoach) {
       raw = await callCoachLlm(contextBlock, chatHistory, message);
-      raw = { ...raw, memory_updates: raw.memory_updates ?? [] };
+      memoryUpdates.push(...mapMemoryUpdates(raw.memory_updates));
+    } else if (triage.plan === 'coach') {
+      raw = await callCoachLlm(contextBlock, chatHistory, message);
+      memoryUpdates.push(...mapMemoryUpdates(raw.memory_updates));
+    } else if (triage.plan === 'actions') {
+      raw = await callActionLlm(contextBlock, chatHistory, message, false);
+      await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+      if (postFoodCoachFromMetadata(metadata)) {
+        memoryUpdates.push(
+          ...mapMemoryUpdates(await extractMemoryFromUserTurn(message, prepared.memoryContext, contextBlock))
+        );
+      }
     } else {
-      const bundle = await runChatLlmPipeline(triage, message, contextBlock, chatHistory);
-      raw = mergeChatLlmOutputs(bundle);
+      raw = await callActionLlm(contextBlock, chatHistory, message, true);
+      await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+      const postFood = postFoodCoachFromMetadata(metadata);
+      if (!postFood) {
+        const coach = await callCoachLlm(contextBlock, chatHistory, message);
+        raw = { ...raw, ...coach };
+        memoryUpdates.push(...mapMemoryUpdates(coach.memory_updates));
+      } else {
+        memoryUpdates.push(
+          ...mapMemoryUpdates(await extractMemoryFromUserTurn(message, prepared.memoryContext, contextBlock))
+        );
+      }
+    }
+
+    if (triage.plan === 'coach' || profileCoach) {
+      await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+    }
+
+    if (memoryUpdates.length) {
+      metadata.memoryApplied = await applyMemoryUpdates(userId, memoryUpdates, date);
     }
   } catch (err) {
     logLlmError(profileCoach ? 'chat-coach' : 'chat-pipeline', err);
     return processChatFallback('llm_error', err);
   }
 
-  const memoryUpdates = mapMemoryUpdates(raw.memory_updates);
-  const memoryApplied =
-    memoryUpdates.length ? await applyMemoryUpdates(userId, memoryUpdates, date) : [];
-
-  const activityNotes: string[] = [];
-  const metadata: Record<string, unknown> = {
-    mode: profileCoach ? 'profile_coach' : 'pipeline',
-    triagePlan,
-    contextSlices: contextSlicesApplied,
-    memoryApplied,
-    actions: [] as string[],
-    activityNotes,
-  };
-
-  if (!profileCoach) {
-    await executeChatActions(userId, date, message, raw, activityNotes, metadata);
-  }
-
-  const coachOut = typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '';
+  const postFood = postFoodCoachFromMetadata(metadata);
+  const coachOut =
+    postFood ||
+    (typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '');
   const response = coachOut || (activityNotes.length ? 'Done.' : 'Got it.');
 
   return { response, metadata };
@@ -322,7 +349,7 @@ export type ChatStreamEvent =
   | { type: 'done'; response: string; metadata: Record<string, unknown> }
   | { type: 'error'; error: string };
 
-/** Stream coach tokens; run triage + actions in parallel when needed. */
+/** Stream coach tokens; food logs run first so coaching uses post-save numbers. */
 export async function* processUnifiedChatStream(
   userId: string,
   message: string,
@@ -359,41 +386,42 @@ export async function* processUnifiedChatStream(
     const needsCoachStream =
       profileCoach || triage.plan === 'coach' || triage.plan === 'both';
 
-    const actionPromise = needsAction
-      ? callActionLlm(contextBlock, chatHistory, message, triage.plan === 'both').then(async (raw) => {
-          actionRaw = raw;
-          await executeChatActions(userId, date, message, raw, activityNotes, metadata);
-        })
-      : null;
+    if (needsAction) {
+      actionRaw = await callActionLlm(contextBlock, chatHistory, message, needsCoachStream);
+      await executeChatActions(userId, date, message, actionRaw, activityNotes, metadata);
+    }
 
-    const userMemoryPromise =
-      needsCoachStream || profileCoach
-        ? extractMemoryFromUserTurn(message, memoryContext, contextBlock)
-        : null;
+    const postFood = postFoodCoachFromMetadata(metadata);
 
-    if (needsCoachStream) {
+    if (postFood) {
+      coachText = postFood;
+      yield { type: 'token', text: postFood };
+    } else if (needsCoachStream) {
       for await (const token of streamCoachText(contextBlock, chatHistory, message)) {
         coachText += token;
         yield { type: 'token', text: token };
       }
-    }
-
-    if (actionPromise) await actionPromise;
-
-    if (triage.plan === 'actions' && actionRaw) {
+    } else if (triage.plan === 'actions' && actionRaw) {
       coachText = typeof actionRaw.coach_message === 'string' ? actionRaw.coach_message.trim() : '';
       if (coachText) yield { type: 'token', text: coachText };
     }
 
-    if (needsCoachStream || profileCoach) {
+    const userMemoryPromise =
+      needsCoachStream || profileCoach || postFood
+        ? extractMemoryFromUserTurn(message, memoryContext, contextBlock)
+        : null;
+
+    if (needsCoachStream || profileCoach || postFood) {
       const memoryUpdates = mapMemoryUpdates(
-        await collectStreamMemoryUpdates(
-          message,
-          coachText,
-          memoryContext,
-          contextBlock,
-          userMemoryPromise
-        )
+        postFood
+          ? await userMemoryPromise!
+          : await collectStreamMemoryUpdates(
+              message,
+              coachText,
+              memoryContext,
+              contextBlock,
+              userMemoryPromise
+            )
       );
       if (memoryUpdates.length) {
         metadata.memoryApplied = await applyMemoryUpdates(userId, memoryUpdates, date);
@@ -410,7 +438,10 @@ export async function* processUnifiedChatStream(
     metadata.activityNotes = activityNotes;
     yield { type: 'meta', metadata: { ...metadata } };
 
-    const response = coachText.trim() || (activityNotes.length ? 'Done.' : 'Got it.');
+    const response =
+      postFoodCoachFromMetadata(metadata) ||
+      coachText.trim() ||
+      (activityNotes.length ? 'Done.' : 'Got it.');
     yield { type: 'done', response, metadata };
   } catch (err) {
     logLlmError('chat-stream', err);

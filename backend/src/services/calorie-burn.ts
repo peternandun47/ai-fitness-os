@@ -145,7 +145,7 @@ export function buildCalorieBurnSummary(input: {
     if (activitiesTotalKcal > whoopTotalKcal) {
       baselineKcal = 0;
       note =
-        'Summed activity calories exceed WHOOP daily total — sessions may overlap or WHOOP is still updating.';
+        'Summed activity calories exceed WHOOP daily total. Sessions may overlap or WHOOP is still updating.';
     } else {
       baselineKcal = whoopTotalKcal - activitiesTotalKcal;
     }

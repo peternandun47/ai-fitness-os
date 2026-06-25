@@ -343,18 +343,6 @@ function mapStravaActivity(activity: StravaActivity): NonNullable<WearableImport
   };
 }
 
-function estimateStepsFromActivities(activities: StravaActivity[]): number | undefined {
-  let total = 0;
-  for (const a of activities) {
-    const sport = activitySportLabel(a);
-    if (sport.includes('run') || sport.includes('walk') || sport.includes('hike')) {
-      const km = (a.distance ?? 0) / 1000;
-      total += Math.round(km * 1300);
-    }
-  }
-  return total > 0 ? total : undefined;
-}
-
 export async function syncStravaData(userId: string): Promise<{ profileDraft: ProfileDraft; syncDays: number }> {
   const accessToken = await getValidAccessToken(userId);
 
@@ -382,13 +370,6 @@ export async function syncStravaData(userId: string): Promise<{ profileDraft: Pr
     }
 
     dayMap.set(date, existing);
-  }
-
-  for (const [date, day] of Array.from(dayMap.entries())) {
-    const steps = estimateStepsFromActivities(
-      (activities ?? []).filter((a) => dateFromLocalIso(a.start_date_local) === date)
-    );
-    if (steps != null) day.steps = steps;
   }
 
   if (athlete.weight != null) {

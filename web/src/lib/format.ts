@@ -1,3 +1,6 @@
+/** Placeholder for missing values in the UI (hyphen, not an em dash). */
+export const UI_EMPTY = '-';
+
 /** Coerce API values that may be serialized as strings (e.g. Postgres decimals). */
 export function toNum(value: unknown): number | null {
   if (value == null || value === '') return null;

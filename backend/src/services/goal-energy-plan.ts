@@ -42,7 +42,7 @@ export interface GoalEnergyPlan extends GoalPace {
   burnShortfallKcal: number | null;
   /** projected burn − plan burn when above plan (fat-loss). */
   burnSurplusKcal: number | null;
-  /** Burn is below static pace reference — UI should emphasize activity, not eating less. */
+  /** Burn is below static pace reference - UI should emphasize activity, not eating less. */
   lowBurnDay: boolean;
   /** kcal over eat target on a fat-loss day. */
   budgetOverKcal: number | null;
@@ -79,7 +79,7 @@ function weeklyKcalFromKg(weeklyKg: number): number {
   return Math.round((weeklyKg * KCAL_PER_KG) / 7);
 }
 
-/** Goal-only pace — derived from weight target & timeline, not WHOOP or food logged today. */
+/** Goal-only pace - derived from weight target & timeline, not WHOOP or food logged today. */
 export function computeGoalPace(input: GoalPaceInput): GoalPace | null {
   const current = input.currentWeightKg;
   const target = input.targetWeightKg;
@@ -208,11 +208,11 @@ export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPla
     if (actualEnergyDeltaKcal == null) {
       detail = `Goal: ${kgRemaining} kg to lose ${dateBit}. Eat ~${eatTarget} kcal and burn ~${burnTargetKcal} kcal for ~${requiredEnergyDeltaKcal} kcal/day deficit.`;
     } else if (onTrack) {
-      detail = `Within eat target (${eatTarget} kcal) — on pace for ${target} kg ${dateBit}.`;
+      detail = `Within eat target (${eatTarget} kcal). On pace for ${target} kg ${dateBit}.`;
     } else if (budgetOverKcal != null) {
       detail = `${budgetOverKcal} kcal over eat target (${eatTarget} kcal) for ${target} kg ${dateBit}.`;
     } else if (burnShortfallKcal != null && gapKcal != null && gapKcal > 0) {
-      detail = `~${burnShortfallKcal} kcal below plan burn at ${eatTarget} kcal eat — ${gapKcal} kcal behind deficit pace. Add activity, don't cut food.`;
+      detail = `~${burnShortfallKcal} kcal below plan burn at ${eatTarget} kcal eat. ${gapKcal} kcal behind deficit pace. Add activity, don't cut food.`;
     } else if (gapKcal != null && gapKcal > 0) {
       detail = `${gapKcal} kcal behind the ~${requiredEnergyDeltaKcal} kcal/day deficit pace for ${target} kg ${dateBit}.`;
     } else {
@@ -221,7 +221,7 @@ export function computeGoalEnergyPlan(input: GoalEnergyPlanInput): GoalEnergyPla
   } else if (actualEnergyDeltaKcal == null) {
     detail = `Goal: ${kgRemaining} kg to gain ${dateBit}. Aim for ~${Math.abs(requiredEnergyDeltaKcal)} kcal/day surplus.`;
   } else if (onTrack) {
-    detail = `On pace for ${target} kg ${dateBit} — ~${Math.abs(requiredEnergyDeltaKcal)} kcal/day surplus needed.`;
+    detail = `On pace for ${target} kg ${dateBit}. ~${Math.abs(requiredEnergyDeltaKcal)} kcal/day surplus needed.`;
   } else if (gapKcal != null && gapKcal > 0) {
     detail = `${gapKcal} kcal short of the ~${Math.abs(requiredEnergyDeltaKcal)} kcal/day surplus to hit ${target} kg ${dateBit}.`;
   } else {

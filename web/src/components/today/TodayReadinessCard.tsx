@@ -53,7 +53,7 @@ export function TodayReadinessCard({
       <div className={`tod-panel-hero-metrics tod-panel-hero-metrics-rec${whoopSyncing ? ' tod-panel-metrics-syncing' : ''}`}>
         <div className={`tod-panel-hero-metric tod-rec-tone-${recoveryToneKey(recoveryN)}`}>
           <span className="tod-panel-hero-label">Recovery</span>
-          <span className="tod-panel-hero-value">{recoveryN != null ? recoveryN : '—'}</span>
+          <span className="tod-panel-hero-value">{recoveryN != null ? recoveryN : '-'}</span>
           <span className="tod-panel-hero-unit">{recoveryN != null ? '%' : ''}</span>
           {data.readiness.hrvVsBaselinePct != null && (
             <span className="tod-panel-hero-sub">
@@ -64,7 +64,7 @@ export function TodayReadinessCard({
         </div>
         <div className={`tod-panel-hero-metric tod-strain-tone-${strainToneKey(strainN, strainMax)}`}>
           <span className="tod-panel-hero-label">Strain</span>
-          <span className="tod-panel-hero-value">{strainN != null ? formatStrain(strainN) : '—'}</span>
+          <span className="tod-panel-hero-value">{strainN != null ? formatStrain(strainN) : '-'}</span>
           <span className="tod-panel-hero-unit">{strainN != null ? `/ ${strainMax}` : ''}</span>
           {data.load.strain7dAvg != null && (
             <span className="tod-panel-hero-sub">7d avg {formatStrain(data.load.strain7dAvg)}</span>
@@ -122,12 +122,12 @@ export function TodayReadinessCard({
 }
 
 function VitalPill({ label, value, unit }: { label: string; value: string; unit?: string }) {
-  const empty = value === '—' || value === 'n/a';
+  const empty = value === '-' || value === 'n/a';
   return (
     <div className="tod-vital-pill">
       <span className="tod-vital-label">{label}</span>
       <span className="tod-vital-value">
-        {empty ? '—' : value}
+        {empty ? '-' : value}
         {!empty && unit && <small>{unit}</small>}
       </span>
     </div>

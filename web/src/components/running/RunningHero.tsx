@@ -1,4 +1,4 @@
-import type { RunningDashboardResponse } from '../../lib/api';
+import type { RunningDashboardResponse, RunningModalityStats, RunningWeekOverWeek } from '../../lib/api';
 import { MacroBar } from '../MacroBar';
 import { formatPace } from '../training/utils';
 
@@ -26,113 +26,132 @@ function formatPaceDelta(sec: number | null): string | null {
 }
 
 export function RunningHero({ data }: { data: RunningDashboardResponse }) {
-  const { thisWeek, lastWeek, weekOverWeek, weeklyTarget, progressInsight } = data;
-  const movingLabel =
-    thisWeek.movingMin >= 60
-      ? `${Math.floor(thisWeek.movingMin / 60)}h ${thisWeek.movingMin % 60}m`
-      : `${thisWeek.movingMin} min`;
+  const { lastWeekModalities, weekOverWeekRun, weekOverWeekWalk, weeklyTarget } = data;
+  const run = data.thisWeekModalities.run;
+  const walk = data.thisWeekModalities.walk;
 
   return (
-    <section className="run-hero" aria-label="Running summary">
+    <section className="run-hero" aria-label="Running and walking summary">
       <div className="run-hero-ambient" aria-hidden />
       <div className="run-hero-glow" aria-hidden />
 
       <div className="run-hero-inner">
-        <div className="run-hero-top">
-          <div className="run-hero-copy">
-            <p className="run-hero-eyebrow">This week</p>
-            <h2 className="run-hero-distance">
-              {thisWeek.distanceKm > 0 ? (
-                <>
-                  {thisWeek.distanceKm}
-                  <span className="run-hero-unit">km</span>
-                </>
-              ) : (
-                <span className="run-hero-empty">No runs yet</span>
-              )}
-            </h2>
-            <p className="run-hero-meta">
-              {thisWeek.runs > 0 ? (
-                <>
-                  <span>{thisWeek.runs} run{thisWeek.runs === 1 ? '' : 's'}</span>
-                  <span className="run-hero-dot" aria-hidden />
-                  <span>{movingLabel}</span>
-                </>
-              ) : (
-                'Lace up — your week starts here'
-              )}
-            </p>
-            {progressInsight && <p className="run-hero-insight">{progressInsight}</p>}
-          </div>
-        </div>
-
-        <div className="run-wow-grid">
-          <WowCell
-            label="Distance"
-            value={thisWeek.distanceKm > 0 ? `${thisWeek.distanceKm} km` : '—'}
-            delta={
-              lastWeek.distanceKm > 0 || weekOverWeek.distanceKmDelta !== 0
-                ? formatDeltaKm(weekOverWeek.distanceKmDelta)
-                : null
-            }
-            tone={deltaTone(weekOverWeek.distanceKmDelta)}
-            sub={lastWeek.distanceKm > 0 ? `last wk ${lastWeek.distanceKm} km` : undefined}
+        <div className="run-wow-bands">
+          <ModalityWowBand
+            kind="run"
+            stats={run}
+            lastStats={lastWeekModalities.run}
+            wow={weekOverWeekRun}
           />
-          <WowCell
-            label="Runs"
-            value={String(thisWeek.runs)}
-            delta={weekOverWeek.runsDelta !== 0 ? `${weekOverWeek.runsDelta > 0 ? '+' : ''}${weekOverWeek.runsDelta}` : null}
-            tone={deltaTone(weekOverWeek.runsDelta)}
-            sub={lastWeek.runs > 0 ? `last wk ${lastWeek.runs}` : undefined}
-          />
-          <WowCell
-            label="Minutes"
-            value={thisWeek.movingMin > 0 ? `${thisWeek.movingMin}` : '—'}
-            unit={thisWeek.movingMin > 0 ? 'min' : undefined}
-            delta={weekOverWeek.movingMinDelta !== 0 ? formatDeltaMin(weekOverWeek.movingMinDelta) : null}
-            tone={deltaTone(weekOverWeek.movingMinDelta)}
-            sub={lastWeek.movingMin > 0 ? `last wk ${lastWeek.movingMin} min` : undefined}
-          />
-          <WowCell
-            label="Avg pace"
-            value={thisWeek.avgPaceMinPerKm != null ? formatPace(thisWeek.avgPaceMinPerKm).replace('/km', '') : '—'}
-            unit={thisWeek.avgPaceMinPerKm != null ? '/km' : undefined}
-            delta={formatPaceDelta(weekOverWeek.avgPaceDeltaSec)}
-            tone={deltaTone(weekOverWeek.avgPaceDeltaSec ?? 0, true)}
-            sub={
-              lastWeek.avgPaceMinPerKm != null
-                ? `last wk ${formatPace(lastWeek.avgPaceMinPerKm)}`
-                : undefined
-            }
+          <ModalityWowBand
+            kind="walk"
+            stats={walk}
+            lastStats={lastWeekModalities.walk}
+            wow={weekOverWeekWalk}
           />
         </div>
 
         <div className="run-hero-targets">
           <MacroBar
-            label="Cardio minutes this week"
-            current={thisWeek.movingMin}
+            label="Run + walk this week"
+            current={data.thisWeek.movingMin}
             target={weeklyTarget.minutesGoal}
             unit=" min"
             color="var(--metric-cardio)"
-            remaining={weeklyTarget.minutesRemaining}
+            targetHint={weeklyTarget.minutesGoalNote}
+            remaining={
+              data.thisWeek.movingMin > weeklyTarget.minutesGoal
+                ? undefined
+                : weeklyTarget.minutesRemaining
+            }
             status={
-              weeklyTarget.minutesRemaining <= 0 && thisWeek.movingMin > 0 ? 'win' : 'neutral'
+              data.thisWeek.movingMin > weeklyTarget.minutesGoal
+                ? 'over'
+                : weeklyTarget.minutesRemaining <= 0 && data.thisWeek.movingMin > 0
+                  ? 'win'
+                  : 'neutral'
             }
             statusLabel={
-              weeklyTarget.minutesRemaining <= 0 && thisWeek.movingMin > 0 ? 'Goal met' : undefined
+              data.thisWeek.movingMin > weeklyTarget.minutesGoal
+                ? `${data.thisWeek.movingMin - weeklyTarget.minutesGoal} min over baseline`
+                : weeklyTarget.minutesRemaining <= 0 && data.thisWeek.movingMin > 0
+                  ? 'At baseline'
+                  : undefined
             }
           />
-          <MacroBar
-            label="Distance this week"
-            current={thisWeek.distanceKm}
-            target={weeklyTarget.distanceKmGoal}
-            unit=" km"
-            color="var(--metric-strain)"
-            remaining={weeklyTarget.distanceKmRemaining}
-          />
+          {weeklyTarget.distanceKmGoal != null && (
+            <MacroBar
+              label="Run distance vs 4-wk avg"
+              current={run.distanceKm}
+              target={weeklyTarget.distanceKmGoal}
+              unit=" km"
+              color="var(--metric-strain)"
+              targetHint={weeklyTarget.distanceKmGoalNote ?? undefined}
+              remaining={weeklyTarget.distanceKmRemaining ?? undefined}
+            />
+          )}
         </div>
       </div>
     </section>
+  );
+}
+
+function ModalityWowBand({
+  kind,
+  stats,
+  lastStats,
+  wow,
+}: {
+  kind: 'run' | 'walk';
+  stats: RunningModalityStats;
+  lastStats: RunningModalityStats;
+  wow: RunningWeekOverWeek;
+}) {
+  const label = kind === 'run' ? 'Run' : 'Walk';
+  const sessionLabel = kind === 'run' ? 'Runs' : 'Walks';
+
+  return (
+    <div className={`run-wow-band run-wow-band-${kind}`}>
+      <h2 className="run-wow-band-title">{label}</h2>
+      <div className="run-wow-grid">
+        <WowCell
+          label="Distance"
+          value={stats.distanceKm > 0 ? `${stats.distanceKm} km` : '-'}
+          delta={
+            lastStats.distanceKm > 0 || wow.distanceKmDelta !== 0
+              ? formatDeltaKm(wow.distanceKmDelta)
+              : null
+          }
+          tone={deltaTone(wow.distanceKmDelta)}
+          sub={lastStats.distanceKm > 0 ? `last wk ${lastStats.distanceKm} km` : undefined}
+        />
+        <WowCell
+          label={sessionLabel}
+          value={String(stats.sessions)}
+          delta={wow.runsDelta !== 0 ? `${wow.runsDelta > 0 ? '+' : ''}${wow.runsDelta}` : null}
+          tone={deltaTone(wow.runsDelta)}
+          sub={lastStats.sessions > 0 ? `last wk ${lastStats.sessions}` : undefined}
+        />
+        <WowCell
+          label="Minutes"
+          value={stats.movingMin > 0 ? `${stats.movingMin}` : '-'}
+          unit={stats.movingMin > 0 ? 'min' : undefined}
+          delta={wow.movingMinDelta !== 0 ? formatDeltaMin(wow.movingMinDelta) : null}
+          tone={deltaTone(wow.movingMinDelta)}
+          sub={lastStats.movingMin > 0 ? `last wk ${lastStats.movingMin} min` : undefined}
+        />
+        <WowCell
+          label="Pace"
+          value={stats.avgPaceMinPerKm != null ? formatPace(stats.avgPaceMinPerKm).replace('/km', '') : '-'}
+          unit={stats.avgPaceMinPerKm != null ? '/km' : undefined}
+          delta={formatPaceDelta(wow.avgPaceDeltaSec)}
+          tone={deltaTone(wow.avgPaceDeltaSec ?? 0, true)}
+          sub={
+            lastStats.avgPaceMinPerKm != null ? `last wk ${formatPace(lastStats.avgPaceMinPerKm)}` : undefined
+          }
+        />
+      </div>
+    </div>
   );
 }
 

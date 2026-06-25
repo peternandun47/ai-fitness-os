@@ -10,25 +10,35 @@ function weekStartMonday(isoDate: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+function fourWeekAvgTotalKm(weeks: RunningWeekBucket[], currentWeekStart: string): number | null {
+  const prior = weeks.filter((w) => w.weekStart < currentWeekStart && w.runs > 0);
+  if (!prior.length) return null;
+  const last4 = prior.slice(-4);
+  const avg = last4.reduce((s, w) => s + w.distanceKm, 0) / last4.length;
+  return Math.round(avg * 10) / 10;
+}
+
 export function RunningVolumeChart({
   weeks,
-  fourWeekAvgDistanceKm,
+  fourWeekAvgDistanceKm: _fourWeekAvgDistanceKm,
 }: {
   weeks: RunningWeekBucket[];
+  /** Run-only avg from API (hero target); chart uses total run+walk avg from weeks. */
   fourWeekAvgDistanceKm: number | null;
 }) {
-  const maxKm = Math.max(...weeks.map((w) => w.distanceKm), fourWeekAvgDistanceKm ?? 0, 1);
   const currentWeek = weekStartMonday(todayIso());
+  const chartAvgKm = fourWeekAvgTotalKm(weeks, currentWeek);
+  const maxKm = Math.max(...weeks.map((w) => w.distanceKm), chartAvgKm ?? 0, 1);
   const avgLinePct =
-    fourWeekAvgDistanceKm != null && fourWeekAvgDistanceKm > 0
-      ? Math.min(100, Math.round((fourWeekAvgDistanceKm / maxKm) * 100))
+    chartAvgKm != null && chartAvgKm > 0
+      ? Math.min(100, Math.round((chartAvgKm / maxKm) * 100))
       : null;
 
   return (
     <div className="run-volume-chart">
       {avgLinePct != null && (
         <div className="run-volume-avg-row">
-          <span className="run-volume-avg-label">4-wk avg {fourWeekAvgDistanceKm} km</span>
+          <span className="run-volume-avg-label">4-wk avg {chartAvgKm} km (run + walk)</span>
         </div>
       )}
       <div className="run-volume-bars-wrap">
@@ -39,7 +49,7 @@ export function RunningVolumeChart({
             aria-hidden
           />
         )}
-        <div className="run-volume-bars" role="img" aria-label="Weekly running distance chart">
+        <div className="run-volume-bars" role="img" aria-label="Weekly run and walk distance chart">
           {weeks.map((w) => {
             const pct = Math.round((w.distanceKm / maxKm) * 100);
             const label = formatShortDate(w.weekStart);
@@ -54,7 +64,7 @@ export function RunningVolumeChart({
               <div
                 key={w.weekStart}
                 className={`run-volume-col${isCurrent ? ' run-volume-col-current' : ''}${hasData ? ' run-volume-col-active' : ''}`}
-                title={`${label}: ${w.distanceKm} km · ${w.runs} runs · ${w.movingMin} min${deltaHint}`}
+                title={`${label}: ${w.distanceKm} km run+walk · ${w.run.sessions} runs · ${w.walk.sessions} walks · ${w.movingMin} min${deltaHint}`}
               >
                 <span className="run-volume-value">
                   {w.distanceKm > 0 ? (
@@ -63,7 +73,7 @@ export function RunningVolumeChart({
                       <small>km</small>
                     </>
                   ) : (
-                    <span className="run-volume-value-empty">—</span>
+                    <span className="run-volume-value-empty">-</span>
                   )}
                 </span>
                 <div className="run-volume-track">

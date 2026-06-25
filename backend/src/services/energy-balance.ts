@@ -14,7 +14,7 @@ export interface EnergyBalanceInput {
   whoopBurnProjectedKcal?: number | null;
   /** Raw baseline extrapolated to 24h (before NEAT+TEF ×1.2). */
   baselineBurnExtrapolatedKcal?: number | null;
-  /** Baseline × 1.2 NEAT+TEF projection — used with activities for fat-loss cap. */
+  /** Baseline × 1.2 NEAT+TEF projection - used with activities for fat-loss cap. */
   baselineBurnProjectedKcal?: number | null;
   /** Activity calories logged so far (added on top of baseline projection). */
   activityBurnKcal?: number | null;
@@ -90,8 +90,8 @@ function buildImpactCopy(
         return {
           headline: `${abs} kcal deficit`,
           detail: proteinLow
-            ? 'Aggressive deficit with low protein — higher muscle-loss risk. Prioritize protein.'
-            : 'Large deficit — good for fat loss, but watch recovery and protein.',
+            ? 'Aggressive deficit with low protein. Higher muscle-loss risk. Prioritize protein.'
+            : 'Large deficit. Good for fat loss, but watch recovery and protein.',
           tone: proteinLow ? 'warning' : 'caution',
         };
       }
@@ -100,13 +100,13 @@ function buildImpactCopy(
           headline: `${abs} kcal deficit`,
           detail: proteinOk
             ? 'Solid deficit for fat loss while training.'
-            : 'On track for fat loss — bump protein to protect muscle.',
+            : 'On track for fat loss. Bump protein to protect muscle.',
           tone: 'positive',
         };
       }
       return {
         headline: `${abs} kcal deficit`,
-        detail: 'Mild deficit — steady fat loss without stalling recovery.',
+        detail: 'Mild deficit. Steady fat loss without stalling recovery.',
         tone: 'neutral',
       };
     }
@@ -119,7 +119,7 @@ function buildImpactCopy(
     }
     return {
       headline: 'Near energy balance',
-      detail: 'Maintenance intake today — fat loss will be minimal.',
+      detail: 'Maintenance intake today. Fat loss will be minimal.',
       tone: 'neutral',
     };
   }
@@ -130,34 +130,34 @@ function buildImpactCopy(
         return {
           headline: `${abs} kcal surplus`,
           detail: proteinOk
-            ? 'Large surplus — supports muscle but expect more fat gain.'
-            : 'Large surplus without enough protein — mostly fat gain, not muscle.',
+            ? 'Large surplus. Supports muscle but expect more fat gain.'
+            : 'Large surplus without enough protein. Mostly fat gain, not muscle.',
           tone: proteinOk ? 'caution' : 'warning',
         };
       }
       if (abs >= 120) {
         return {
           headline: `${abs} kcal surplus`,
-          detail: 'Lean surplus zone — good for muscle gain with controlled fat.',
+          detail: 'Lean surplus zone. Good for muscle gain with controlled fat.',
           tone: 'positive',
         };
       }
       return {
         headline: `${abs} kcal surplus`,
-        detail: 'Small surplus — modest muscle support; room for another meal.',
+        detail: 'Small surplus. Modest muscle support; room for another meal.',
         tone: 'neutral',
       };
     }
     if (band === 'deficit') {
       return {
         headline: `${abs} kcal deficit`,
-        detail: 'Under burn today — harder to add muscle on a lean bulk.',
+        detail: 'Under burn today. Harder to add muscle on a lean bulk.',
         tone: 'caution',
       };
     }
     return {
       headline: 'Near energy balance',
-      detail: 'Recomp-style intake — maintain weight, nudge muscle with training.',
+      detail: 'Recomp-style intake. Maintain weight, nudge muscle with training.',
       tone: 'neutral',
     };
   }
@@ -167,23 +167,23 @@ function buildImpactCopy(
       return {
         headline: `${abs} kcal deficit`,
         detail: proteinOk
-          ? 'Moderate deficit — can recomp if protein and lifts stay strong.'
-          : 'Deficit without enough protein — muscle gain unlikely today.',
+          ? 'Moderate deficit. Can recomp if protein and lifts stay strong.'
+          : 'Deficit without enough protein. Muscle gain unlikely today.',
         tone: proteinOk ? 'neutral' : 'warning',
       };
     }
     if (band === 'surplus' && abs > 250) {
       return {
         headline: `${abs} kcal surplus`,
-        detail: 'Surplus helps muscle but adds fat during recomp — keep it small.',
+        detail: 'Surplus helps muscle but adds fat during recomp. Keep it small.',
         tone: 'caution',
       };
     }
     return {
       headline: band === 'neutral' ? 'Near energy balance' : `${abs} kcal ${band}`,
       detail: proteinOk
-        ? 'Balanced intake — ideal band to trade fat for muscle slowly.'
-        : 'Energy is close — hit protein target to favor muscle over fat.',
+        ? 'Balanced intake. Ideal band to trade fat for muscle slowly.'
+        : 'Energy is close. Hit protein target to favor muscle over fat.',
       tone: 'positive',
     };
   }
@@ -192,20 +192,20 @@ function buildImpactCopy(
   if (band === 'surplus' && abs > 200) {
     return {
       headline: `${abs} kcal surplus`,
-      detail: 'Above burn — gradual weight gain if this pattern holds.',
+      detail: 'Above burn. Gradual weight gain if this pattern holds.',
       tone: 'caution',
     };
   }
   if (band === 'deficit' && abs > 200) {
     return {
       headline: `${abs} kcal deficit`,
-      detail: 'Below burn — gradual weight loss if this pattern holds.',
+      detail: 'Below burn. Gradual weight loss if this pattern holds.',
       tone: 'caution',
     };
   }
   return {
     headline: band === 'neutral' ? 'Near energy balance' : `${abs} kcal ${band}`,
-    detail: 'Matched to maintenance — weight should stay stable.',
+    detail: 'Matched to maintenance. Weight should stay stable.',
     tone: 'positive',
   };
 }

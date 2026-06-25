@@ -737,6 +737,11 @@
   font-weight: 650;
 }
 
+.tod-macro-chip-sub {
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
 .tod-macro-chip-muted {
   color: var(--text-tertiary);
 }
@@ -899,12 +904,145 @@
 .tod-hard-tone-low { box-shadow: inset 3px 0 0 var(--metric-recovery); }
 .tod-hard-tone-mid { box-shadow: inset 3px 0 0 var(--metric-strain); }
 .tod-hard-tone-high { box-shadow: inset 3px 0 0 var(--warning); }
+.tod-hard-tone-na { box-shadow: inset 3px 0 0 var(--border); }
 
 .tod-panel-hero-metrics-training .tod-panel-hero-metric {
   padding: 0.9rem 1rem;
   border-radius: var(--radius-sm);
   background: linear-gradient(155deg, var(--surface-2) 0%, var(--surface-1) 100%);
   border: 1px solid var(--border-subtle);
+}
+
+/* HR zones — easy (Z1–3) vs hard (Z4–5) */
+.tod-hr-zones-metric {
+  gap: 0.35rem;
+}
+
+.tod-hr-zones-empty-value {
+  font-family: var(--font-display);
+  font-size: clamp(1.55rem, 2.5vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--text-tertiary);
+}
+
+.tod-hr-zones-periods {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.1rem;
+}
+
+.tod-hr-zone-row {
+  display: grid;
+  grid-template-columns: 2.75rem 1fr;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.tod-hr-zone-row-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+}
+
+.tod-hr-zone-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.tod-hr-zone-stack {
+  display: flex;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+}
+
+.tod-hr-zone-stack-easy {
+  min-width: 2px;
+  background: linear-gradient(90deg, rgba(45, 212, 191, 0.55), var(--metric-recovery));
+}
+
+.tod-hr-zone-stack-hard {
+  min-width: 2px;
+  background: linear-gradient(90deg, var(--metric-strain), rgba(248, 113, 113, 0.85));
+}
+
+.tod-hr-zone-nums {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tod-hr-zone-num {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.tod-hr-zone-num-easy {
+  color: var(--metric-recovery);
+}
+
+.tod-hr-zone-num-hard {
+  color: var(--metric-strain);
+  text-align: right;
+}
+
+.tod-hr-zone-row-na {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.tod-hr-zones-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.15rem;
+}
+
+.tod-hr-zones-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.58rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.tod-hr-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.tod-hr-dot-easy {
+  background: var(--metric-recovery);
+  box-shadow: 0 0 6px rgba(45, 212, 191, 0.45);
+}
+
+.tod-hr-dot-hard {
+  background: var(--metric-strain);
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.4);
+}
+
+.tod-hr-zones-metric .tod-panel-hero-sub {
+  margin-top: 0.15rem;
 }
 
 .tod-train-plan {

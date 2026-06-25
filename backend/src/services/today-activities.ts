@@ -445,9 +445,9 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
         kind === 'strength'
 
-          ? `${formatWhoopWorkoutLine(whoop)} — add sets/reps/RPE in Training or Coach`
+          ? `${formatWhoopWorkoutLine(whoop)}. Add sets/reps/RPE in Training or Coach`
 
-          : `${formatWhoopWorkoutLine(whoop)} — add how it felt in Training or Coach`,
+          : `${formatWhoopWorkoutLine(whoop)}. Add how it felt in Training or Coach`,
 
       meta: activityMeta(whoop.durationMin, whoop.startTimeLocal),
 

@@ -1,11 +1,9 @@
 import { Link } from 'react-router-dom';
-import type { TodayActivity, TodayResponse } from '../../lib/api';
+import type { HrZonesBucketSummary, TodayActivity, TodayResponse } from '../../lib/api';
 
 import { formatStrain, toNum } from '../../lib/format';
 
 import { IconActivity, IconLift, IconRun } from '../Icons';
-
-import { MacroBar } from '../MacroBar';
 
 import { Panel } from '../ui/Panel';
 
@@ -52,18 +50,6 @@ export function TodayTrainingCard({
   const strainN = toNum(load.strainToday);
   const stravaSyncing = syncing && stravaConnected && training.todayActivities.length === 0;
 
-  const cardioRemaining = Math.max(0, load.weeklyCardioGoalMinutes - load.weeklyCardioMinutes);
-
-  const cardioStatus =
-
-    load.weeklyCardioGoalMinutes > 0 && load.weeklyCardioMinutes >= load.weeklyCardioGoalMinutes
-
-      ? 'win'
-
-      : 'neutral';
-
-
-
   const hasToday = training.todayActivities.length > 0;
 
 
@@ -94,7 +80,7 @@ export function TodayTrainingCard({
 
           <span className="tod-panel-hero-value">
 
-            {strainN != null ? formatStrain(strainN) : '—'}
+            {strainN != null ? formatStrain(strainN) : '-'}
 
           </span>
 
@@ -112,49 +98,24 @@ export function TodayTrainingCard({
 
         </div>
 
-        <div className={`tod-panel-hero-metric tod-hard-tone-${hardDaysTone(load.weeklyHardDays)}`}>
-
-          <span className="tod-panel-hero-label">Hard days</span>
-
-          <span className="tod-panel-hero-value">{load.weeklyHardDays}</span>
-
-          <span className="tod-panel-hero-unit">/ 7</span>
-
-          <span className="tod-panel-hero-sub">deduped load this week</span>
-
-        </div>
-
-      </div>
-
-
-
-      <div className="tod-panel-bars">
-
-        <MacroBar
-
-          label="Cardio this week"
-
-          current={load.weeklyCardioMinutes}
-
-          target={load.weeklyCardioGoalMinutes}
-
-          unit=" min"
-
-          color="var(--metric-cardio)"
-
-          remaining={cardioRemaining}
-
-          status={cardioStatus}
-
-          statusLabel={cardioStatus === 'win' ? 'Goal met' : undefined}
-
-        />
+        <HrZonesHeroMetric zones={load.hrZones} whoopConnected={whoopConnected} />
 
       </div>
 
 
 
       <div className="tod-macro-chips">
+
+        {load.weeklyCardioMinutes > 0 && (
+          <span className="tod-macro-chip">
+            Cardio <strong>{load.weeklyCardioMinutes.toLocaleString()} min</strong>
+            {load.weeklyCardioGoalMinutes > 0 && (
+              <span className="tod-macro-chip-sub">
+                {cardioBaselineDelta(load.weeklyCardioMinutes, load.weeklyCardioGoalMinutes)}
+              </span>
+            )}
+          </span>
+        )}
 
         {load.weeklyRunKm > 0 && (
 
@@ -244,7 +205,7 @@ export function TodayTrainingCard({
 
             {whoopConnected || stravaConnected
 
-              ? ' Your wearables are connected — sync if you trained today.'
+              ? ' Your wearables are connected. Sync if you trained today.'
 
               : ' Log a workout or connect WHOOP / Strava to auto-import.'}
 
@@ -430,14 +391,108 @@ function strainToneKey(n: number | null, max: number): string {
 
 
 
-function hardDaysTone(days: number): string {
+function cardioBaselineDelta(current: number, baseline: number): string {
+  const delta = current - baseline;
+  if (Math.abs(delta) < 5) return `· ~${baseline} baseline`;
+  if (delta > 0) return `· +${delta.toLocaleString()} vs ${baseline} baseline`;
+  return `· ${Math.abs(delta).toLocaleString()} below ${baseline} baseline`;
+}
 
-  if (days >= 4) return 'high';
+function HrZonesHeroMetric({
+  zones,
+  whoopConnected,
+}: {
+  zones: TodayResponse['load']['hrZones'];
+  whoopConnected: boolean;
+}) {
+  const hasData = Boolean(zones.today || zones.week);
+  const tone = hrZonesTone(zones);
 
-  if (days >= 2) return 'mid';
+  return (
+    <div className={`tod-panel-hero-metric tod-hr-zones-metric tod-hard-tone-${tone}`}>
+      <span className="tod-panel-hero-label">HR zones</span>
 
+      {!hasData ? (
+        <>
+          <span className="tod-hr-zones-empty-value">-</span>
+          <span className="tod-panel-hero-sub">
+            {whoopConnected ? 'Re-sync WHOOP workouts for zones' : 'Connect WHOOP'}
+          </span>
+        </>
+      ) : (
+        <>
+          <div className="tod-hr-zones-periods">
+            <HrZonePeriodRow label="Today" bucket={zones.today} />
+            <HrZonePeriodRow label="Week" bucket={zones.week} />
+          </div>
+          <div className="tod-hr-zones-legend" aria-hidden>
+            <span className="tod-hr-zones-legend-item">
+              <span className="tod-hr-dot tod-hr-dot-easy" />
+              Z1–3
+            </span>
+            <span className="tod-hr-zones-legend-item">
+              <span className="tod-hr-dot tod-hr-dot-hard" />
+              Z4–5
+            </span>
+          </div>
+          <span className="tod-panel-hero-sub">WHOOP workouts</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+function HrZonePeriodRow({
+  label,
+  bucket,
+}: {
+  label: string;
+  bucket: HrZonesBucketSummary | null;
+}) {
+  const easy = bucket?.zone1to3Min ?? 0;
+  const hard = bucket?.zone4to5Min ?? 0;
+  const total = easy + hard;
+
+  return (
+    <div className="tod-hr-zone-row">
+      <span className="tod-hr-zone-row-label">{label}</span>
+      {total > 0 ? (
+        <div className="tod-hr-zone-row-body">
+          <div
+            className="tod-hr-zone-stack"
+            role="img"
+            aria-label={`${label}: ${easy} minutes easy, ${hard} minutes hard`}
+          >
+            <span className="tod-hr-zone-stack-easy" style={{ flexGrow: easy }} />
+            <span className="tod-hr-zone-stack-hard" style={{ flexGrow: hard }} />
+          </div>
+          <div className="tod-hr-zone-nums">
+            <span className="tod-hr-zone-num tod-hr-zone-num-easy">{formatZoneMin(easy)}</span>
+            <span className="tod-hr-zone-num tod-hr-zone-num-hard">{formatZoneMin(hard)}</span>
+          </div>
+        </div>
+      ) : (
+        <span className="tod-hr-zone-row-na">-</span>
+      )}
+    </div>
+  );
+}
+
+function formatZoneMin(min: number): string {
+  if (min < 60) return `${min}m`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+function hrZonesTone(zones: TodayResponse['load']['hrZones']): string {
+  const today = zones.today;
+  const week = zones.week;
+  if (!today && !week) return 'na';
+  const hardMin = (today?.zone4to5Min ?? 0) + (week?.zone4to5Min ?? 0) / 7;
+  if (hardMin >= 30) return 'high';
+  if (hardMin >= 12) return 'mid';
   return 'low';
-
 }
 
 

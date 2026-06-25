@@ -1,8 +1,15 @@
 import type { CardioSession, CardioSnapshot, WearableDailyMetrics } from '@ai-fitness-os/shared';
 import { query } from '../db/client';
 import type { ImportedWorkoutRow } from './cardio-context';
-import { isHardCardioSession, isRideSport, isRunSport, isSwimSport, normalizeSport } from './cardio-context';
-import { toIsoDateString } from '../utils/dates';
+import {
+  isHardCardioSession,
+  isRideSport,
+  isRunSport,
+  isSwimSport,
+  isWalkSport,
+  normalizeSport,
+} from './cardio-context';
+import { compareIsoDatesDesc, toIsoDateString } from '../utils/dates';
 
 export interface WhoopWorkoutsByDay {
   [date: string]: ImportedWorkoutRow[];
@@ -49,12 +56,45 @@ export function sessionOverlapsWhoopWorkout(session: CardioSession, whoopWorkout
   return durDiff <= durationTolerance(session.durationMin, whoopWorkout.durationMin);
 }
 
+/** Looser match for step dedup — generic WHOOP labels (activity/other) still pair with Strava. */
+export function sessionOverlapsWhoopWorkoutLoose(session: CardioSession, whoopWorkout: ImportedWorkoutRow): boolean {
+  const f1 = sportFamily(session.sport);
+  const f2 = sportFamily(whoopWorkout.type);
+  if (f1 && f2 && f1 !== f2) {
+    const generic = new Set(['sport']);
+    if (!generic.has(f1) && !generic.has(f2)) return false;
+  }
+
+  const durDiff = Math.abs(session.durationMin - whoopWorkout.durationMin);
+  return durDiff <= durationTolerance(session.durationMin, whoopWorkout.durationMin);
+}
+
+function isWhoopWalkWorkout(type: string): boolean {
+  return isWalkSport(type) || sportFamily(type) === 'walk';
+}
+
+function whoopWorkoutMatchesSession(session: CardioSession, whoopWorkout: ImportedWorkoutRow): boolean {
+  return (
+    sessionOverlapsWhoopWorkout(session, whoopWorkout) ||
+    sessionOverlapsWhoopWorkoutLoose(session, whoopWorkout)
+  );
+}
+
+function bestWhoopMatch(
+  session: CardioSession,
+  whoopWorkouts: ImportedWorkoutRow[]
+): ImportedWorkoutRow | null {
+  const strict = whoopWorkouts.find((w) => sessionOverlapsWhoopWorkout(session, w));
+  if (strict) return strict;
+  return whoopWorkouts.find((w) => sessionOverlapsWhoopWorkoutLoose(session, w)) ?? null;
+}
+
 export function sessionOverlapsWhoopDay(
   session: CardioSession,
   whoopWorkouts: ImportedWorkoutRow[],
   whoopStrain?: number | null
 ): boolean {
-  if (whoopWorkouts.some((w) => sessionOverlapsWhoopWorkout(session, w))) return true;
+  if (whoopWorkouts.some((w) => whoopWorkoutMatchesSession(session, w))) return true;
   if ((whoopStrain ?? 0) >= 14 && whoopWorkouts.length === 0 && isHardCardioSession(session)) {
     return true;
   }
@@ -73,16 +113,21 @@ export async function getWhoopWorkoutsByDay(
   days = 7
 ): Promise<WhoopWorkoutsByDay> {
   const start = dateDaysAgo(endDate, days - 1);
-  const rows = await query<{ metric_date: string; workouts_imported_json: ImportedWorkoutRow[] | null }>(
-    `SELECT metric_date, workouts_imported_json
+  const rows = await query<{
+    metric_date: string;
+    workouts_imported_json: ImportedWorkoutRow[] | null;
+    raw_payload_json: { workouts?: ImportedWorkoutRow[] } | null;
+  }>(
+    `SELECT DISTINCT ON (metric_date) metric_date, workouts_imported_json, raw_payload_json
      FROM wearable_daily_metrics
-     WHERE user_id = $1 AND source = 'whoop' AND metric_date >= $2 AND metric_date <= $3`,
+     WHERE user_id = $1 AND source = 'whoop' AND metric_date >= $2 AND metric_date <= $3
+     ORDER BY metric_date, updated_at DESC`,
     [userId, start, endDate]
   );
 
   const byDay: WhoopWorkoutsByDay = {};
   for (const row of rows) {
-    const list = row.workouts_imported_json ?? [];
+    const list = row.workouts_imported_json ?? row.raw_payload_json?.workouts ?? [];
     if (list.length) byDay[toIsoDateString(row.metric_date)] = list;
   }
   return byDay;
@@ -159,8 +204,50 @@ function aggregateSessions(sessions: CardioSession[]): Pick<
 }
 
 /**
+ * Build cardio snapshot from WHOOP workouts only (no Strava).
+ * Used when WHOOP is connected but Strava is not.
+ */
+export function buildCardioFromWhoopWorkouts(
+  whoopWorkoutsByDay: WhoopWorkoutsByDay,
+  referenceDate: string
+): CardioSnapshot {
+  const sessions: CardioSession[] = [];
+  for (const [date, workouts] of Object.entries(whoopWorkoutsByDay)) {
+    for (const w of workouts) {
+      if (!isWhoopCardioWorkout(w.type)) continue;
+      sessions.push({
+        sport: w.type,
+        date,
+        durationMin: w.durationMin,
+        startTimeLocal: w.startTimeLocal ?? null,
+        avgHr: w.avgHr ?? null,
+        calories: w.calories ?? null,
+        kilojoules: w.kilojoules ?? null,
+      });
+    }
+  }
+  sessions.sort(
+    (a, b) => compareIsoDatesDesc(a.date, b.date) || b.durationMin - a.durationMin
+  );
+  const yesterday = dateDaysAgo(referenceDate, 1);
+  const agg = aggregateSessions(sessions);
+  return {
+    connected: true,
+    lastSyncAt: null,
+    todaySessions: sessions.filter((s) => s.date === referenceDate),
+    yesterdaySessions: sessions.filter((s) => s.date === yesterday),
+    weekSessions: sessions,
+    ...agg,
+  };
+}
+
+/**
  * When WHOOP is connected, strip Strava sessions that duplicate WHOOP workouts/strain
  * so load rules and cardio coaching don't double-count the same effort.
+ *
+ * WHOOP walks/hikes are excluded from the exclusive bucket when Strava is connected —
+ * Strava is the source of truth for logged workouts; WHOOP auto-detects many short walks
+ * that would otherwise inflate weekly cardio minutes (e.g. 1000+ min/week).
  */
 export function dedupeCardioWithWhoop(
   cardio: CardioSnapshot,
@@ -168,7 +255,7 @@ export function dedupeCardioWithWhoop(
   whoopWorkoutsByDay: WhoopWorkoutsByDay,
   referenceDate: string
 ): CardioSnapshot {
-  if (!cardio.connected || !cardio.weekSessions.length) return cardio;
+  if (!cardio.connected) return cardio;
 
   const strains = whoopStrainByDate(whoopWeek);
   const uniqueSessions: CardioSession[] = [];
@@ -180,14 +267,17 @@ export function dedupeCardioWithWhoop(
     const whoopWorkouts = whoopWorkoutsByDay[session.date] ?? [];
     const strain = strains.get(session.date) ?? null;
     if (sessionOverlapsWhoopDay(session, whoopWorkouts, strain)) {
-      overlapMinutes += session.durationMin;
+      const matched = bestWhoopMatch(session, whoopWorkouts);
+      overlapMinutes += matched
+        ? Math.min(session.durationMin, matched.durationMin)
+        : session.durationMin;
       if (session.distanceKm != null) {
         if (isRunSport(session.sport)) overlapDistanceKm.run += session.distanceKm;
         else if (isRideSport(session.sport)) overlapDistanceKm.ride += session.distanceKm;
         else if (isSwimSport(session.sport)) overlapDistanceKm.swim += session.distanceKm;
       }
       whoopWorkouts.forEach((w, i) => {
-        if (sessionOverlapsWhoopWorkout(session, w)) matchedWhoopKeys.add(`${session.date}:${i}`);
+        if (whoopWorkoutMatchesSession(session, w)) matchedWhoopKeys.add(`${session.date}:${i}`);
       });
       continue;
     }
@@ -198,7 +288,10 @@ export function dedupeCardioWithWhoop(
   for (const [day, workouts] of Object.entries(whoopWorkoutsByDay)) {
     workouts.forEach((w, i) => {
       if (matchedWhoopKeys.has(`${day}:${i}`)) return;
-      if (isWhoopCardioWorkout(w.type)) whoopExclusiveMinutes += w.durationMin;
+      if (!isWhoopCardioWorkout(w.type)) return;
+      // Strava users: don't pile on WHOOP walk/hike detections (major inflation source).
+      if (isWhoopWalkWorkout(w.type)) return;
+      whoopExclusiveMinutes += w.durationMin;
     });
   }
 

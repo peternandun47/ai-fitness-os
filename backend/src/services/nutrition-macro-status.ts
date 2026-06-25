@@ -196,7 +196,7 @@ export function buildNutritionDayScore(macros: MacroProgress[], isToday: boolean
     return {
       status: 'win',
       label: isToday ? 'Mostly on track' : 'Solid day',
-      summary: 'Most macros look good — keep going.',
+      summary: 'Most macros look good. Keep going.',
     };
   }
   return {

@@ -4,14 +4,14 @@ import type { EnergyBalance } from '../../lib/api';
 function vizTooltipText(balance: EnergyBalance, hasBurn: boolean, showCap: boolean): string {
   if (showCap && hasBurn) {
     if (balance.usingProjectedBurn) {
-      return 'Burn vs intake — amber is WHOOP so far, purple is projected NEAT+TEF, blue is food logged. Green marks your eat target; scale runs to tonight’s burn goal.';
+      return 'Burn vs intake: amber is WHOOP so far, purple is projected NEAT+TEF, blue is food logged. Green marks your eat target; scale runs to tonight’s burn goal.';
     }
-    return 'Burn vs intake — compares WHOOP burn and calories eaten. Green zone is your daily eat target.';
+    return 'Burn vs intake: compares WHOOP burn and calories eaten. Green zone is your daily eat target.';
   }
   if (hasBurn) {
-    return 'Energy balance — WHOOP burn (amber) and calories eaten (blue) on the same scale.';
+    return 'Energy balance: WHOOP burn (amber) and calories eaten (blue) on the same scale.';
   }
-  return 'Intake progress — how much of today’s calorie target you’ve eaten so far.';
+  return 'Intake progress: how much of today’s calorie target you’ve eaten so far.';
 }
 
 export function EnergyBalanceBar({ balance }: { balance: EnergyBalance }) {
@@ -40,7 +40,7 @@ export function EnergyBalanceBar({ balance }: { balance: EnergyBalance }) {
 
       {balance.lowBurnDay && goal && !balance.usingProjectedBurn && (
         <p className="ebb-low-burn-note">
-          Low-burn day so far — {balance.caloriesBurned} kcal WHOOP vs {goal.burnTargetKcal.toLocaleString()} kcal burn
+          Low-burn day so far: {balance.caloriesBurned} kcal WHOOP vs {goal.burnTargetKcal.toLocaleString()} kcal burn
           target ({balance.caloriesTarget.toLocaleString()} eat + {goal.requiredEnergyDeltaKcal} deficit).
         </p>
       )}

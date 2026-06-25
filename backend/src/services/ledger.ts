@@ -184,7 +184,7 @@ export async function replaceDayMealsWithMacroEstimates(
     fatBest: fatMid,
     carbsBest: carbsMid,
     confidence: 0.82,
-    assumptions: ['Day total from coach macro estimate — earlier meal logs replaced'],
+    assumptions: ['Day total from coach macro estimate. Earlier meal logs replaced'],
   };
 
   const meal = await query<{ id: string }>(
