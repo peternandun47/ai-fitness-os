@@ -35,7 +35,7 @@ export interface ImportedWorkoutRow {
     zone3Ms: number;
     zone4Ms: number;
     zone5Ms: number;
-  };
+  } | null;
 }
 
 interface StravaMetricRow {

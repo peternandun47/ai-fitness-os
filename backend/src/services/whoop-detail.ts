@@ -44,7 +44,7 @@ export function normalizeLocalTime(value: string | null | undefined): string | n
   return parseLocalTimeFragment(s);
 }
 
-function mapWhoopWorkoutsFromJson(
+export function mapWhoopWorkoutsFromJson(
   workouts: Array<Record<string, unknown>> | null | undefined
 ): WhoopWorkoutDetail[] {
   return (workouts ?? []).map((w) => ({

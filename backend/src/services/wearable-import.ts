@@ -13,6 +13,8 @@ export interface WearableProvider {
   note?: string;
 }
 
+import type { WhoopZoneDurationsMs } from './hr-zones';
+
 export interface WearableImportPayload {
   date: string;
   steps?: number;
@@ -60,6 +62,7 @@ export interface WearableImportPayload {
     avgWatts?: number;
     indoor?: boolean;
     commute?: boolean;
+    zoneDurations?: WhoopZoneDurationsMs | null;
   }>;
 }
 

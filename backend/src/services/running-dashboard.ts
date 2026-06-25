@@ -1239,6 +1239,8 @@ export function mergeRunningSources(
       maxHr: w.maxHr ?? null,
       calories: w.calories ?? null,
       startTimeLocal: w.startTimeLocal ?? null,
+      distanceKm: w.distanceKm ?? null,
+      zoneDurations: null,
     });
     const matchIdx = merged.findIndex(
       (s) => s.date === w.date && sessionOverlapsWhoopWorkout(s, row)

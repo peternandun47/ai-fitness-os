@@ -59,6 +59,22 @@ import { pickDisplayMemoryLine } from '../services/coach-memory';
 import { computeEnergyBalance } from '../services/energy-balance';
 import { computeGoalEnergyPlan } from '../services/goal-energy-plan';
 import type { CardioSession, CardioSnapshot } from '@ai-fitness-os/shared';
+import type { WhoopWorkoutDetail } from '../services/whoop-detail';
+
+function whoopWorkout(
+  partial: Partial<WhoopWorkoutDetail> & Pick<WhoopWorkoutDetail, 'type' | 'durationMin'>
+): WhoopWorkoutDetail {
+  return {
+    strain: null,
+    avgHr: null,
+    maxHr: null,
+    calories: null,
+    startTimeLocal: null,
+    distanceKm: null,
+    zoneDurations: null,
+    ...partial,
+  };
+}
 
 describe('calculations', () => {
   it('computes TDEE', () => {
@@ -695,7 +711,7 @@ describe('running dashboard', () => {
         date: '2026-06-17',
         durationMin: 40,
         distanceKm: 8,
-        sources: ['strava'] as const,
+        sources: ['strava'] as Array<'strava' | 'whoop'>,
         activityKind: 'run' as const,
       },
       {
@@ -703,7 +719,7 @@ describe('running dashboard', () => {
         date: '2026-06-18',
         durationMin: 60,
         distanceKm: 5,
-        sources: ['strava'] as const,
+        sources: ['strava'] as Array<'strava' | 'whoop'>,
         activityKind: 'walk' as const,
       },
     ];
@@ -910,7 +926,7 @@ describe('today activities', () => {
     const activities = buildTodayActivities({
       loggedWorkouts: [],
       whoopWorkouts: [
-        { type: 'running', durationMin: 42, strain: 12.4, avgHr: 158, maxHr: 172, calories: 480, startTimeLocal: '07:15' },
+        whoopWorkout({ type: 'running', durationMin: 42, strain: 12.4, avgHr: 158, maxHr: 172, calories: 480, startTimeLocal: '07:15' }),
       ],
       stravaSessions: [
         {
@@ -935,7 +951,7 @@ describe('today activities', () => {
     const activities = buildTodayActivities({
       loggedWorkouts: [],
       whoopWorkouts: [
-        { type: 'weightlifting', durationMin: 55, strain: 14.2, avgHr: 120, maxHr: 155, calories: 320, startTimeLocal: '18:00' },
+        whoopWorkout({ type: 'weightlifting', durationMin: 55, strain: 14.2, avgHr: 120, maxHr: 155, calories: 320, startTimeLocal: '18:00' }),
       ],
       stravaSessions: [
         {
@@ -969,7 +985,7 @@ describe('today activities', () => {
         },
       ],
       whoopWorkouts: [
-        { type: 'weightlifting', durationMin: 55, strain: 14.2, avgHr: 120, maxHr: 155, calories: 320, startTimeLocal: '18:00' },
+        whoopWorkout({ type: 'weightlifting', durationMin: 55, strain: 14.2, avgHr: 120, maxHr: 155, calories: 320, startTimeLocal: '18:00' }),
       ],
       stravaSessions: [],
     });
@@ -996,7 +1012,7 @@ describe('today activities', () => {
         },
       ],
       whoopWorkouts: [
-        { type: 'running', durationMin: 44, strain: 11.2, avgHr: 148, maxHr: 162, calories: 420, startTimeLocal: '07:12' },
+        whoopWorkout({ type: 'running', durationMin: 44, strain: 11.2, avgHr: 148, maxHr: 162, calories: 420, startTimeLocal: '07:12' }),
       ],
       stravaSessions: [
         {
@@ -1034,7 +1050,7 @@ describe('today activities', () => {
         },
       ],
       whoopWorkouts: [
-        { type: 'activity', durationMin: 88, strain: 13.8, avgHr: 132, maxHr: 168, calories: 650, startTimeLocal: '16:05' },
+        whoopWorkout({ type: 'activity', durationMin: 88, strain: 13.8, avgHr: 132, maxHr: 168, calories: 650, startTimeLocal: '16:05' }),
       ],
       stravaSessions: [],
       date: '2026-06-23',
@@ -1069,7 +1085,7 @@ describe('activity wearable sync', () => {
       inferLoggedSport,
     } = await import('../services/activity-wearable-sync');
 
-    const whoop = {
+    const whoop = whoopWorkout({
       type: 'weightlifting',
       durationMin: 50,
       strain: 12.1,
@@ -1077,7 +1093,7 @@ describe('activity wearable sync', () => {
       maxHr: 150,
       calories: 280,
       startTimeLocal: '17:30',
-    };
+    });
 
     expect(loggedWorkoutOverlapsWhoop({ workout_type: 'lift', duration_min: 48 }, whoop)).toBe(true);
     expect(findWhoopIndexForLoggedStrength({ workout_type: 'lift' }, [whoop], new Set())).toBe(0);
@@ -1092,7 +1108,7 @@ describe('activity wearable sync', () => {
 
   it('matches cardio logs to whoop running sessions', async () => {
     const { findWhoopIndexForLoggedCardio, inferLoggedSport } = await import('../services/activity-wearable-sync');
-    const whoop = {
+    const whoop = whoopWorkout({
       type: 'running',
       durationMin: 40,
       strain: 10.5,
@@ -1100,7 +1116,7 @@ describe('activity wearable sync', () => {
       maxHr: 160,
       calories: 380,
       startTimeLocal: '06:30',
-    };
+    });
     expect(inferLoggedSport({ workout_type: 'cardio', raw_input_text: 'morning jog 40 min' })).toBe('run');
     expect(
       findWhoopIndexForLoggedCardio(
@@ -1138,7 +1154,7 @@ describe('unified activity log', () => {
     expect(
       formatWorkoutLogMessage(
         { fatigueScore: 7, totalVolumeKg: 4200, workoutType: 'cardio' },
-        { type: 'running', durationMin: 45, strain: 13.2, avgHr: 122, maxHr: 155, calories: 300, startTimeLocal: '18:00' },
+        whoopWorkout({ type: 'running', durationMin: 45, strain: 13.2, avgHr: 122, maxHr: 155, calories: 300, startTimeLocal: '18:00' }),
         { sport: 'run', durationMin: 45, distanceKm: 8.2, startTimeLocal: '07:00' }
       )
     ).toContain('strain 13.2');
@@ -1418,6 +1434,7 @@ function mockAthleteContext(): AthleteContext {
         strainToday: 8.4,
         strain7dAvg: 11.2,
         weeklyHardDays: 2,
+        hrZones: { today: null, week: null },
         weeklyCardioMinutes: 95,
         weeklyRunKm: 12,
         weeklyRideKm: 0,

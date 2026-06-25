@@ -10,7 +10,7 @@ import {
   toCardioSession,
   type ImportedWorkoutRow,
 } from './cardio-context';
-import { getWhoopDayDetail, normalizeLocalTime, type WhoopWorkoutDetail } from './whoop-detail';
+import { getWhoopDayDetail, mapWhoopWorkoutsFromJson, type WhoopWorkoutDetail } from './whoop-detail';
 
 export type TrainingWhoopDetail = WhoopWorkoutDetail;
 import { getWearableCoachingSnapshot } from './wearable-coaching';
@@ -517,15 +517,7 @@ async function loadHistoryBatch(userId: string, from: string, to: string): Promi
   const whoopByDate = new Map<string, { strain: number | null; recovery: number | null; workouts: WhoopWorkoutDetail[] }>();
   for (const r of whoopRows) {
     const d = toIsoDateString(r.metric_date);
-    const workouts = (r.workouts_imported_json ?? []).map((w) => ({
-      type: String(w.type ?? 'workout'),
-      durationMin: numOrNull(w.durationMin) ?? 0,
-      strain: numOrNull(w.strain),
-      avgHr: numOrNull(w.avgHr),
-      maxHr: numOrNull(w.maxHr),
-      calories: numOrNull(w.calories),
-      startTimeLocal: normalizeLocalTime(typeof w.startTimeLocal === 'string' ? w.startTimeLocal : null),
-    }));
+    const workouts = mapWhoopWorkoutsFromJson(r.workouts_imported_json ?? []);
     whoopByDate.set(d, {
       strain: numOrNull(r.strain_score),
       recovery: numOrNull(r.recovery_score),
