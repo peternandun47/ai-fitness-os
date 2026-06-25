@@ -1,3 +1,4 @@
+// Monolith deploy: root build serves web/dist from ../../web/dist (see /railway.json watchPatterns).
 import './load-env';
 import express from 'express';
 import cors from 'cors';
