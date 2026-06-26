@@ -1,7 +1,8 @@
 import type { CardioSession } from '@ai-fitness-os/shared';
 import { compareIsoDatesDesc } from '../utils/dates';
 import { queryOne } from '../db/client';
-import { getStravaConnectionStatus, fetchStravaAthleteRunStats, listStravaRuns } from './strava';
+import { getStravaConnectionStatus, fetchStravaAthleteRunStats, listStravaRunsCached } from './strava';
+import { buildDeterministicRunningNarrative } from './running-insights-llm';
 import type { StravaAthleteRunStats } from './strava';
 import { getWhoopConnectionStatus } from './whoop';
 import { getWhoopTrendExtrasByDates } from './whoop-detail';
@@ -1384,7 +1385,8 @@ function emptyDashboard(
 export async function buildRunningDashboard(
   userId: string,
   endDate: string,
-  rangeDays = 90
+  rangeDays = 90,
+  options?: { narratives?: boolean; stravaTotals?: boolean }
 ): Promise<RunningDashboard> {
   const feedDays = Math.min(180, Math.max(14, rangeDays));
   const fetchDays = 180;
@@ -1426,12 +1428,12 @@ export async function buildRunningDashboard(
 
   const [stravaRuns, whoopRuns, stravaTotals] = await Promise.all([
     stravaStatus.connected
-      ? listStravaRuns(userId, fetchDays).catch(() => [] as CardioSession[])
+      ? listStravaRunsCached(userId, fetchDays).catch(() => [] as CardioSession[])
       : Promise.resolve([] as CardioSession[]),
     whoopStatus.connected
       ? listWhoopRuns(userId, fetchStart, endDate).catch(() => [] as RunningDashboardRun[])
       : Promise.resolve([] as RunningDashboardRun[]),
-    stravaStatus.connected
+    stravaStatus.connected && options?.stravaTotals
       ? fetchStravaAthleteRunStats(userId).catch(() => null)
       : Promise.resolve(null),
   ]);
@@ -1547,23 +1549,29 @@ export async function buildRunningDashboard(
     loadCaution: coach?.loadCaution,
   });
 
-  const { attachRunningInsightNarratives } = await import('./running-insights-llm');
-  const insights = hasRunData
-    ? await attachRunningInsightNarratives(userId, endDate, insightsBase, {
-        weeklyVolume,
-        currentWeekStart: weekStart,
-        thisWeekRun: thisWeekModalities.run,
-        thisWeekWalk: thisWeekModalities.walk,
-        lastWeekRun: lastWeekModalities.run,
-        wowRun,
-        weeklyTarget,
-        thisWeekMovingMinTotal: thisWeek.movingMin,
-        fourWeekAvgDistanceKm: fourWeekAvg,
-        recoveryBand: coach?.recoveryBand,
-        loadCaution: coach?.loadCaution,
-        readiness: coach?.readiness ?? null,
-      })
-    : insightsBase;
+  const insights = hasRunData && options?.narratives
+    ? await (async () => {
+        const { attachRunningInsightNarratives } = await import('./running-insights-llm');
+        return attachRunningInsightNarratives(userId, endDate, insightsBase, {
+          weeklyVolume,
+          currentWeekStart: weekStart,
+          thisWeekRun: thisWeekModalities.run,
+          thisWeekWalk: thisWeekModalities.walk,
+          lastWeekRun: lastWeekModalities.run,
+          wowRun,
+          weeklyTarget,
+          thisWeekMovingMinTotal: thisWeek.movingMin,
+          fourWeekAvgDistanceKm: fourWeekAvg,
+          recoveryBand: coach?.recoveryBand,
+          loadCaution: coach?.loadCaution,
+          readiness: coach?.readiness ?? null,
+        });
+      })()
+    : {
+        ...insightsBase,
+        weeklyNarrative: buildDeterministicRunningNarrative('weekly', insightsBase.weekly),
+        monthlyNarrative: buildDeterministicRunningNarrative('monthly', insightsBase.monthly),
+      };
 
   return {
     connected: true,

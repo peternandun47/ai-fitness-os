@@ -4,6 +4,7 @@ import {
   api, ensureAuth, isOnboardingComplete,
   type WearableProvider, type WearableProviderId, type ProfileDraft,
 } from '../lib/api';
+import { invalidateOnboardingGate } from '../lib/auth-gate';
 import { APP_NAME, APP_TAGLINE } from '../lib/brand';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -181,6 +182,7 @@ export default function OnboardingPage() {
         ...(baseProtein ? { baseProtein: parseInt(baseProtein, 10) } : {}),
         wearableSource: profileDraft?.wearableSummary.source ?? null,
       });
+      invalidateOnboardingGate();
       navigate('/today', { replace: true });
     } catch (e) {
       setError(String(e));

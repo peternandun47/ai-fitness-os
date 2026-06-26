@@ -1,16 +1,33 @@
 import { useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { api, ensureAuth } from '../lib/api';
+import { getCachedOnboardingStatus, resolveOnboardingGate } from '../lib/auth-gate';
 import { APP_NAME } from '../lib/brand';
 import { BrandLogo } from './BrandLogo';
 
+type GateStatus = 'loading' | 'ready' | 'needs_onboarding' | 'error';
+
+function initialGateStatus(): GateStatus {
+  const cached = getCachedOnboardingStatus();
+  if (cached === 'ready') return 'ready';
+  if (cached === 'needs_onboarding') return 'needs_onboarding';
+  return 'loading';
+}
+
 export default function RequireOnboarding() {
-  const [status, setStatus] = useState<'loading' | 'ready' | 'needs_onboarding' | 'error'>('loading');
+  const [status, setStatus] = useState<GateStatus>(initialGateStatus);
   const [errorMessage, setErrorMessage] = useState('');
   const location = useLocation();
 
   useEffect(() => {
     let cancelled = false;
+
+    const cached = getCachedOnboardingStatus();
+    if (cached) {
+      setStatus(cached);
+      return;
+    }
+
     const timeout = window.setTimeout(() => {
       if (!cancelled) {
         setStatus((current) => {
@@ -21,27 +38,29 @@ export default function RequireOnboarding() {
       }
     }, 12_000);
 
-    (async () => {
-      try {
-        await ensureAuth();
-        const profile = await api.getProfile();
-        if (!cancelled) {
-          setStatus(profile.user?.onboarding_completed_at ? 'ready' : 'needs_onboarding');
-        }
-      } catch (e) {
+    void resolveOnboardingGate(async () => {
+      await ensureAuth();
+      const profile = await api.getProfile();
+      return profile.user?.onboarding_completed_at ? 'ready' : 'needs_onboarding';
+    })
+      .then((next) => {
+        if (!cancelled) setStatus(next);
+      })
+      .catch((e) => {
         if (!cancelled) {
           setErrorMessage(String(e));
           setStatus('error');
         }
-      } finally {
+      })
+      .finally(() => {
         window.clearTimeout(timeout);
-      }
-    })();
+      });
+
     return () => {
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [location.pathname]);
+  }, []);
 
   if (status === 'loading') {
     return (

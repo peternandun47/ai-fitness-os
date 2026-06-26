@@ -198,12 +198,22 @@ export function formatCardioSessionForLlm(session: CardioSession): string {
 
 export async function getStravaCardioWeek(userId: string, endDate: string, days = 7): Promise<CardioSession[]> {
   const start = dateDaysAgo(endDate, days - 1);
+  return getStravaRunsFromDb(userId, start, endDate, { cardioOnly: true });
+}
+
+/** Strava run/walk activities from synced DB rows (no live API). */
+export async function getStravaRunsFromDb(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  opts?: { cardioOnly?: boolean }
+): Promise<CardioSession[]> {
   const rows = await query<StravaMetricRow>(
     `SELECT DISTINCT ON (metric_date) metric_date, workouts_imported_json
      FROM wearable_daily_metrics
      WHERE user_id = $1 AND source = 'strava' AND metric_date >= $2 AND metric_date <= $3
      ORDER BY metric_date, updated_at DESC`,
-    [userId, start, endDate]
+    [userId, startDate, endDate]
   );
 
   const sessions: CardioSession[] = [];
@@ -211,7 +221,7 @@ export async function getStravaCardioWeek(userId: string, endDate: string, days 
   for (const row of rows) {
     const list = row.workouts_imported_json ?? [];
     for (const w of list) {
-      if (!isCardioSport(w.type)) continue;
+      if (opts?.cardioOnly ? !isCardioSport(w.type) : !isRunSport(w.type)) continue;
       if (w.stravaId != null) {
         if (seenStravaIds.has(w.stravaId)) continue;
         seenStravaIds.add(w.stravaId);
@@ -219,7 +229,11 @@ export async function getStravaCardioWeek(userId: string, endDate: string, days 
       sessions.push(toCardioSession(w, row.metric_date));
     }
   }
-  return sessions.sort((a, b) => compareIsoDatesDesc(a.date, b.date) || b.durationMin - a.durationMin);
+  return sessions.sort(
+    (a, b) =>
+      compareIsoDatesDesc(a.date, b.date) ||
+      (b.startTimeLocal ?? '').localeCompare(a.startTimeLocal ?? '')
+  );
 }
 
 export async function buildCardioSnapshot(userId: string, date: string): Promise<CardioSnapshot> {

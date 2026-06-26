@@ -177,7 +177,14 @@ router.get('/running', async (req, res) => {
     const userId = await resolveUserId(req);
     const endDate = await resolveAthleteLocalDate(userId, { queryDate: req.query.date as string | undefined });
     const days = req.query.days != null ? Number(req.query.days) : 90;
-    res.json(await buildRunningDashboard(userId, endDate.slice(0, 10), days));
+    const narratives = req.query.narratives === '1' || req.query.narratives === 'true';
+    const stravaTotals = req.query.stravaTotals === '1' || req.query.stravaTotals === 'true';
+    res.json(
+      await buildRunningDashboard(userId, endDate.slice(0, 10), days, {
+        narratives,
+        stravaTotals,
+      })
+    );
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }
@@ -535,7 +542,8 @@ router.post('/onboarding', async (req, res) => {
 router.get('/weekly-review', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
-    const review = await generateWeeklyReview(userId);
+    const narratives = req.query.narratives === '1' || req.query.narratives === 'true';
+    const review = await generateWeeklyReview(userId, undefined, { narratives });
     res.json(review);
   } catch (e) {
     res.status(500).json({ error: String(e) });

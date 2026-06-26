@@ -11,17 +11,18 @@ export function TrainingHeader({
   onToday,
 }: {
   day: TrainingDayResponse;
-  dashboard: TrainingDashboardResponse;
+  dashboard?: TrainingDashboardResponse | null;
   onPrevDay: () => void;
   onNextDay: () => void;
   onToday: () => void;
 }) {
   const isToday = day.date === todayIso();
   const tomorrow = addDays(day.date, 1);
-  const coachPrefill =
-    dashboard.progressInsight.length < 120
+  const coachPrefill = dashboard
+    ? dashboard.progressInsight.length < 120
       ? dashboard.progressInsight
-      : 'How should I structure my lifts this week based on recovery?';
+      : 'How should I structure my lifts this week based on recovery?'
+    : 'How should I structure my lifts this week based on recovery?';
 
   const meta: string[] = [];
   if (day.load.recovery != null) meta.push(`Recovery ${Math.round(day.load.recovery)}%`);
@@ -37,7 +38,8 @@ export function TrainingHeader({
           <div>
             <h1 className="trn-header-title">Training</h1>
             <p className="trn-header-week">
-              {isToday ? 'Today' : formatDateLong(day.date)} · {formatWeekRange(dashboard.endDate)}
+              {isToday ? 'Today' : formatDateLong(day.date)}
+              {dashboard ? ` · ${formatWeekRange(dashboard.endDate)}` : ''}
             </p>
           </div>
           <div className="trn-header-date trn-hero-range" role="group" aria-label="Change day">

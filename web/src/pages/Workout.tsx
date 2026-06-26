@@ -29,13 +29,11 @@ export default function WorkoutPage() {
 
   const load = useCallback(async () => {
     try {
-      const [day, dash] = await Promise.all([
-        api.getTrainingDay(date),
-        api.getTrainingDashboard({ date, days: 90 }),
-      ]);
+      setDashboard(null);
+      const day = await api.getTrainingDay(date);
       setData(day);
-      setDashboard(dash);
       setError('');
+      void api.getTrainingDashboard({ date, days: 90 }).then(setDashboard).catch(() => {});
     } catch (e) {
       setError(String(e));
     }
@@ -90,10 +88,10 @@ export default function WorkoutPage() {
   };
 
   if (error) return <Alert tone="error">{error}</Alert>;
-  if (!data || !dashboard) return <TrainingSkeleton variant="daily" />;
+  if (!data) return <TrainingSkeleton variant="daily" />;
 
   const feedTitle = isToday ? "Today's activities" : formatDateLong(data.date);
-  const coachPrefill = trainingCoachPrefill(data, dashboard);
+  const coachPrefill = dashboard ? trainingCoachPrefill(data, dashboard) : '';
 
   return (
     <div className="ui-page trn-page trn-page-ambient">
@@ -106,21 +104,33 @@ export default function WorkoutPage() {
       />
 
       <div className="trn-top-bento">
-        <TrainingHero data={dashboard} />
+        {dashboard ? (
+          <TrainingHero data={dashboard} />
+        ) : (
+          <div className="trn-skeleton-block trn-hero" aria-hidden />
+        )}
         <Panel
           title="Coach"
           accent="coach"
           className="trn-bento-coach"
           action="/chat"
           actionLabel="Ask coach →"
-          actionState={{ prefill: coachPrefill }}
+          actionState={coachPrefill ? { prefill: coachPrefill } : undefined}
         >
-          <TrainingCoachCard day={data} dashboard={dashboard} />
+          {dashboard ? (
+            <TrainingCoachCard day={data} dashboard={dashboard} />
+          ) : (
+            <div className="trn-skeleton-block" style={{ minHeight: '5rem' }} aria-hidden />
+          )}
         </Panel>
       </div>
 
       <div className="trn-bento">
-        <TrainingWeeklySection data={dashboard} />
+        {dashboard ? (
+          <TrainingWeeklySection data={dashboard} />
+        ) : (
+          <div className="trn-skeleton-block" style={{ minHeight: '12rem' }} aria-hidden />
+        )}
       </div>
 
       <details className="trn-feed-panel trn-bento-feed" open={data.activities.length > 0}>

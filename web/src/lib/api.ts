@@ -1,3 +1,5 @@
+import { invalidateOnboardingGate } from './auth-gate';
+
 const API_BASE = '/api';
 
 let userId: string | null = localStorage.getItem('userId');
@@ -208,7 +210,10 @@ export const api = {
     request<ProfileChatResponse>('/profile/chat', { method: 'POST', body: JSON.stringify({ message }) }),
   updateTargets: (data: { baseCalories?: number; legDayBump?: number; baseProtein?: number }) =>
     request('/profile/targets', { method: 'PATCH', body: JSON.stringify(data) }),
-  getWeeklyReview: () => request<WeeklyReviewResponse>('/weekly-review'),
+  getWeeklyReview: (opts?: { narratives?: boolean }) =>
+    request<WeeklyReviewResponse>(
+      `/weekly-review${opts?.narratives ? '?narratives=1' : ''}`
+    ),
   approveWeeklyReview: (weekStartDate: string, calorieChange: number) =>
     request('/weekly-review/approve', { method: 'POST', body: JSON.stringify({ weekStartDate, calorieChange }) }),
   getWearableProviders: () => request<{ providers: WearableProvider[] }>('/setup/wearables/providers'),
@@ -239,10 +244,12 @@ export const api = {
       body: JSON.stringify({ maxAgeSeconds }),
     }),
   disconnectStrava: () => request<{ ok: boolean }>('/wearables/strava/disconnect', { method: 'DELETE' }),
-  getRunning: (opts?: { days?: number; date?: string }) => {
+  getRunning: (opts?: { days?: number; date?: string; narratives?: boolean; stravaTotals?: boolean }) => {
     const params = new URLSearchParams();
     if (opts?.days != null) params.set('days', String(opts.days));
     if (opts?.date) params.set('date', opts.date);
+    if (opts?.narratives) params.set('narratives', '1');
+    if (opts?.stravaTotals) params.set('stravaTotals', '1');
     const q = params.toString();
     return request<RunningDashboardResponse>(`/running${q ? `?${q}` : ''}`);
   },
@@ -1521,6 +1528,7 @@ export async function ensureAuth() {
 
 export async function resetSession() {
   clearUserId();
+  invalidateOnboardingGate();
   const session = await api.createSession();
   setUserId(session.userId);
   return session;

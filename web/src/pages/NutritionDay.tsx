@@ -136,6 +136,7 @@ export default function NutritionDayPage() {
   }, [loadDay]);
 
   useEffect(() => {
+    if (view !== 'weekly') return;
     let cancelled = false;
     void loadHistory().catch(() => {
       if (!cancelled) setHistory(null);
@@ -143,7 +144,7 @@ export default function NutritionDayPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadHistory]);
+  }, [loadHistory, view]);
 
   useEffect(() => {
     if (!data?.isToday) return;

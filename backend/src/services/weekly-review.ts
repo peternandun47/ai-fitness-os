@@ -6,7 +6,7 @@ import {
   proteinHitRate,
   recompPhaseSignal,
 } from './calculations';
-import { generateWeeklyReviewNarrative } from './coach';
+import { generateWeeklyReviewNarrative, generateDeterministicWeeklyReview } from './coach';
 import { syncWeeklyThreadFromReview } from './coach-memory';
 import { getWearableWeek, buildWearableTrainingStats } from './wearable-coaching';
 import { invalidateTodayBriefCache } from './today-insights-llm';
@@ -119,7 +119,53 @@ export async function aggregateWeeklyMetrics(
   };
 }
 
-export async function generateWeeklyReview(userId: string, weekStart?: Date) {
+async function loadStoredWeeklyReview(
+  userId: string,
+  weekStartDate: string
+): Promise<{
+  id: string;
+  narrative: {
+    summary: string;
+    wins: string[];
+    leaks: string[];
+    adjustment: string;
+    proposedCalorieChange: number;
+  };
+} | null> {
+  const row = await queryOne<{
+    id: string;
+    summary_text: string;
+    adjustments_json: {
+      proposedCalorieChange?: number;
+      wins?: string[];
+      leaks?: string[];
+      adjustment?: string;
+    } | null;
+  }>(
+    `SELECT id, summary_text, adjustments_json FROM weekly_reviews
+     WHERE user_id = $1 AND week_start_date = $2`,
+    [userId, weekStartDate]
+  );
+  if (!row) return null;
+
+  const adj = row.adjustments_json ?? {};
+  return {
+    id: row.id,
+    narrative: {
+      summary: row.summary_text,
+      wins: adj.wins ?? [],
+      leaks: adj.leaks ?? [],
+      adjustment: adj.adjustment ?? '',
+      proposedCalorieChange: adj.proposedCalorieChange ?? 0,
+    },
+  };
+}
+
+export async function generateWeeklyReview(
+  userId: string,
+  weekStart?: Date,
+  options?: { narratives?: boolean }
+) {
   const start = weekStart ?? getWeekStart(new Date());
   const metrics = await aggregateWeeklyMetrics(userId, start);
 
@@ -131,6 +177,19 @@ export async function generateWeeklyReview(userId: string, weekStart?: Date) {
   });
 
   const metricsJson = { ...metrics, phaseSignal };
+
+  const narratives = options?.narratives ?? true;
+  if (!narratives) {
+    const stored = await loadStoredWeeklyReview(userId, metrics.weekStartDate);
+    if (stored) {
+      return { id: stored.id, metrics: metricsJson, narrative: stored.narrative };
+    }
+    return {
+      metrics: metricsJson,
+      narrative: generateDeterministicWeeklyReview(metricsJson),
+    };
+  }
+
   const narrative = await generateWeeklyReviewNarrative(metricsJson, userId);
 
   const existing = await queryOne<{ id: string }>(

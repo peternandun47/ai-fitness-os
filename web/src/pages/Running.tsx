@@ -30,12 +30,30 @@ export default function RunningPage() {
     }
   }, [rangeDays]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const loadEnrichment = useCallback(async () => {
+    try {
+      const enriched = await api.getRunning({ days: rangeDays, narratives: true, stravaTotals: true });
+      setData(enriched);
+    } catch {
+      // Keep fast payload if enrichment fails.
+    }
+  }, [rangeDays]);
 
   useEffect(() => {
-    void api.syncStravaIfStale(300).catch(() => {});
+    let cancelled = false;
+    void load().then(() => {
+      if (!cancelled) void loadEnrichment();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [load, loadEnrichment]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void api.syncStravaIfStale(300).catch(() => {});
+    }, 3_000);
+    return () => clearTimeout(timer);
   }, []);
 
   const sync = async () => {

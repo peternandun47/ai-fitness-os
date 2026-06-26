@@ -15,6 +15,24 @@ import { isRunSport, toCardioSession } from './cardio-context';
 const STRAVA_API = 'https://www.strava.com/api/v3';
 const AUTH_URL = 'https://www.strava.com/oauth/authorize';
 const TOKEN_URL = 'https://www.strava.com/oauth/token';
+/** Days of Strava activities to pull on sync (stored in DB for fast dashboard reads). */
+const STRAVA_SYNC_DAYS = 90;
+
+const stravaStatsCache = new Map<string, { stats: StravaAthleteRunStats; at: number }>();
+const STRAVA_STATS_CACHE_MS = 60 * 60 * 1000;
+
+const stravaRunsCache = new Map<string, { runs: CardioSession[]; at: number }>();
+const STRAVA_RUNS_CACHE_MS = 10 * 60 * 1000;
+
+export function invalidateStravaRunsCache(userId?: string): void {
+  if (!userId) {
+    stravaRunsCache.clear();
+    return;
+  }
+  for (const key of stravaRunsCache.keys()) {
+    if (key.startsWith(`${userId}:`)) stravaRunsCache.delete(key);
+  }
+}
 
 const STRAVA_SCOPES = ['read', 'activity:read_all', 'profile:read_all'].join(',');
 
@@ -343,15 +361,34 @@ function mapStravaActivity(activity: StravaActivity): NonNullable<WearableImport
   };
 }
 
+export async function fetchStravaActivitiesPaged(
+  accessToken: string,
+  daysBack: number
+): Promise<StravaActivity[]> {
+  const after = unixDaysAgo(daysBack);
+  const all: StravaActivity[] = [];
+  const maxPages = 10;
+
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = await stravaFetch<StravaActivity[]>('/athlete/activities', accessToken, {
+      after,
+      per_page: '100',
+      page: String(page),
+    });
+    if (!batch?.length) break;
+    all.push(...batch);
+    if (batch.length < 100) break;
+  }
+
+  return all;
+}
+
 export async function syncStravaData(userId: string): Promise<{ profileDraft: ProfileDraft; syncDays: number }> {
   const accessToken = await getValidAccessToken(userId);
 
   const [athlete, activities] = await Promise.all([
     stravaFetch<StravaAthlete>('/athlete', accessToken),
-    stravaFetch<StravaActivity[]>('/athlete/activities', accessToken, {
-      after: unixDaysAgo(7),
-      per_page: '100',
-    }),
+    fetchStravaActivitiesPaged(accessToken, STRAVA_SYNC_DAYS),
   ]);
 
   const dayMap = new Map<string, WearableImportPayload>();
@@ -381,7 +418,12 @@ export async function syncStravaData(userId: string): Promise<{ profileDraft: Pr
 
   const days = Array.from(dayMap.values()).sort((a, b) => compareIsoDatesDesc(a.date, b.date));
   if (!days.length) {
-    throw new Error('No Strava activities found for the last 7 days');
+    await query(
+      `UPDATE wearable_connections SET last_sync_at = NOW(), updated_at = NOW()
+       WHERE user_id = $1 AND provider = 'strava'`,
+      [userId]
+    );
+    throw new Error(`No Strava activities found in the last ${STRAVA_SYNC_DAYS} days`);
   }
 
   for (const day of days) {
@@ -393,6 +435,9 @@ export async function syncStravaData(userId: string): Promise<{ profileDraft: Pr
      WHERE user_id = $1 AND provider = 'strava'`,
     [userId]
   );
+
+  invalidateStravaRunsCache(userId);
+  stravaStatsCache.delete(userId);
 
   const latest = days[0];
   const draft = inferProfileDraft('strava', latest, days.length);
@@ -462,22 +507,7 @@ function mapStravaRunTotals(
 /** Paginated Strava activities for the last N days (live API). */
 export async function listStravaActivities(userId: string, daysBack: number): Promise<StravaActivity[]> {
   const accessToken = await getValidAccessToken(userId);
-  const after = unixDaysAgo(daysBack);
-  const all: StravaActivity[] = [];
-  const maxPages = 10;
-
-  for (let page = 1; page <= maxPages; page++) {
-    const batch = await stravaFetch<StravaActivity[]>('/athlete/activities', accessToken, {
-      after,
-      per_page: '100',
-      page: String(page),
-    });
-    if (!batch?.length) break;
-    all.push(...batch);
-    if (batch.length < 100) break;
-  }
-
-  return all;
+  return fetchStravaActivitiesPaged(accessToken, daysBack);
 }
 
 export function stravaActivityToSession(activity: StravaActivity): CardioSession {
@@ -485,8 +515,13 @@ export function stravaActivityToSession(activity: StravaActivity): CardioSession
   return toCardioSession(mapped, dateFromLocalIso(activity.start_date_local));
 }
 
-/** Strava athlete run totals (recent 4 weeks, YTD, all-time). */
+/** Strava athlete run totals (recent 4 weeks, YTD, all-time). Cached 1h per user. */
 export async function fetchStravaAthleteRunStats(userId: string): Promise<StravaAthleteRunStats | null> {
+  const cached = stravaStatsCache.get(userId);
+  if (cached && Date.now() - cached.at < STRAVA_STATS_CACHE_MS) {
+    return cached.stats;
+  }
+
   const row = await queryOne<WearableConnectionRow>(
     `SELECT external_user_id FROM wearable_connections WHERE user_id = $1 AND provider = 'strava'`,
     [userId]
@@ -499,18 +534,32 @@ export async function fetchStravaAthleteRunStats(userId: string): Promise<Strava
     accessToken
   );
 
-  return {
+  const result = {
     recent4w: mapStravaRunTotals(stats.recent_run_totals),
     ytd: mapStravaRunTotals(stats.ytd_run_totals),
     allTime: mapStravaRunTotals(stats.all_run_totals),
   };
+  stravaStatsCache.set(userId, { stats: result, at: Date.now() });
+  return result;
 }
 
-/** Running activities from Strava for the last N days. */
+/** Running activities from Strava for the last N days (live API — prefer listStravaRunsCached). */
 export async function listStravaRuns(userId: string, daysBack: number): Promise<CardioSession[]> {
   const activities = await listStravaActivities(userId, daysBack);
   return activities
     .filter((a) => isRunSport(activitySportLabel(a)))
     .map(stravaActivityToSession)
     .sort((a, b) => compareIsoDatesDesc(a.date, b.date) || (b.startTimeLocal ?? '').localeCompare(a.startTimeLocal ?? ''));
+}
+
+/** Cached Strava runs for dashboard — live API source of truth, 10 min TTL per user/range. */
+export async function listStravaRunsCached(userId: string, daysBack: number): Promise<CardioSession[]> {
+  const key = `${userId}:${daysBack}`;
+  const hit = stravaRunsCache.get(key);
+  if (hit && Date.now() - hit.at < STRAVA_RUNS_CACHE_MS) {
+    return hit.runs;
+  }
+  const runs = await listStravaRuns(userId, daysBack);
+  stravaRunsCache.set(key, { runs, at: Date.now() });
+  return runs;
 }

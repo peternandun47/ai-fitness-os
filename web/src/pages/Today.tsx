@@ -80,7 +80,10 @@ export default function TodayPage() {
       }
     };
 
-    void refresh({ loadBrief: true, syncWearables: true });
+    void refresh({ loadBrief: true });
+    const syncTimer = window.setTimeout(() => {
+      if (!cancelled) void syncWearables();
+    }, 2_000);
     const interval = setInterval(() => refresh(), LIVE_REFRESH_MS);
     const onVisible = () => {
       if (!document.hidden) void refresh({ syncWearables: true });
@@ -88,6 +91,7 @@ export default function TodayPage() {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
+      clearTimeout(syncTimer);
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };

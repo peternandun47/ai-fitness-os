@@ -48,7 +48,7 @@ export async function generateWeeklyReviewNarrative(
   return generateDeterministicWeeklyReview(metrics);
 }
 
-function generateDeterministicWeeklyReview(metrics: Record<string, unknown>) {
+export function generateDeterministicWeeklyReview(metrics: Record<string, unknown>) {
   const weightDelta = metrics.weightDeltaKg as number | null;
   const proteinHitRate = metrics.proteinHitRate as number;
   const wins: string[] = [];
