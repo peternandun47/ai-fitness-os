@@ -91,7 +91,7 @@ export function TodayNutritionCard({
               </li>
             ))}
           </ul>
-          <Link to="/food/history" className="tod-panel-foot-link">
+          <Link to="/food?view=weekly" className="tod-panel-foot-link">
             Nutrition history →
           </Link>
         </>

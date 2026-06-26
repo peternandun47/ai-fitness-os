@@ -1,12 +1,14 @@
 import type { CardioSession, DayType } from '@ai-fitness-os/shared';
-import { parseMergedCardioId, parseMinutesFromMeta } from '@ai-fitness-os/shared';
+import { parseMergedCardioId, parseMinutesFromMeta, underscoreToSpace } from '@ai-fitness-os/shared';
 import { query } from '../db/client';
 import { getTodayState } from './ledger';
 import { buildTodayActivities, type TodayActivity } from './today-activities';
-import type { StravaSessionLink } from './activity-wearable-sync';
+import { formatExerciseDisplayName } from './exercise-display';
+import { isStrengthWhoopSport, type StravaSessionLink } from './activity-wearable-sync';
 import {
   formatCardioSummary,
   isCardioSport,
+  isWalkSport,
   toCardioSession,
   type ImportedWorkoutRow,
 } from './cardio-context';
@@ -53,6 +55,7 @@ export interface TrainingSetDetail {
 
 export interface TrainingExerciseDetail {
   name: string;
+  canonicalId: string | null;
   muscleGroups: string[];
   sets: TrainingSetDetail[];
 }
@@ -122,6 +125,8 @@ export interface TrainingDayResponse {
     avgFatigue: number | null;
     cardioMinutes: number;
     cardioDistanceKm: number;
+    /** Runs/walks excluded from this feed (see Running page). */
+    runWalkSessions: number;
   };
   activities: TrainingActivityDetail[];
 }
@@ -210,10 +215,11 @@ async function getDetailedWorkouts(userId: string, date: string): Promise<Traini
     workout_id: string;
     id: string;
     exercise_name: string;
+    exercise_canonical_id: string | null;
     muscle_groups: string[];
     order_index: number;
   }>(
-    `SELECT workout_id, id, exercise_name, muscle_groups, order_index
+    `SELECT workout_id, id, exercise_name, exercise_canonical_id, muscle_groups, order_index
      FROM workout_exercises WHERE workout_id = ANY($1)
      ORDER BY order_index ASC`,
     [ids]
@@ -256,7 +262,8 @@ async function getDetailedWorkouts(userId: string, date: string): Promise<Traini
   for (const ex of exercises) {
     const list = exercisesByWorkout.get(ex.workout_id) ?? [];
     list.push({
-      name: ex.exercise_name,
+      name: formatExerciseDisplayName(ex.exercise_name, ex.exercise_canonical_id),
+      canonicalId: ex.exercise_canonical_id,
       muscleGroups: ex.muscle_groups ?? [],
       sets: setsByExercise.get(ex.id) ?? [],
     });
@@ -279,6 +286,64 @@ async function getDetailedWorkouts(userId: string, date: string): Promise<Traini
     whoopLink: w.whoop_link_json,
     stravaLink: w.strava_link_json,
   }));
+}
+
+function isRunWalkTrainingActivity(activity: { kind: string; title: string }): boolean {
+  if (activity.kind === 'strength') return false;
+  const sport = activity.title.toLowerCase();
+  if (isWalkSport(sport) || sport.includes('walk') || sport.includes('hike')) return true;
+  if ((sport.includes('run') || sport.includes('jog')) && !sport.includes('weight')) return true;
+  return false;
+}
+
+function isStrengthWorkoutTitle(title: string): boolean {
+  const t = underscoreToSpace(title).trim().toLowerCase();
+  return (
+    t === 'lift' ||
+    t === 'strength' ||
+    t === 'weights' ||
+    t === 'gym' ||
+    t === 'workout' ||
+    t === 'weightlifting' ||
+    t === 'weight training'
+  );
+}
+
+function isStrengthLikeActivityTitle(title: string): boolean {
+  const t = underscoreToSpace(title).trim().toLowerCase();
+  if (isStrengthWorkoutTitle(t)) return true;
+  const sessionLabels = [
+    'upper',
+    'lower',
+    'push',
+    'pull',
+    'legs',
+    'full body',
+    'hypertrophy',
+    'crossfit',
+    'functional fitness',
+    'functional training',
+    'bodybuilding',
+    'powerlifting',
+  ];
+  if (sessionLabels.includes(t)) return true;
+  return isStrengthWhoopSport(title);
+}
+
+/** Strength and run/walk have their own weekly columns; everything else shows under Activity. */
+export function isExcludedFromTrainingWeeklyActivity(activity: { kind: string; title: string }): boolean {
+  if (activity.kind === 'strength') return true;
+  if (isRunWalkTrainingActivity(activity)) return true;
+  if (isStrengthLikeActivityTitle(activity.title)) return true;
+  return false;
+}
+
+function partitionTrainingActivities(activities: TrainingActivityDetail[]): {
+  training: TrainingActivityDetail[];
+  runWalkCount: number;
+} {
+  const training = activities.filter((a) => !isRunWalkTrainingActivity(a));
+  return { training, runWalkCount: activities.length - training.length };
 }
 
 function enrichActivities(
@@ -379,7 +444,7 @@ function summarizeActivities(
   activities: TodayActivity[],
   workouts: TrainingWorkoutDetail[],
   stravaSessions: CardioSession[]
-): TrainingDayResponse['summary'] {
+): Omit<TrainingDayResponse['summary'], 'runWalkSessions'> {
   const strengthSessions = workouts.filter((w) => w.type === 'lift').length;
   const totalVolumeKg = workouts.filter((w) => w.type === 'lift').reduce((sum, w) => sum + w.volumeKg, 0);
   const avgFatigue =
@@ -452,6 +517,9 @@ export async function buildTrainingDay(userId: string, date: string): Promise<Tr
     date,
   });
 
+  const enriched = enrichActivities(activities, detailedWorkouts, stravaSessions, whoopWorkouts);
+  const { training, runWalkCount } = partitionTrainingActivities(enriched);
+
   return {
     date,
     dayType: (state.dailyLog?.day_type ?? 'upper') as DayType,
@@ -463,8 +531,11 @@ export async function buildTrainingDay(userId: string, date: string): Promise<Tr
       hrvMs: numOrNull(wearable?.hrvMs),
       restingHr: numOrNull(wearable?.restingHr),
     },
-    summary: summarizeActivities(activities, detailedWorkouts, stravaSessions),
-    activities: enrichActivities(activities, detailedWorkouts, stravaSessions, whoopWorkouts),
+    summary: {
+      ...summarizeActivities(training, detailedWorkouts, stravaSessions),
+      runWalkSessions: runWalkCount,
+    },
+    activities: training,
   };
 }
 
@@ -484,7 +555,7 @@ interface DayBatchData {
   stravaByDate: Map<string, CardioSession[]>;
 }
 
-async function loadHistoryBatch(userId: string, from: string, to: string): Promise<DayBatchData> {
+export async function loadHistoryBatch(userId: string, from: string, to: string): Promise<DayBatchData> {
   const [dayTypeRows, workoutRows, whoopRows, stravaRows] = await Promise.all([
     query<{ log_date: string; day_type: DayType }>(
       `SELECT log_date, day_type FROM daily_logs WHERE user_id = $1 AND log_date >= $2 AND log_date <= $3`,
@@ -561,7 +632,7 @@ async function loadHistoryBatch(userId: string, from: string, to: string): Promi
   return { dayTypes, workoutsByDate, whoopByDate, stravaByDate };
 }
 
-function buildHistoryDay(date: string, batch: DayBatchData): TrainingHistoryDay {
+export function buildHistoryDay(date: string, batch: DayBatchData): TrainingHistoryDay {
   const logged = batch.workoutsByDate.get(date) ?? [];
   const whoop = batch.whoopByDate.get(date);
   const strava = batch.stravaByDate.get(date) ?? [];

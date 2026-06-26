@@ -3,10 +3,10 @@ import { mealInputForStorage } from './meal-display';
 import { estimateMealFromText } from './food-llm-estimate';
 import { validateMealPayload } from './food-llm-validate';
 import { toNormalizedMealLog } from '@ai-fitness-os/shared';
-import { parseWorkoutText, enrichWorkoutSession, compareProgression, compareExerciseProgression, parseWorkoutStructured, type ParsedWorkoutSession } from './workout-parser';
+import { parseWorkoutText, prepareWorkoutSession, compareProgression, compareExerciseProgression, parseWorkoutStructured, type ParsedWorkoutSession, type WorkoutPrepareResult } from './workout-parser';
 import { getPreviousWorkoutSession } from './workout-progression';
 import { parseSorenessText } from './soreness-parser';
-import { linkLoggedWorkoutToWearables } from './activity-wearable-sync';
+import { linkLoggedWorkoutToWearables, type StravaSessionLink, type WhoopWorkoutLink } from './activity-wearable-sync';
 import { parseDurationMinFromText } from '@ai-fitness-os/shared';
 import type { DayType, MealType } from '@ai-fitness-os/shared';
 import type { ParsedMacroEstimates } from '@ai-fitness-os/shared';
@@ -327,21 +327,47 @@ export async function logWorkoutFromStructured(
   userId: string,
   raw: unknown,
   source: 'chat' | 'voice' | 'manual' = 'chat'
-) {
-  const session = parseWorkoutStructured(raw);
-  if (!session) throw new Error('Invalid workout payload');
-  const rawText = session.rawSummary?.trim() || 'Logged workout';
-  return logWorkoutFromSession(userId, session, rawText, source);
+): Promise<
+  WorkoutPrepareResult & {
+    workoutId?: string;
+    whoopLink?: WhoopWorkoutLink | null;
+    stravaLink?: StravaSessionLink | null;
+    progression?: ReturnType<typeof compareProgression>;
+    exerciseProgression?: ReturnType<typeof compareExerciseProgression>;
+  }
+> {
+  const prepared = await parseWorkoutStructured(raw, userId);
+  if (!prepared) throw new Error('Invalid workout payload');
+  if (!prepared.ok) {
+    return prepared;
+  }
+  const rawText = prepared.session.rawSummary?.trim() || 'Logged workout';
+  const saved = await logWorkoutFromSession(userId, prepared.session, rawText, source);
+  const { session: _loggedSession, ...links } = saved;
+  return { ok: true, session: prepared.session, ...links };
 }
 
 export async function logWorkoutFromText(
   userId: string,
   text: string,
   source: 'chat' | 'voice' | 'manual' = 'chat'
-) {
-  const parsed = await parseWorkoutText(text);
-  const session = enrichWorkoutSession(parsed);
-  return logWorkoutFromSession(userId, session, text, source);
+): Promise<
+  WorkoutPrepareResult & {
+    workoutId?: string;
+    whoopLink?: WhoopWorkoutLink | null;
+    stravaLink?: StravaSessionLink | null;
+    progression?: ReturnType<typeof compareProgression>;
+    exerciseProgression?: ReturnType<typeof compareExerciseProgression>;
+  }
+> {
+  const parsed = await parseWorkoutText(text, userId);
+  const prepared = await prepareWorkoutSession(parsed, userId);
+  if (!prepared.ok) {
+    return prepared;
+  }
+  const saved = await logWorkoutFromSession(userId, prepared.session, text, source);
+  const { session: _loggedSession, ...links } = saved;
+  return { ok: true, session: prepared.session, ...links };
 }
 
 export async function logSoreness(

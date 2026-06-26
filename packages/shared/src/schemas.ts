@@ -106,7 +106,7 @@ export const WORKOUT_PARSER_SCHEMA = {
       tags: { type: 'array', items: { type: 'string' } },
       needs_clarification: { type: 'array', items: { type: 'string' } },
     },
-    required: ['exercises', 'needs_clarification'],
+    required: ['exercises', 'workout_type', 'tags', 'needs_clarification'],
     additionalProperties: false,
   },
 };
@@ -318,7 +318,7 @@ export const CHAT_TRIAGE_SCHEMA = {
       },
       context_slices: {
         type: 'array',
-        maxItems: 3,
+        maxItems: 5,
         items: {
           type: 'string',
           enum: [
@@ -327,13 +327,25 @@ export const CHAT_TRIAGE_SCHEMA = {
             'nutrition_month',
             'training_history',
             'lift_progression',
+            'exercise_history',
+            'training_day',
           ],
         },
         description:
-          'Extra data to fetch for this question. Base snapshot always included. running = 90d runs/PRs/volume. nutrition_week/month = daily macro history. training_history = 14d sessions. lift_progression = recent lift trends. Empty array if base context is enough.',
+          'Extra data to fetch for this question. training_day = exact exercises/sets for a specific date (requires training_date). exercise_history = per-lift set history (requires exercise_query). training_history = 14d day summaries. lift_progression = recent strength days with exact sets.',
+      },
+      exercise_query: {
+        type: ['string', 'null'],
+        description:
+          'When the user names a specific lift (leg press, squat, bench press, etc.), the exercise phrase exactly as they said it. Null when no specific lift is named.',
+      },
+      training_date: {
+        type: ['string', 'null'],
+        description:
+          'When the user asks about a specific training day, ISO date YYYY-MM-DD in athlete local time. Resolve "last Friday", "yesterday", etc. using athlete local date (today) given in the message. Null when no specific day is asked.',
       },
     },
-    required: ['plan', 'context_slices'],
+    required: ['plan', 'context_slices', 'exercise_query', 'training_date'],
     additionalProperties: false,
   },
 };

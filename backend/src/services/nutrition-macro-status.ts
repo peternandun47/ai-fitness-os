@@ -34,6 +34,21 @@ function fiberFactorForName(name: string): number {
   return 0.14;
 }
 
+/** Estimate fiber (g) from item rows (history / batch paths). */
+export function estimateFiberGFromItemRows(
+  items: { displayName: string; carbs: number }[],
+  mealOnlyCarbs: { carbs: number }[] = []
+): number {
+  let total = 0;
+  for (const item of items) {
+    total += item.carbs * fiberFactorForName(item.displayName);
+  }
+  for (const meal of mealOnlyCarbs) {
+    if (meal.carbs > 0) total += meal.carbs * 0.12;
+  }
+  return Math.round(total * 10) / 10;
+}
+
 /** Estimate fiber (g) from parsed meal items when fiber is not stored in DB. */
 export function estimateFiberG(meals: NutritionMeal[]): number {
   let total = 0;

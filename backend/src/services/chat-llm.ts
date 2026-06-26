@@ -11,6 +11,7 @@ import {
   CHAT_MEMORY_EXTRACT_PROMPT,
   CHAT_TRIAGE_SYSTEM_PROMPT,
 } from '../prompts';
+import { extractCatalogHints, getExerciseCatalogPromptSection } from './exercise-library';
 import { normalizeContextSlices, type ContextSlice } from './chat-context-retrieval';
 import { buildCoachApiMessages } from './coach-messages';
 import { isLlmConfigured, llmCoachModel, llmFastModel, logLlmError } from './llm-config';
@@ -52,19 +53,47 @@ async function structuredCall(
 export interface ChatTriageResult {
   plan: ChatPlan;
   contextSlices: ContextSlice[];
+  exerciseQuery?: string | null;
+  trainingDate?: string | null;
+}
+
+function parseExerciseQuery(raw: unknown): string | null {
+  if (raw == null) return null;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function parseTrainingDateField(raw: unknown): string | null {
+  if (raw == null || typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, 10);
+  if (trimmed.length !== 10 || trimmed[4] !== '-' || trimmed[7] !== '-') return null;
+  const d = new Date(trimmed + 'T12:00:00');
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== trimmed) return null;
+  return trimmed;
+}
+
+export interface TriageChatTurnOptions {
+  anchorDate?: string;
 }
 
 /** Fast LLM triage — pipeline plan + context slices to retrieve. */
 export async function triageChatTurn(
   message: string,
-  chatHistory: ChatMessageRow[]
+  chatHistory: ChatMessageRow[],
+  opts?: TriageChatTurnOptions
 ): Promise<ChatTriageResult> {
-  if (!isLlmConfigured()) return { plan: 'both', contextSlices: [] };
+  if (!isLlmConfigured()) {
+    return { plan: 'coach', contextSlices: [], exerciseQuery: null, trainingDate: null };
+  }
 
   const recent = recentSnippet(chatHistory);
+  const dateLine = opts?.anchorDate
+    ? `Athlete local date (today): ${opts.anchorDate}\n\n`
+    : '';
   const userContent = recent
-    ? `Recent chat:\n${recent}\n\n---\nUser message now:\n${message}`
-    : `User message:\n${message}`;
+    ? `${dateLine}Recent chat:\n${recent}\n\n---\nUser message now:\n${message}`
+    : `${dateLine}User message:\n${message}`;
 
   try {
     const raw = await structuredCall(
@@ -77,13 +106,15 @@ export async function triageChatTurn(
     );
     const plan = raw.plan;
     const contextSlices = normalizeContextSlices(raw.context_slices);
+    const exerciseQuery = parseExerciseQuery(raw.exercise_query);
+    const trainingDate = parseTrainingDateField(raw.training_date);
     if (plan === 'coach' || plan === 'actions' || plan === 'both') {
-      return { plan, contextSlices };
+      return { plan, contextSlices, exerciseQuery, trainingDate };
     }
   } catch (err) {
     logLlmError('chat-triage', err);
   }
-  return { plan: 'both', contextSlices: [] };
+  return { plan: 'coach', contextSlices: [], exerciseQuery: null, trainingDate: null };
 }
 
 /** @deprecated Use triageChatTurn */
@@ -241,7 +272,8 @@ export async function callActionLlm(
   contextBlock: string,
   chatHistory: ChatMessageRow[],
   message: string,
-  parallelCoach: boolean
+  parallelCoach: boolean,
+  userId?: string
 ): Promise<Record<string, unknown>> {
   const userContent = [
     parallelCoach
@@ -254,10 +286,17 @@ export async function callActionLlm(
     `User message:\n${message}`,
   ].join('\n');
 
+  const catalog = await getExerciseCatalogPromptSection({
+    hints: extractCatalogHints(message),
+    userId,
+    limit: 50,
+  });
+  const systemPrompt = `${CHAT_ACTION_SYSTEM_PROMPT}\n\n${catalog}`;
+
   return structuredCall(
     'chat-action',
     llmFastModel(),
-    CHAT_ACTION_SYSTEM_PROMPT,
+    systemPrompt,
     userContent,
     CHAT_ACTION_SCHEMA,
     'chat-action'
@@ -275,7 +314,8 @@ export async function runChatLlmPipeline(
   triage: ChatTriageResult,
   message: string,
   contextBlock: string,
-  chatHistory: ChatMessageRow[]
+  chatHistory: ChatMessageRow[],
+  userId?: string
 ): Promise<ChatLlmBundle> {
   const { plan } = triage;
 
@@ -285,13 +325,13 @@ export async function runChatLlmPipeline(
   }
 
   if (plan === 'actions') {
-    const action = await callActionLlm(contextBlock, chatHistory, message, false);
+    const action = await callActionLlm(contextBlock, chatHistory, message, false, userId);
     return { plan, action };
   }
 
   const [coach, action] = await Promise.all([
     callCoachLlm(contextBlock, chatHistory, message),
-    callActionLlm(contextBlock, chatHistory, message, true),
+    callActionLlm(contextBlock, chatHistory, message, true, userId),
   ]);
   return { plan, coach, action };
 }

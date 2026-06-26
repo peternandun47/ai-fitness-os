@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { api, NutritionDayResponse } from '../lib/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { api, NutritionDayResponse, NutritionHistoryResponse } from '../lib/api';
 import { MacroBar } from '../components/MacroBar';
 import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
 import { Alert } from '../components/ui/Alert';
 import { Panel } from '../components/ui/Panel';
 import { formatDayType } from '../components/training/utils';
+import { NutritionHero } from '../components/nutrition/NutritionHero';
+import { NutritionViewTabs, type NutritionView } from '../components/nutrition/NutritionViewTabs';
+import { NutritionWeeklySection } from '../components/nutrition/NutritionWeeklySection';
+import {
+  buildNutritionWeekBuckets,
+  nutritionDashboardHistoryRange,
+  weekStartMonday,
+} from '../components/nutrition/nut-weekly';
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'] as const;
 
@@ -51,7 +59,7 @@ function NutHeroMetric({
   value: number;
   unit: string;
   sub: string;
-  accent: 'calories' | 'protein';
+  accent: 'cal' | 'protein';
 }) {
   return (
     <div className={`nut-hero-metric nut-hero-metric-${accent}`}>
@@ -68,9 +76,12 @@ function NutHeroMetric({
 export default function NutritionDayPage() {
   const { date: dateParam } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const date = dateParam ?? new Date().toISOString().split('T')[0];
+  const view: NutritionView = searchParams.get('view') === 'weekly' ? 'weekly' : 'daily';
 
   const [data, setData] = useState<NutritionDayResponse | null>(null);
+  const [history, setHistory] = useState<NutritionHistoryResponse | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
   const [mealType, setMealType] = useState<(typeof MEALS)[number]>('lunch');
@@ -84,6 +95,36 @@ export default function NutritionDayPage() {
     setError('');
   }, [date]);
 
+  const loadHistory = useCallback(async () => {
+    const range = nutritionDashboardHistoryRange();
+    setHistory(await api.getNutritionHistory({ start: range.start, end: range.end }));
+  }, []);
+
+  const setView = (next: NutritionView) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'weekly') {
+      params.set('view', 'weekly');
+      setSearchParams(params);
+      return;
+    }
+    params.delete('view');
+    const base = dateParam ? `/food/${date}` : '/food';
+    const search = params.toString();
+    navigate({ pathname: base, search: search ? `?${search}` : '' });
+  };
+
+  const weeks = useMemo(
+    () => (history ? buildNutritionWeekBuckets(history.days, 8) : []),
+    [history]
+  );
+
+  const weeklyCalorieTarget = useMemo(() => {
+    if (data?.targets.caloriesKcal) return data.targets.caloriesKcal;
+    const ws = weekStartMonday(date);
+    const day = history?.days.find((d) => d.date >= ws && d.caloriesTarget > 0);
+    return day?.caloriesTarget ?? null;
+  }, [data?.targets.caloriesKcal, date, history?.days]);
+
   useEffect(() => {
     let cancelled = false;
     void loadDay().catch((e) => {
@@ -93,6 +134,16 @@ export default function NutritionDayPage() {
       cancelled = true;
     };
   }, [loadDay]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadHistory().catch(() => {
+      if (!cancelled) setHistory(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadHistory]);
 
   useEffect(() => {
     if (!data?.isToday) return;
@@ -129,9 +180,16 @@ export default function NutritionDayPage() {
   };
 
   if (error) return <Alert tone="error">{error}</Alert>;
-  if (!data) {
+  if (view === 'weekly' && !history) {
     return (
-      <div className="ui-page nut-page">
+      <div className="ui-page nut-page nut-page-ambient">
+        <div className="nut-skeleton" aria-hidden />
+      </div>
+    );
+  }
+  if (view === 'daily' && !data) {
+    return (
+      <div className="ui-page nut-page nut-page-ambient">
         <div className="nut-skeleton" aria-hidden />
       </div>
     );
@@ -139,53 +197,64 @@ export default function NutritionDayPage() {
 
   const tomorrow = shiftDate(date, 1);
   const todayIso = new Date().toISOString().split('T')[0];
+  const isWeekly = view === 'weekly';
 
   return (
-    <div className="ui-page nut-page">
+    <div className="ui-page nut-page nut-page-ambient">
       <PageHeader
         eyebrow="Nutrition"
-        title={formatDateLabel(data.date, data.isToday)}
+        title={isWeekly ? 'Weekly intake' : formatDateLabel(data!.date, data!.isToday)}
         subtitle={
-          <>
-            {data.targets.caloriesKcal.toLocaleString()} kcal budget · {data.targets.proteinG}g protein target
-            {data.targets.adjustmentReason ? ` · ${data.targets.adjustmentReason}` : ''}
-          </>
+          isWeekly ? (
+            <>8-week calorie trends · protein hit rate · tap any day for meal detail</>
+          ) : (
+            <>
+              {data!.targets.caloriesKcal.toLocaleString()} kcal budget · {data!.targets.proteinG}g protein target
+              {data!.targets.adjustmentReason ? ` · ${data!.targets.adjustmentReason}` : ''}
+            </>
+          )
         }
         chips={
-          <>
-            <MetaChip tone={dayTypeTone(data.dayType)}>{dayTypeLabel(data.dayType)}</MetaChip>
-            {data.totals.mealCount > 0 && (
-              <MetaChip tone="neutral">{data.totals.mealCount} meals logged</MetaChip>
-            )}
-          </>
+          isWeekly ? (
+            <MetaChip tone="good">Last 8 weeks</MetaChip>
+          ) : (
+            <>
+              <MetaChip tone={dayTypeTone(data!.dayType)}>{dayTypeLabel(data!.dayType)}</MetaChip>
+              {data!.totals.mealCount > 0 && (
+                <MetaChip tone="neutral">{data!.totals.mealCount} meals logged</MetaChip>
+              )}
+            </>
+          )
         }
         actions={
           <div className="nut-header-actions">
-            <div className="ui-date-nav" role="group" aria-label="Change day">
-              <button
-                type="button"
-                className="ui-btn ui-btn-sm ui-date-btn"
-                onClick={() => navigate(`/food/${shiftDate(date, -1)}`)}
-                aria-label="Previous day"
-              >
-                ←
-              </button>
-              {!data.isToday && (
-                <button type="button" className="ui-btn ui-btn-sm ui-date-btn" onClick={() => navigate('/food')}>
-                  Today
+            <NutritionViewTabs view={view} onChange={setView} />
+            {!isWeekly && (
+              <div className="ui-date-nav" role="group" aria-label="Change day">
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-sm ui-date-btn"
+                  onClick={() => navigate(`/food/${shiftDate(date, -1)}`)}
+                  aria-label="Previous day"
+                >
+                  ←
                 </button>
-              )}
-              <button
-                type="button"
-                className="ui-btn ui-btn-sm ui-date-btn"
-                onClick={() => navigate(`/food/${tomorrow}`)}
-                disabled={tomorrow > todayIso}
-                aria-label="Next day"
-              >
-                →
-              </button>
-            </div>
-            <HeaderLink to="/food/history">History</HeaderLink>
+                {!data!.isToday && (
+                  <button type="button" className="ui-btn ui-btn-sm ui-date-btn" onClick={() => navigate('/food')}>
+                    Today
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-sm ui-date-btn"
+                  onClick={() => navigate(`/food/${tomorrow}`)}
+                  disabled={tomorrow > todayIso}
+                  aria-label="Next day"
+                >
+                  →
+                </button>
+              </div>
+            )}
             <HeaderLink to="/chat" primary>
               Log with Coach
             </HeaderLink>
@@ -193,6 +262,61 @@ export default function NutritionDayPage() {
         }
       />
 
+      {isWeekly ? (
+        <>
+          <div className="nut-top-bento">
+            <NutritionHero weeks={weeks} weeklyCalorieTarget={weeklyCalorieTarget} />
+          </div>
+          <div className="nut-bento">
+            <NutritionWeeklySection history={history!} />
+          </div>
+        </>
+      ) : (
+        <DailyNutritionBody
+          data={data!}
+          text={text}
+          setText={setText}
+          mealType={mealType}
+          setMealType={setMealType}
+          logging={logging}
+          log={log}
+          logResult={logResult}
+          examples={examples}
+          expandedMeals={expandedMeals}
+          toggleMeal={toggleMeal}
+        />
+      )}
+    </div>
+  );
+}
+
+function DailyNutritionBody({
+  data,
+  text,
+  setText,
+  mealType,
+  setMealType,
+  logging,
+  log,
+  logResult,
+  examples,
+  expandedMeals,
+  toggleMeal,
+}: {
+  data: NutritionDayResponse;
+  text: string;
+  setText: (v: string) => void;
+  mealType: (typeof MEALS)[number];
+  setMealType: (v: (typeof MEALS)[number]) => void;
+  logging: boolean;
+  log: () => Promise<void>;
+  logResult: string | null;
+  examples: string[];
+  expandedMeals: Set<string>;
+  toggleMeal: (id: string) => void;
+}) {
+  return (
+    <>
       {data.isToday && (
         <section className="ui-coach-strip">
           <div className="ui-coach-strip-copy">
@@ -212,7 +336,7 @@ export default function NutritionDayPage() {
             value={data.totals.caloriesRemaining}
             unit="kcal"
             sub={`${data.totals.caloriesEaten.toLocaleString()} of ${data.targets.caloriesKcal.toLocaleString()} eaten`}
-            accent="calories"
+            accent="cal"
           />
           <NutHeroMetric
             label="Protein left"
@@ -419,6 +543,6 @@ export default function NutritionDayPage() {
           )}
         </Panel>
       )}
-    </div>
+    </>
   );
 }

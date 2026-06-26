@@ -1,6 +1,6 @@
 export function TrainingSkeleton({ variant = 'daily' }: { variant?: 'daily' | 'history' }) {
   return (
-    <div className="ui-page trn-page">
+    <div className="ui-page trn-page trn-page-ambient">
       <div className="trn-skeleton-header">
         <div style={{ flex: 1 }}>
           <div className="skeleton skeleton-eyebrow" />
@@ -22,19 +22,17 @@ export function TrainingSkeleton({ variant = 'daily' }: { variant?: 'daily' | 'h
 
       <div
         className="skeleton trn-skeleton-block"
-        style={variant === 'daily' ? { minHeight: 108, borderRadius: 'var(--radius-hero)' } : undefined}
+        style={{ minHeight: 72, borderRadius: 'var(--radius-hero)' }}
       />
 
-      {variant === 'history' && (
-        <div className="skeleton" style={{ height: 36, borderRadius: 8 }} />
-      )}
-
-      <div className={variant === 'daily' ? 'trn-skeleton-grid' : ''}>
-        <div className="skeleton" style={{ height: variant === 'daily' ? 380 : 420, borderRadius: 10 }} />
-        {variant === 'daily' && (
-          <div className="skeleton" style={{ height: 260, borderRadius: 10 }} />
-        )}
+      <div className="trn-top-bento">
+        <div className="skeleton" style={{ height: 220, borderRadius: 'var(--radius-hero)' }} />
+        <div className="skeleton" style={{ height: 260, borderRadius: 'var(--radius-hero)' }} />
       </div>
+
+      <div className="skeleton" style={{ height: 280, borderRadius: 10 }} />
+
+      <div className="skeleton" style={{ height: 320, borderRadius: 10 }} />
     </div>
   );
 }

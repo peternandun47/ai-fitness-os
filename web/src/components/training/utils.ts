@@ -1,5 +1,5 @@
 import type { TrainingActivityDetail } from '../../lib/api';
-import { parseLocalTimeFragment, titleCaseWords, underscoreToSpace } from '../../lib/string-utils';
+import { formatLabelFromKey, parseLocalTimeFragment, titleCaseWords, underscoreToSpace } from '../../lib/string-utils';
 
 export function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -32,6 +32,14 @@ export function formatDayLabel(iso: string): string {
 
 export function formatWeekday(iso: string): string {
   return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' });
+}
+
+const WEEKDAY_TONE_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+
+/** CSS class for per-weekday color in weekly strength / activity grids. */
+export function weeklyDayToneClass(isoDate: string): string {
+  const day = new Date(isoDate + 'T12:00:00').getDay();
+  return `trn-weekly-day-${WEEKDAY_TONE_NAMES[day]}`;
 }
 
 export function formatDayNum(iso: string): string {
@@ -103,6 +111,10 @@ export function activityStats(activity: TrainingActivityDetail) {
     formatActivityTime(activity.whoop?.startTimeLocal) ??
     formatActivityTime(activity.workout?.startedAt);
   return { duration, strain, hr, kcal, distance, time };
+}
+
+export function formatExerciseDisplayName(name: string, _canonicalId?: string | null): string {
+  return formatLabelFromKey(name);
 }
 
 export function capitalizeWords(s: string): string {

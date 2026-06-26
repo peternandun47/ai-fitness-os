@@ -8,10 +8,29 @@ import {
 import type { RunningDashboard } from '../services/running-dashboard';
 
 describe('normalizeContextSlices', () => {
-  it('filters invalid and caps at 3', () => {
+  it('filters invalid and caps at 5', () => {
     expect(
-      normalizeContextSlices(['running', 'bogus', 'nutrition_week', 'lift_progression', 'training_history'])
-    ).toEqual(['running', 'nutrition_week', 'lift_progression']);
+      normalizeContextSlices([
+        'running',
+        'bogus',
+        'nutrition_week',
+        'lift_progression',
+        'exercise_history',
+        'training_history',
+        'training_day',
+      ])
+    ).toEqual(['running', 'nutrition_week', 'lift_progression', 'exercise_history', 'training_history']);
+  });
+
+  it('accepts exercise_history slice', () => {
+    expect(normalizeContextSlices(['exercise_history'])).toEqual(['exercise_history']);
+  });
+
+  it('accepts training_day slice', () => {
+    expect(normalizeContextSlices(['training_day', 'exercise_history'])).toEqual([
+      'training_day',
+      'exercise_history',
+    ]);
   });
 });
 
@@ -48,6 +67,7 @@ describe('formatNutritionHistoryForChat', () => {
             proteinEaten: 160,
             fatEaten: 70,
             carbsEaten: 200,
+            fiberEaten: 18,
             caloriesTarget: 2400,
             proteinTarget: 180,
             proteinHit: true,

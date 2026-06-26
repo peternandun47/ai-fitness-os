@@ -1,4 +1,3 @@
-import '../load-env';
 import { Router, Request, Response } from 'express';
 import { parseLogMealPayload, type LogMealPayload } from '@ai-fitness-os/shared';
 import { v4 as uuidv4 } from 'uuid';
@@ -26,7 +25,9 @@ import { buildTodayDashboard } from '../services/today-dashboard';
 import { resolveAthleteLocalDate } from '../utils/athlete-date';
 import { getNutritionDay, getNutritionHistory, nutritionHistoryPresetDays } from '../services/nutrition';
 import { buildTrainingDay, buildTrainingHistory } from '../services/training-dashboard';
+import { buildTrainingDashboard } from '../services/training-strength-dashboard';
 import { buildRunningDashboard } from '../services/running-dashboard';
+import { mifflinStJeorTdee, proteinTarget } from '../services/calculations';
 import { listWearableProviders, importWearableForSetup, type WearableProviderId } from '../services/wearable-import';
 import { getIntegrationsBoard } from '../services/integrations';
 import {
@@ -54,16 +55,32 @@ import {
 } from '../services/strava';
 import { syncWhoopIfStale } from '../services/whoop-poll';
 import { syncStravaIfStale } from '../services/strava-poll';
-import { mifflinStJeorTdee, proteinTarget } from '../services/calculations';
+import {
+  createUserCustomExercise,
+  searchExercisesForUser,
+} from '../services/exercise-library';
+import {
+  getExerciseHistory,
+  listRecentLoggedExercises,
+  summarizeExerciseProgression,
+  suggestNextPrescription,
+} from '../services/exercise-history';
 import type { DayType } from '@ai-fitness-os/shared';
 import { isLlmConfigured, llmModel } from '../services/llm-config';
 import { productionAuthGuard, isProduction } from '../middleware/production-auth';
+import { sessionAuthMiddleware, type AuthenticatedRequest } from '../middleware/session-auth';
+import authRouter from './auth';
 
 const router = Router();
 
+router.use(sessionAuthMiddleware);
+router.use('/auth', authRouter);
 router.use(productionAuthGuard);
 
 async function resolveUserId(req: Request): Promise<string> {
+  const authReq = req as AuthenticatedRequest;
+  if (authReq.sessionUserId) return authReq.sessionUserId;
+
   const headerId = req.headers['x-user-id'] as string;
   if (headerId) {
     const existing = await queryOne<{ id: string }>('SELECT id FROM users WHERE id = $1', [headerId]);
@@ -93,25 +110,6 @@ router.get('/health', (_req, res) => {
       model: llmConfigured ? llmModel() : null,
     },
   });
-});
-
-router.post('/auth/demo', async (_req, res) => {
-  const user = await queryOne<{ id: string; email: string; name: string }>(
-    "SELECT id, email, name FROM users WHERE email = 'demo@aifitness.os'"
-  );
-  if (!user) return res.status(404).json({ error: 'Run db:seed first' });
-  res.json({ userId: user.id, email: user.email, name: user.name });
-});
-
-router.post('/auth/session', async (_req, res) => {
-  const id = uuidv4();
-  const email = `user-${id.slice(0, 8)}@aifitness.os`;
-  await query(
-    `INSERT INTO users (id, email, name) VALUES ($1, $2, $3)`,
-    [id, email, '']
-  );
-  await query(`INSERT INTO user_profile_constraints (user_id) VALUES ($1)`, [id]);
-  res.json({ userId: id, email, isNew: true });
 });
 
 router.get('/today', async (req, res) => {
@@ -160,6 +158,17 @@ router.get('/training/history', async (req, res) => {
     res.json(await buildTrainingHistory(userId, endDate, { days, from, to }));
   } catch (e) {
     res.status(400).json({ error: String(e) });
+  }
+});
+
+router.get('/training/dashboard', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const endDate = await resolveAthleteLocalDate(userId, { queryDate: req.query.date as string | undefined });
+    const days = req.query.days != null ? Number(req.query.days) : 90;
+    res.json(await buildTrainingDashboard(userId, endDate.slice(0, 10), days));
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
   }
 });
 
@@ -254,6 +263,98 @@ router.get('/workout/recent-examples', async (req, res) => {
     res.json({ examples });
   } catch (e) {
     res.status(500).json({ error: String(e) });
+  }
+});
+
+router.get('/exercises/search', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const q = String(req.query.q ?? '').trim();
+    const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50);
+    if (!q) return res.status(400).json({ error: 'q query parameter required' });
+
+    const results = await searchExercisesForUser(userId, q, limit);
+    res.json({
+      query: q,
+      count: results.length,
+      exercises: results.map((ex) => ({
+        id: ex.id,
+        name: ex.name,
+        muscleGroups: ex.muscleGroups,
+        movementPattern: ex.movementPattern,
+        equipment: ex.equipment,
+        fatigueWeight: ex.fatigueWeight,
+        isCustom: ex.isCustom ?? false,
+      })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.get('/exercises/recent', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 15, 1), 30);
+    const exercises = await listRecentLoggedExercises(userId, limit);
+    res.json({ exercises });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.get('/exercises/history', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const q = String(req.query.q ?? '').trim();
+    if (!q) return res.status(400).json({ error: 'q query parameter required' });
+
+    const beforeDate = String(req.query.date ?? '').slice(0, 10) || undefined;
+    const limitSessions = Math.min(Math.max(Number(req.query.limit) || 12, 1), 24);
+    const weeks = Math.min(Math.max(Number(req.query.weeks) || 52, 4), 104);
+
+    const history = await getExerciseHistory(userId, q, { beforeDate, limitSessions, weeks });
+    const summary = summarizeExerciseProgression(history.sessions);
+    const prescription = suggestNextPrescription(summary);
+
+    res.json({ history, summary, prescription });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+router.post('/exercises/custom', async (req, res) => {
+  try {
+    const userId = await resolveUserId(req);
+    const body = req.body as {
+      name?: string;
+      muscleGroups?: string[];
+      movementPattern?: string;
+      equipment?: string;
+      fatigueWeight?: number;
+      aliases?: string[];
+    };
+
+    if (!body.name?.trim()) {
+      return res.status(400).json({ error: 'name is required' });
+    }
+
+    const exercise = await createUserCustomExercise(userId, {
+      name: body.name,
+      muscleGroups: body.muscleGroups,
+      movementPattern: body.movementPattern,
+      equipment: body.equipment,
+      fatigueWeight: body.fatigueWeight,
+      aliases: body.aliases,
+    });
+
+    res.status(201).json({ exercise });
+  } catch (e) {
+    const message = String(e);
+    if (message.includes('unique') || message.includes('duplicate')) {
+      return res.status(409).json({ error: 'You already have a custom exercise with that name' });
+    }
+    res.status(500).json({ error: message });
   }
 });
 

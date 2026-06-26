@@ -17,6 +17,7 @@ import { buildRecommendationInputFromState } from './wearable-coaching';
 import type { ExerciseProgression } from './workout-parser';
 import { formatExerciseProgressionNotes } from './workout-parser';
 import type { StravaSessionLink, WhoopWorkoutLink } from './activity-wearable-sync';
+import { formatWorkoutClarificationMessage } from './exercise-library';
 
 export type LogChannel = 'chat' | 'form';
 export type LogIntentType = 'food_log' | 'workout_log' | 'soreness_log';
@@ -250,6 +251,12 @@ export async function logWorkoutWithCoachSync(
 ) {
   const channel = options?.channel ?? 'form';
   const result = await logWorkoutFromText(userId, text, mealSource(channel));
+
+  if (!result.ok) {
+    const message = formatWorkoutClarificationMessage(result.needsClarification);
+    return { ...result, message, logged: false as const };
+  }
+
   const message = formatWorkoutLogMessage(
     result.session,
     result.whoopLink,
@@ -273,7 +280,7 @@ export async function logWorkoutWithCoachSync(
     { includeUserMessage: channel === 'form' }
   );
 
-  return { ...result, message };
+  return { ...result, message, logged: true as const };
 }
 
 /** Log soreness from free text (chat). */

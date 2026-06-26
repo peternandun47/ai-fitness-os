@@ -127,6 +127,24 @@ export const api = {
     const q = params.toString();
     return request<TrainingHistoryResponse>(`/training/history${q ? `?${q}` : ''}`);
   },
+  getTrainingDashboard: (opts?: { days?: number; date?: string }) => {
+    const params = new URLSearchParams();
+    if (opts?.days != null) params.set('days', String(opts.days));
+    if (opts?.date) params.set('date', opts.date);
+    const q = params.toString();
+    return request<TrainingDashboardResponse>(`/training/dashboard${q ? `?${q}` : ''}`);
+  },
+  getExerciseHistory: (opts: { q: string; date?: string; limit?: number; weeks?: number }) => {
+    const params = new URLSearchParams({ q: opts.q });
+    if (opts.date) params.set('date', opts.date);
+    if (opts.limit != null) params.set('limit', String(opts.limit));
+    if (opts.weeks != null) params.set('weeks', String(opts.weeks));
+    return request<ExerciseHistoryResponse>(`/exercises/history?${params}`);
+  },
+  getRecentLoggedExercises: (limit = 15) =>
+    request<{ exercises: RecentLoggedExercise[] }>(`/exercises/recent?limit=${limit}`),
+  searchExercises: (q: string, limit = 20) =>
+    request<ExerciseSearchResponse>(`/exercises/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   getChatBootstrap: () => request<ChatBootstrapResponse>('/chat/bootstrap'),
   getFoodRecentExamples: () => request<{ examples: string[] }>('/food/recent-examples'),
   getNutritionDay: (date?: string) =>
@@ -269,6 +287,7 @@ export interface TrainingSetDetail {
 
 export interface TrainingExerciseDetail {
   name: string;
+  canonicalId?: string | null;
   muscleGroups: string[];
   sets: TrainingSetDetail[];
 }
@@ -369,6 +388,7 @@ export interface TrainingDayResponse {
     avgFatigue: number | null;
     cardioMinutes: number;
     cardioDistanceKm: number;
+    runWalkSessions: number;
   };
   activities: TrainingActivityDetail[];
 }
@@ -397,6 +417,208 @@ export interface TrainingHistoryResponse {
     cardioDistanceKm: number;
     avgStrain: number | null;
   };
+}
+
+export type MuscleDisplayBucket =
+  | 'legs'
+  | 'chest'
+  | 'back'
+  | 'shoulders'
+  | 'biceps'
+  | 'triceps'
+  | 'abs';
+
+export interface MuscleBucketStats {
+  bucket: MuscleDisplayBucket;
+  label: string;
+  sets: number;
+  volumeKg: number;
+  sessions: number;
+}
+
+export interface TrainingPeriodStats {
+  strengthSessions: number;
+  totalVolumeKg: number;
+  totalSets: number;
+  liftingMin: number;
+  cardioMinutes: number;
+  activityCount: number;
+  avgFatigue: number | null;
+}
+
+export interface TrainingWeekOverWeek {
+  volumeKgDelta: number;
+  sessionsDelta: number;
+  liftingMinDelta: number;
+  setsDelta: number;
+  volumeChangePct: number | null;
+}
+
+export interface TrainingWeeklyTarget {
+  volumeKgGoal: number | null;
+  volumeKgRemaining: number | null;
+  sessionsGoal: number | null;
+  volumeGoalNote: string;
+}
+
+export interface TrainingWeekDaySession {
+  date: string;
+  title: string;
+  volumeKg: number;
+  sets: number;
+  durationMin: number;
+  startTime: string | null;
+}
+
+export interface TrainingWeekExerciseSet {
+  setNumber: number;
+  reps: number | null;
+  loadKg: number | null;
+  volumeKg: number;
+  isWarmup: boolean;
+}
+
+export interface TrainingWeekDayExercise {
+  date: string;
+  workoutId: string;
+  name: string;
+  canonicalId: string | null;
+  muscleGroups?: string[];
+  sets: number;
+  volumeKg: number;
+  topLoadKg: number | null;
+  topReps: number | null;
+  durationMin: number;
+  startTime: string | null;
+  setRows: TrainingWeekExerciseSet[];
+}
+
+export interface TrainingActivityStats {
+  sessions: number;
+  durationMin: number;
+  distanceKm: number;
+}
+
+export interface TrainingWeekActivity {
+  date: string;
+  title: string;
+  durationMin: number;
+  distanceKm: number | null;
+  stravaId: number | null;
+}
+
+export interface TrainingWeekBucket {
+  weekStart: string;
+  strengthSessions: number;
+  totalVolumeKg: number;
+  totalSets: number;
+  liftingMin: number;
+  activity: TrainingActivityStats;
+  muscleBuckets: MuscleBucketStats[];
+  volumeDeltaKg: number | null;
+  daySessions: TrainingWeekDaySession[];
+  dayExercises: TrainingWeekDayExercise[];
+  activities: TrainingWeekActivity[];
+}
+
+export interface TrainingDashboardResponse {
+  endDate: string;
+  rangeDays: number;
+  hasStrengthData: boolean;
+  thisWeek: TrainingPeriodStats;
+  lastWeek: TrainingPeriodStats;
+  weekOverWeek: TrainingWeekOverWeek;
+  thisWeekMuscles: MuscleBucketStats[];
+  lastWeekMuscles: MuscleBucketStats[];
+  weeklyTarget: TrainingWeeklyTarget;
+  progressInsight: string;
+  weeklyVolume: TrainingWeekBucket[];
+  fourWeekAvgVolumeKg: number | null;
+}
+
+export interface ExerciseSetRecord {
+  setNumber: number;
+  reps: number | null;
+  loadKg: number | null;
+  rpe: number | null;
+  isWarmup: boolean;
+  isFailure: boolean;
+  isDropSet: boolean;
+}
+
+export interface ExerciseSessionRecord {
+  date: string;
+  workoutId: string;
+  workoutType: string;
+  exerciseName: string;
+  canonicalId: string | null;
+  sets: ExerciseSetRecord[];
+  workingSets: ExerciseSetRecord[];
+  topWorkingSet: { loadKg: number; reps: number; rpe: number | null } | null;
+  workingVolumeKg: number;
+}
+
+export interface ExerciseHistoryResult {
+  query: string;
+  canonicalId: string | null;
+  displayName: string;
+  matchedBy: 'catalog' | 'canonical_id' | 'name' | 'none';
+  sessions: ExerciseSessionRecord[];
+}
+
+export interface ExerciseProgressionSummary {
+  sessionCount: number;
+  lastSession: ExerciseSessionRecord | null;
+  previousSession: ExerciseSessionRecord | null;
+  olderSession: ExerciseSessionRecord | null;
+  bestTopSet: {
+    loadKg: number;
+    reps: number;
+    date: string;
+    estimated1Rm: number | null;
+  } | null;
+  topSetTrend: 'up' | 'down' | 'flat' | 'insufficient_data';
+  volumeTrendPct: number | null;
+}
+
+export type PrescriptionStrategy = 'add_load' | 'add_reps' | 'maintain' | 'deload' | 'first_session';
+
+export interface ExercisePrescription {
+  strategy: PrescriptionStrategy;
+  targetLoadKg: number | null;
+  targetRepsMin: number;
+  targetRepsMax: number;
+  targetSets: number;
+  rationale: string;
+}
+
+export interface ExerciseHistoryResponse {
+  history: ExerciseHistoryResult;
+  summary: ExerciseProgressionSummary;
+  prescription: ExercisePrescription;
+}
+
+export interface RecentLoggedExercise {
+  displayName: string;
+  canonicalId: string | null;
+  lastDate: string;
+  query: string;
+}
+
+export interface ExerciseSearchResult {
+  id: string;
+  name: string;
+  muscleGroups: string[];
+  movementPattern: string;
+  equipment: string;
+  fatigueWeight: number;
+  isCustom: boolean;
+}
+
+export interface ExerciseSearchResponse {
+  query: string;
+  count: number;
+  exercises: ExerciseSearchResult[];
 }
 
 export interface RunningHighlight {
@@ -1022,6 +1244,7 @@ export interface NutritionHistoryDay {
   proteinEaten: number;
   fatEaten: number;
   carbsEaten: number;
+  fiberEaten: number;
   caloriesTarget: number;
   proteinTarget: number;
   proteinHit: boolean;

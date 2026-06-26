@@ -28,6 +28,8 @@ import {
 
   isStrengthWhoopSport,
 
+  isStrengthStravaSport,
+
   isWhoopCardioSport,
 
   looksLikeCardioText,
@@ -476,11 +478,13 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
     const session = input.stravaSessions[si];
 
+    const kind = isStrengthStravaSport(session.sport) ? 'strength' : 'cardio';
+
     activities.push({
 
       id: `strava-${session.stravaId ?? si}`,
 
-      kind: 'cardio',
+      kind,
 
       sources: ['strava'],
 

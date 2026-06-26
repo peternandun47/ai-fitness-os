@@ -1,24 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import { activityHasExpandableDetail } from '../components/training/activity-detail-utils';
 import { ActivityFeed } from '../components/training/ActivityFeed';
-import { LoadHero, LoadStatGrid, StatTile } from '../components/training/LoadHero';
-import { TrainingCoachPanel } from '../components/training/TrainingCoachPanel';
+import { TrainingCoachCard, trainingCoachPrefill } from '../components/training/TrainingCoachCard';
+import { TrainingHeader } from '../components/training/TrainingHeader';
+import { TrainingHero } from '../components/training/TrainingHero';
+import { TrainingWeeklySection } from '../components/training/TrainingWeeklySection';
+import { LogComposer } from '../components/training/LogComposer';
 import { TrainingSkeleton } from '../components/TrainingSkeleton';
-import { addDays, formatDateLong, formatDayType, todayIso } from '../components/training/utils';
-import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+import { addDays, formatDateLong, todayIso } from '../components/training/utils';
 import { Alert } from '../components/ui/Alert';
 import { Panel } from '../components/ui/Panel';
-
-function formatPageTitle(iso: string, isToday: boolean): string {
-  if (isToday) return 'Today';
-  return formatDateLong(iso);
-}
 
 export default function WorkoutPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const date = searchParams.get('date')?.slice(0, 10) ?? todayIso();
   const [data, setData] = useState<Awaited<ReturnType<typeof api.getTrainingDay>> | null>(null);
+  const [dashboard, setDashboard] = useState<Awaited<ReturnType<typeof api.getTrainingDashboard>> | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
   const [logResult, setLogResult] = useState<string | null>(null);
@@ -27,11 +26,15 @@ export default function WorkoutPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const isToday = date === todayIso();
-  const tomorrow = addDays(date, 1);
 
   const load = useCallback(async () => {
     try {
-      setData(await api.getTrainingDay(date));
+      const [day, dash] = await Promise.all([
+        api.getTrainingDay(date),
+        api.getTrainingDashboard({ date, days: 90 }),
+      ]);
+      setData(day);
+      setDashboard(dash);
       setError('');
     } catch (e) {
       setError(String(e));
@@ -48,10 +51,12 @@ export default function WorkoutPage() {
 
   useEffect(() => {
     if (!data) return;
-    const liftIds = data.activities
-      .filter((a) => (a.workout?.exercises.length ?? 0) > 0)
+    const ids = data.activities
+      .filter(
+        (a) => (a.workout?.exercises.length ?? 0) > 0 || activityHasExpandableDetail(a)
+      )
       .map((a) => a.id);
-    setExpanded(new Set(liftIds));
+    setExpanded(new Set(ids));
   }, [data]);
 
   const setDate = (next: string) => {
@@ -85,127 +90,84 @@ export default function WorkoutPage() {
   };
 
   if (error) return <Alert tone="error">{error}</Alert>;
-  if (!data) return <TrainingSkeleton variant="daily" />;
+  if (!data || !dashboard) return <TrainingSkeleton variant="daily" />;
 
-  const heroTone = data.summary.activityCount === 0 ? 'rest' : data.dayType === 'leg' ? 'leg' : 'active';
-  const loadHeadline =
-    data.summary.activityCount > 0
-      ? `${data.summary.activityCount} session${data.summary.activityCount === 1 ? '' : 's'} · ${data.summary.totalVolumeKg.toLocaleString()} kg · ${data.summary.cardioMinutes} min cardio`
-      : undefined;
+  const feedTitle = isToday ? "Today's activities" : formatDateLong(data.date);
+  const coachPrefill = trainingCoachPrefill(data, dashboard);
 
   return (
-    <div className="ui-page trn-page">
-      <PageHeader
-        className="trn-page-header"
-        eyebrow="Training"
-        title={formatPageTitle(data.date, isToday)}
-        subtitle={
-          data.summary.activityCount === 0
-            ? 'No sessions yet. Log below or open Coach.'
-            : undefined
-        }
-        chips={
-          <>
-            <MetaChip tone={data.dayType === 'leg' ? 'leg' : 'neutral'}>
-              {formatDayType(data.dayType)}
-            </MetaChip>
-            {isToday && <MetaChip tone="sync">Live</MetaChip>}
-          </>
-        }
-        actions={
-          <div className="trn-header-actions">
-            <div className="ui-date-nav" role="group" aria-label="Change day">
-              <button
-                type="button"
-                className="ui-btn ui-btn-sm ui-date-btn"
-                onClick={() => setDate(addDays(date, -1))}
-                aria-label="Previous day"
-              >
-                ←
-              </button>
-              {!isToday && (
-                <button type="button" className="ui-btn ui-btn-sm ui-date-btn" onClick={() => setDate(todayIso())}>
-                  Today
-                </button>
-              )}
-              <button
-                type="button"
-                className="ui-btn ui-btn-sm ui-date-btn"
-                onClick={() => setDate(tomorrow)}
-                disabled={tomorrow > todayIso()}
-                aria-label="Next day"
-              >
-                →
-              </button>
-            </div>
-            <HeaderLink to="/workout/history">History</HeaderLink>
-            <HeaderLink to="/chat" primary>
-              Coach
-            </HeaderLink>
-          </div>
-        }
+    <div className="ui-page trn-page trn-page-ambient">
+      <TrainingHeader
+        day={data}
+        dashboard={dashboard}
+        onPrevDay={() => setDate(addDays(date, -1))}
+        onNextDay={() => setDate(addDays(date, 1))}
+        onToday={() => setDate(todayIso())}
       />
 
-      <LoadHero
-        tone={heroTone}
-        date={date}
-        isToday={isToday}
-        showDateRail={false}
-        compact
-        recovery={data.load.recovery}
-        strain={data.load.strain}
-        headline={loadHeadline}
-        stats={
-          <LoadStatGrid>
-            <StatTile label="Activities" value={String(data.summary.activityCount)} />
-            <StatTile
-              label="Volume"
-              value={data.summary.totalVolumeKg > 0 ? data.summary.totalVolumeKg.toLocaleString() : '0'}
-              unit="kg"
-              tone={data.summary.totalVolumeKg > 0 ? 'good' : 'neutral'}
-            />
-            <StatTile
-              label="Cardio"
-              value={String(data.summary.cardioMinutes)}
-              unit="min"
-              hint={data.summary.cardioDistanceKm > 0 ? `${data.summary.cardioDistanceKm} km` : undefined}
-            />
-            {data.load.activeCalories != null ? (
-              <StatTile label="WHOOP burn" value={String(Math.round(data.load.activeCalories))} unit="kcal" />
-            ) : data.load.hrvMs != null ? (
-              <StatTile label="HRV" value={String(Math.round(data.load.hrvMs))} unit="ms" />
-            ) : (
-              <StatTile
-                label="Fatigue"
-                value={data.summary.avgFatigue != null ? String(data.summary.avgFatigue) : 'n/a'}
-                unit="/10"
-              />
-            )}
-          </LoadStatGrid>
-        }
-      />
-
-      <div className="trn-grid">
+      <div className="trn-top-bento">
+        <TrainingHero data={dashboard} />
         <Panel
-          title={`Activities · ${data.activities.length}`}
-          action={data.activities.length > 0 ? '/workout/history' : undefined}
-          actionLabel={data.activities.length > 0 ? 'View history' : undefined}
-          accent="strain"
-          className="trn-panel-activities"
+          title="Coach"
+          accent="coach"
+          className="trn-bento-coach"
+          action="/chat"
+          actionLabel="Ask coach →"
+          actionState={{ prefill: coachPrefill }}
         >
-          <ActivityFeed activities={data.activities} expanded={expanded} onToggle={toggleExpanded} />
+          <TrainingCoachCard day={data} dashboard={dashboard} />
         </Panel>
-
-        <TrainingCoachPanel
-          text={text}
-          onChange={setText}
-          onSubmit={log}
-          logging={logging}
-          logResult={logResult}
-          examples={examples}
-          onExample={setText}
-        />
       </div>
+
+      <div className="trn-bento">
+        <TrainingWeeklySection data={dashboard} />
+      </div>
+
+      <details className="trn-feed-panel trn-bento-feed" open={data.activities.length > 0}>
+        <summary className="trn-feed-panel-summary">
+          <span className="trn-feed-panel-summary-main">
+            <span className="trn-feed-chevron" aria-hidden />
+            <span className="trn-feed-panel-title">{feedTitle}</span>
+          </span>
+          <span className="trn-feed-panel-meta">
+            {data.activities.length > 0
+              ? `${data.activities.length} activit${data.activities.length === 1 ? 'y' : 'ies'}`
+              : data.summary.runWalkSessions > 0
+                ? `${data.summary.runWalkSessions} on Running`
+                : 'No sessions'}
+          </span>
+        </summary>
+        <div className="trn-feed-panel-body">
+          <ActivityFeed
+            activities={data.activities}
+            expanded={expanded}
+            onToggle={toggleExpanded}
+            runWalkSessions={data.summary.runWalkSessions}
+          />
+        </div>
+      </details>
+
+      <details className="trn-feed-panel trn-log-panel">
+        <summary className="trn-feed-panel-summary">
+          <span className="trn-feed-panel-summary-main">
+            <span className="trn-feed-chevron" aria-hidden />
+            <span className="trn-feed-panel-title">Log session</span>
+          </span>
+          <span className="trn-feed-panel-meta">Coach parser</span>
+        </summary>
+        <div className="trn-feed-panel-body">
+          <p className="trn-log-lead">Describe sets in plain language — volume and fatigue parse automatically.</p>
+          <LogComposer
+            text={text}
+            onChange={setText}
+            onSubmit={log}
+            logging={logging}
+            logResult={logResult}
+            examples={examples}
+            onExample={setText}
+          />
+        </div>
+      </details>
     </div>
   );
 }

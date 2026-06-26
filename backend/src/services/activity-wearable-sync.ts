@@ -342,6 +342,42 @@ export function findStravaIndexForLogged(
   );
 }
 
+export function isStrengthStravaSport(sport: string): boolean {
+  return sportFamily(sport) === 'strength';
+}
+
+export function loggedStrengthOverlapsStrava(
+  logged: LoggedWorkoutForMatch,
+  session: CardioSession
+): boolean {
+  if (!isStrengthStravaSport(session.sport)) return false;
+
+  const loggedDur = loggedDurationMin(logged);
+  if (loggedDur != null && loggedDur > 0 && session.durationMin > 0) {
+    const diff = Math.abs(loggedDur - session.durationMin);
+    if (diff > durationTolerance(loggedDur, session.durationMin)) return false;
+  }
+
+  return timeCloseEnough(logged.started_at, session.startTimeLocal);
+}
+
+export function findStravaIndexForLoggedStrength(
+  logged: LoggedWorkoutForMatch,
+  stravaSessions: CardioSession[],
+  alreadyMatched: Set<number>
+): number {
+  const candidates: number[] = [];
+  for (let i = 0; i < stravaSessions.length; i++) {
+    if (alreadyMatched.has(i)) continue;
+    if (loggedStrengthOverlapsStrava(logged, stravaSessions[i])) candidates.push(i);
+  }
+  return pickBestCandidate(
+    candidates,
+    logged,
+    candidates.map((i) => stravaSessions[i].startTimeLocal)
+  );
+}
+
 export function whoopDetailToLink(whoop: WhoopWorkoutDetail): WhoopWorkoutLink {
   return {
     type: whoop.type,
@@ -567,7 +603,7 @@ export async function linkLoggedWorkoutToWearables(
     }
   }
 
-  if (stravaSessions.length && !strength) {
+  if (stravaSessions.length) {
     const alreadyLinkedStrava = await collectAlreadyLinkedStravaIndices(
       userId,
       date,
@@ -576,7 +612,9 @@ export async function linkLoggedWorkoutToWearables(
       stravaLink
     );
 
-    const stravaIdx = findStravaIndexForLogged(logged, stravaSessions, alreadyLinkedStrava, date);
+    const stravaIdx = strength
+      ? findStravaIndexForLoggedStrength(logged, stravaSessions, alreadyLinkedStrava)
+      : findStravaIndexForLogged(logged, stravaSessions, alreadyLinkedStrava, date);
     if (stravaIdx >= 0) {
       stravaLink = stravaSessionToLink(stravaSessions[stravaIdx]);
     }

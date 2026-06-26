@@ -1,7 +1,15 @@
 import type { Request, Response, NextFunction } from 'express';
 import { queryOne } from '../db/client';
+import type { AuthenticatedRequest } from './session-auth';
 
-const PUBLIC_PATHS = new Set(['/health', '/auth/session', '/auth/demo']);
+const PUBLIC_PATHS = new Set([
+  '/health',
+  '/auth/guest',
+  '/auth/session',
+  '/auth/demo',
+  '/auth/magic-link',
+  '/auth/verify',
+]);
 
 const PUBLIC_PREFIXES = ['/wearables/whoop/callback', '/wearables/strava/callback'];
 
@@ -9,7 +17,12 @@ function isProduction(): boolean {
   return process.env.NODE_ENV === 'production';
 }
 
-/** In production, require a valid X-User-Id except on session/OAuth/health routes. */
+async function hasValidUserId(userId: string): Promise<boolean> {
+  const existing = await queryOne<{ id: string }>('SELECT id FROM users WHERE id = $1', [userId]);
+  return Boolean(existing);
+}
+
+/** In production, require a valid session or X-User-Id except on public routes. */
 export async function productionAuthGuard(
   req: Request,
   res: Response,
@@ -26,19 +39,21 @@ export async function productionAuthGuard(
     return;
   }
 
-  const userId = req.headers['x-user-id'] as string | undefined;
-  if (!userId) {
-    res.status(401).json({ error: 'X-User-Id required — call POST /api/auth/session first' });
+  const authReq = req as AuthenticatedRequest;
+  if (authReq.sessionUserId) {
+    next();
     return;
   }
 
-  const existing = await queryOne<{ id: string }>('SELECT id FROM users WHERE id = $1', [userId]);
-  if (!existing) {
-    res.status(401).json({ error: 'Invalid user session' });
+  const headerId = req.headers['x-user-id'] as string | undefined;
+  if (headerId && (await hasValidUserId(headerId))) {
+    next();
     return;
   }
 
-  next();
+  res.status(401).json({
+    error: 'Authentication required — call POST /api/auth/guest or sign in with a magic link',
+  });
 }
 
 export { isProduction };

@@ -9,6 +9,7 @@ import {
 } from '../services/calculations';
 import { buildDailyRecommendation } from '../services/recommendation-engine';
 import { enrichWorkoutSession } from '../services/workout-parser';
+import { getSeedExerciseLibraryMap } from '../services/exercise-library';
 import { formatCoachResponse } from '../services/coach';
 import { validateCoachOutput, type CoachValidationContext } from '../validators/coach-output';
 import { isHardCardioSession, formatCardioSummary, formatCardioSessionForLlm } from '../services/cardio-context';
@@ -304,18 +305,21 @@ describe('soreness structured payload', () => {
 
 describe('workout parser enrichment', () => {
   it('tags high leg volume', () => {
+    const library = getSeedExerciseLibraryMap();
     const session = enrichWorkoutSession({
       exercises: [{
         name: 'squat',
+        canonicalId: 'back_squat',
         muscleGroups: ['quads', 'glutes'],
         sets: Array.from({ length: 4 }, () => ({ reps: 8, loadKg: 100, rpe: 8 })),
       }, {
         name: 'leg press',
+        canonicalId: 'leg_press',
         muscleGroups: ['quads'],
         sets: Array.from({ length: 3 }, () => ({ reps: 12, loadKg: 200 })),
       }],
       needsClarification: [],
-    });
+    }, library);
     expect(session.fatigueScore).toBeGreaterThan(3);
     expect(session.totalVolumeKg).toBeGreaterThan(0);
   });
@@ -1063,6 +1067,104 @@ describe('today activities', () => {
   });
 });
 
+describe('training weekly activity dedupe', () => {
+  it('keeps merged-cardio over overlapping whoop-only row', async () => {
+    const { dedupeTrainingWeeklyActivities } = await import('../services/training-strength-dashboard');
+    const result = dedupeTrainingWeeklyActivities(
+      [
+        {
+          id: 'merged-cardio-0-w-1-s-1',
+          kind: 'cardio',
+          sources: ['logged'],
+          title: 'sport',
+          detail: 'pickleball 90 min',
+          meta: '90 min',
+          startTime: '16:00',
+          caloriesKcal: null,
+        },
+        {
+          id: 'whoop-0',
+          kind: 'cardio',
+          sources: ['whoop'],
+          title: 'Activity',
+          detail: 'WHOOP session',
+          meta: '88 min',
+          startTime: '16:05',
+          caloriesKcal: 650,
+        },
+      ],
+      []
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('merged-cardio-0-w-1-s-1');
+  });
+
+  it('keeps one row when strava id is shared', async () => {
+    const { dedupeTrainingWeeklyActivities } = await import('../services/training-strength-dashboard');
+    const stravaSessions = [
+      {
+        sport: 'ride',
+        date: '2026-06-23',
+        durationMin: 60,
+        distanceKm: 28,
+        stravaId: 991,
+        startTimeLocal: '06:30',
+      },
+    ];
+    const result = dedupeTrainingWeeklyActivities(
+      [
+        {
+          id: 'merged-991-0',
+          kind: 'cardio',
+          sources: ['whoop', 'strava'],
+          title: 'Morning Ride',
+          detail: 'merged',
+          meta: '60 min',
+          startTime: '06:30',
+          caloriesKcal: 400,
+        },
+        {
+          id: 'strava-991',
+          kind: 'cardio',
+          sources: ['strava'],
+          title: 'Morning Ride',
+          detail: 'strava only',
+          meta: '60 min',
+          startTime: '06:30',
+          caloriesKcal: 400,
+        },
+      ],
+      stravaSessions
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('merged-991-0');
+  });
+});
+
+describe('training weekly activity filter', () => {
+  it('excludes strength sessions and generic workout titles from Activity', async () => {
+    const { isExcludedFromTrainingWeeklyActivity } = await import('../services/training-dashboard');
+
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'strength', title: 'Upper' })).toBe(true);
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'Workout' })).toBe(true);
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'weightlifting' })).toBe(true);
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'Lower' })).toBe(true);
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'Run' })).toBe(true);
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'Walk' })).toBe(true);
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'Pickleball' })).toBe(false);
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'Cycling' })).toBe(false);
+  });
+});
+
+describe('exercise display names', () => {
+  it('title-cases catalog and raw exercise names', async () => {
+    const { formatExerciseDisplayName } = await import('../services/exercise-display');
+
+    expect(formatExerciseDisplayName('leg_press', 'leg_press')).toBe('Leg Press');
+    expect(formatExerciseDisplayName('romanian deadlift', null)).toBe('Romanian Deadlift');
+  });
+});
+
 describe('training history range', () => {
   it('resolves preset day windows', () => {
     const r = resolveHistoryRange('2026-06-23', { days: 7 });
@@ -1104,6 +1206,37 @@ describe('activity wearable sync', () => {
     );
     expect(detail).toContain('Squat 5x5');
     expect(detail).toContain('strain 12.1');
+  });
+
+  it('matches strength logs to strava weight training sessions', async () => {
+    const {
+      findStravaIndexForLoggedStrength,
+      isStrengthStravaSport,
+      loggedStrengthOverlapsStrava,
+    } = await import('../services/activity-wearable-sync');
+
+    const stravaSession = {
+      sport: 'WeightTraining',
+      date: '2026-06-23',
+      durationMin: 55,
+      startTimeLocal: '17:30',
+    };
+
+    expect(isStrengthStravaSport('WeightTraining')).toBe(true);
+    expect(isStrengthStravaSport('run')).toBe(false);
+    expect(
+      loggedStrengthOverlapsStrava(
+        { workout_type: 'lift', duration_min: 52, started_at: '2026-06-23T17:28:00' },
+        stravaSession
+      )
+    ).toBe(true);
+    expect(
+      findStravaIndexForLoggedStrength(
+        { workout_type: 'lift', duration_min: 52, started_at: '2026-06-23T17:28:00' },
+        [stravaSession],
+        new Set()
+      )
+    ).toBe(0);
   });
 
   it('matches cardio logs to whoop running sessions', async () => {
@@ -1208,6 +1341,15 @@ describe('nutrition macro status', () => {
       },
     ]);
     expect(fiber).toBeGreaterThan(5);
+  });
+
+  it('estimates fiber from history item rows', async () => {
+    const { estimateFiberGFromItemRows } = await import('../services/nutrition-macro-status');
+    const fiber = estimateFiberGFromItemRows(
+      [{ displayName: 'Palak sabzi', carbs: 12 }],
+      [{ carbs: 40 }]
+    );
+    expect(fiber).toBeGreaterThan(4);
   });
 });
 

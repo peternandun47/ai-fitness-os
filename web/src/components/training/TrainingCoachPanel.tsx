@@ -9,6 +9,7 @@ export function TrainingCoachPanel({
   logResult,
   examples,
   onExample,
+  className = '',
 }: {
   text: string;
   onChange: (v: string) => void;
@@ -17,10 +18,12 @@ export function TrainingCoachPanel({
   logResult: string | null;
   examples: string[];
   onExample: (ex: string) => void;
+  className?: string;
 }) {
   return (
-    <aside className="trn-coach-panel">
+    <aside className={`trn-coach-panel${className ? ` ${className}` : ''}`}>
       <div className="trn-coach-panel-ambient" aria-hidden />
+      <div className="trn-coach-panel-glow" aria-hidden />
       <header className="trn-coach-panel-head">
         <p className="trn-coach-panel-eyebrow">Coach</p>
         <div className="trn-coach-panel-head-row">

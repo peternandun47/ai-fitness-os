@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { getPool, runMigrations } from './client';
 import { generateIndianFoodDatabase } from './indian-foods';
+import { seedExerciseLibrary } from '../services/exercise-library';
 
 async function seedFoods() {
   const foods = generateIndianFoodDatabase();
@@ -80,6 +81,10 @@ async function main() {
   console.log('Seeding food database...');
   const foodResult = await seedFoods();
   console.log(`Foods: ${foodResult.inserted} inserted (${foodResult.total} total definitions)`);
+
+  console.log('Seeding exercise library...');
+  const exerciseResult = await seedExerciseLibrary();
+  console.log(`Exercises: ${exerciseResult.inserted} inserted (${exerciseResult.total} total definitions)`);
 
   console.log('Seeding demo user...');
   const userId = await seedDemoUser();

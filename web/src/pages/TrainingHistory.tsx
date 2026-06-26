@@ -60,8 +60,9 @@ export default function TrainingHistoryPage() {
   const activeDays = data.days.filter((d) => d.activityCount > 0).length;
 
   return (
-    <div className="ui-page trn-page trn-page-history">
+    <div className="ui-page trn-page trn-page-ambient trn-page-history">
       <PageHeader
+        className="trn-page-header"
         eyebrow="Training"
         title="Activity history"
         subtitle={`${formatDayLabel(data.from)} to ${formatDayLabel(data.to)}${activeDays > 0 ? ` · ${activeDays} active days` : ''}`}

@@ -35,15 +35,11 @@ Rules:
 - "legs wrecked" → entries for quads, hamstrings, glutes with appropriate scores.
 - needs_clarification: only when no usable muscle/score (empty array if fine).`;
 
-export const WORKOUT_PARSER_SYSTEM_PROMPT = `Extract exercises, sets, reps, load_kg, rpe, side, and set modifiers from workout text.
-Map to muscle groups. Flag missing load on main compounds in needs_clarification.
-Recognize: drop sets, failure sets, warmups, unilateral (left/right), RPE values.
-Tag leg days with high_leg_volume when appropriate. Never invent numbers not stated.`;
+export { WORKOUT_PARSER_SYSTEM_PROMPT } from './workout-parser';
 
-export { CHAT_AGENT_SYSTEM_PROMPT } from './chat-agent';
 export { CHAT_COACH_SYSTEM_PROMPT } from './chat-coach';
-export { CHAT_TRIAGE_SYSTEM_PROMPT } from './chat-triage';
 export { CHAT_ACTION_SYSTEM_PROMPT } from './chat-action';
+export { CHAT_TRIAGE_SYSTEM_PROMPT } from './chat-triage';
 export { CHAT_GREETING_SYSTEM_PROMPT } from './chat-greeting';
 export { CHAT_MEMORY_EXTRACT_PROMPT } from './chat-memory';
 

@@ -1,5 +1,7 @@
 /** Shared muscle/exercise/activity reference data (deterministic parsers). */
 
+import { squishWhitespace } from './string-utils';
+
 export const MUSCLE_GROUPS = [
   'quads',
   'hamstrings',
@@ -38,3 +40,47 @@ export const EXERCISE_CANONICAL: Record<string, { id: string; muscles: string[];
   'lat pulldown': { id: 'lat_pulldown', muscles: ['back', 'biceps'], fatigueWeight: 1.5 },
   dip: { id: 'dip', muscles: ['chest', 'triceps', 'shoulders'], fatigueWeight: 2 },
 };
+
+export interface ResolvedExercise {
+  canonicalId: string;
+  displayName: string;
+  matchedKey: string;
+}
+
+function normalizeExerciseInput(input: string): string {
+  return squishWhitespace(input).toLowerCase();
+}
+
+/** Match user text or triage output to EXERCISE_CANONICAL (deterministic). */
+export function resolveExerciseQuery(input: string): ResolvedExercise | null {
+  const normalized = normalizeExerciseInput(input);
+  if (!normalized) return null;
+
+  if (EXERCISE_CANONICAL[normalized]) {
+    return {
+      canonicalId: EXERCISE_CANONICAL[normalized].id,
+      displayName: normalized,
+      matchedKey: normalized,
+    };
+  }
+
+  const underscored = normalized.split(' ').join('_');
+  for (const [key, meta] of Object.entries(EXERCISE_CANONICAL)) {
+    if (meta.id === underscored) {
+      return { canonicalId: meta.id, displayName: key, matchedKey: key };
+    }
+  }
+
+  const keys = Object.keys(EXERCISE_CANONICAL).sort((a, b) => b.length - a.length);
+  for (const key of keys) {
+    if (normalized.includes(key)) {
+      return {
+        canonicalId: EXERCISE_CANONICAL[key].id,
+        displayName: key,
+        matchedKey: key,
+      };
+    }
+  }
+
+  return null;
+}

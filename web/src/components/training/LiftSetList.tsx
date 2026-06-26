@@ -1,4 +1,9 @@
+import { Link } from 'react-router-dom';
 import type { TrainingExerciseDetail } from '../../lib/api';
+
+function exerciseQuery(ex: TrainingExerciseDetail): string {
+  return ex.canonicalId || ex.name;
+}
 
 export function LiftSetList({ exercises, rawText }: { exercises: TrainingExerciseDetail[]; rawText?: string | null }) {
   return (
@@ -6,7 +11,12 @@ export function LiftSetList({ exercises, rawText }: { exercises: TrainingExercis
       {exercises.map((ex) => (
         <div key={`${ex.name}-${ex.sets[0]?.setNumber}`} className="trn-lift-block">
           <div className="trn-lift-head">
-            <span className="trn-lift-name">{ex.name}</span>
+            <Link
+              to={`/workout/exercise?q=${encodeURIComponent(exerciseQuery(ex))}`}
+              className="trn-lift-name trn-lift-link"
+            >
+              {ex.name}
+            </Link>
             {ex.muscleGroups.length > 0 && (
               <span className="trn-lift-muscles">{ex.muscleGroups.join(' · ')}</span>
             )}

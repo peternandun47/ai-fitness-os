@@ -1,9 +1,15 @@
 import type { WorkoutParseResult, WorkoutParseExercise } from '@ai-fitness-os/shared';
-import { WORKOUT_PARSER_SCHEMA, EXERCISE_CANONICAL, parseWorkoutLogPayload, workoutPayloadToParseResult } from '@ai-fitness-os/shared';
-import { spacesToUnderscore } from '@ai-fitness-os/shared';
+import { WORKOUT_PARSER_SCHEMA, parseWorkoutLogPayload, workoutPayloadToParseResult } from '@ai-fitness-os/shared';
 import OpenAI from 'openai';
 import { computeFatigueScore, muscleVolumeMap, workoutVolume } from './calculations';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from '../prompts/workout-parser';
+import {
+  extractCatalogHints,
+  getExerciseCatalogPromptSection,
+  loadExerciseLibraryMap,
+  validateExerciseCanonicalIds,
+  type ExerciseRecord,
+} from './exercise-library';
 import { isLlmConfigured, llmModel, logLlmError } from './llm-config';
 import { jsonSchemaResponseFormat } from './llm-response-format';
 
@@ -21,6 +27,10 @@ export interface ParsedWorkoutSession {
   durationMin: number | null;
   rawSummary: string | null;
 }
+
+export type WorkoutPrepareResult =
+  | { ok: true; session: ParsedWorkoutSession }
+  | { ok: false; session: ParsedWorkoutSession; needsClarification: string[] };
 
 function mapLlmWorkoutJson(parsed: Record<string, unknown>): WorkoutParseResult {
   return {
@@ -45,53 +55,50 @@ function mapLlmWorkoutJson(parsed: Record<string, unknown>): WorkoutParseResult 
   };
 }
 
-/** Shape validation for chat-agent `log_workout`. */
-export function parseWorkoutStructured(raw: unknown): ParsedWorkoutSession | null {
-  const payload = parseWorkoutLogPayload(raw);
-  if (!payload) return null;
-  const parsed = workoutPayloadToParseResult(payload);
-  const session = enrichWorkoutSession(parsed);
+function resolveExerciseFromLibrary(
+  ex: WorkoutParseExercise,
+  library: Map<string, ExerciseRecord> | null
+): {
+  canonicalId: string;
+  muscleGroups: string[];
+  fatigueWeight: number;
+} {
+  const llmId = ex.canonicalId?.trim();
+  if (llmId && library?.has(llmId)) {
+    const rec = library.get(llmId)!;
+    return {
+      canonicalId: llmId,
+      muscleGroups: ex.muscleGroups?.length ? ex.muscleGroups : rec.muscleGroups,
+      fatigueWeight: rec.fatigueWeight,
+    };
+  }
+
+  if (llmId) {
+    return {
+      canonicalId: llmId,
+      muscleGroups: ex.muscleGroups?.length ? ex.muscleGroups : [],
+      fatigueWeight: 1.5,
+    };
+  }
+
   return {
-    ...session,
-    durationMin: payload.duration_min,
-    rawSummary: payload.raw_summary,
+    canonicalId: '',
+    muscleGroups: ex.muscleGroups?.length ? ex.muscleGroups : [],
+    fatigueWeight: 1.5,
   };
 }
 
-/** LLM workout parse for form / voice text input. */
-export async function parseWorkoutText(text: string): Promise<WorkoutParseResult> {
-  if (!isLlmConfigured()) {
-    throw new Error('OpenAI API key required for workout logging');
-  }
-
-  try {
-    const response = await openai.chat.completions.create({
-      model: llmModel(),
-      messages: [
-        { role: 'system', content: WORKOUT_PARSER_SYSTEM_PROMPT },
-        { role: 'user', content: text },
-      ],
-      response_format: jsonSchemaResponseFormat(WORKOUT_PARSER_SCHEMA, 'workout-parser'),
-    });
-
-    const content = response.choices[0]?.message?.content;
-    if (!content) throw new Error('Empty workout parse response');
-
-    return mapLlmWorkoutJson(JSON.parse(content));
-  } catch (err) {
-    logLlmError('workout-parser', err);
-    throw err instanceof Error ? err : new Error('Workout parse failed');
-  }
-}
-
-export function enrichWorkoutSession(parsed: WorkoutParseResult): ParsedWorkoutSession {
+export function enrichWorkoutSession(
+  parsed: WorkoutParseResult,
+  library: Map<string, ExerciseRecord> | null = null
+): ParsedWorkoutSession {
   const exercises = parsed.exercises.map((ex) => {
-    const canonical = matchExercise(ex.name);
+    const resolved = resolveExerciseFromLibrary(ex, library);
     return {
       ...ex,
-      canonicalId: canonical.id,
-      muscleGroups: ex.muscleGroups?.length ? ex.muscleGroups : canonical.muscles,
-      fatigueWeight: canonical.fatigueWeight,
+      canonicalId: resolved.canonicalId,
+      muscleGroups: resolved.muscleGroups,
+      fatigueWeight: resolved.fatigueWeight,
     };
   });
 
@@ -113,6 +120,16 @@ export function enrichWorkoutSession(parsed: WorkoutParseResult): ParsedWorkoutS
     tags.push('high_leg_volume');
   }
 
+  const needsClarification = [...(parsed.needsClarification ?? [])];
+  if (library) {
+    needsClarification.push(
+      ...validateExerciseCanonicalIds(
+        exercises.map((e) => ({ name: e.name, canonicalId: e.canonicalId || null })),
+        library
+      )
+    );
+  }
+
   return {
     exercises,
     workoutType: parsed.workoutType ?? 'lift',
@@ -129,18 +146,86 @@ export function enrichWorkoutSession(parsed: WorkoutParseResult): ParsedWorkoutS
     rpeSessionAvg: rpeValues.length
       ? Math.round((rpeValues.reduce((a, b) => a + b, 0) / rpeValues.length) * 10) / 10
       : null,
-    needsClarification: parsed.needsClarification,
+    needsClarification: [...new Set(needsClarification.filter(Boolean))],
     durationMin: null,
     rawSummary: null,
   };
 }
 
-function matchExercise(name: string): { id: string; muscles: string[]; fatigueWeight: number } {
-  const lower = name.toLowerCase();
-  for (const [key, val] of Object.entries(EXERCISE_CANONICAL)) {
-    if (lower.includes(key)) return val;
+export async function buildEnrichedWorkoutSession(
+  parsed: WorkoutParseResult,
+  userId?: string
+): Promise<ParsedWorkoutSession> {
+  const library = await loadExerciseLibraryMap(userId);
+  return enrichWorkoutSession(parsed, library);
+}
+
+export async function prepareWorkoutSession(
+  parsed: WorkoutParseResult,
+  userId?: string
+): Promise<WorkoutPrepareResult> {
+  const session = await buildEnrichedWorkoutSession(parsed, userId);
+  if (session.needsClarification.length > 0 || session.exercises.some((e) => !e.canonicalId)) {
+    return { ok: false, session, needsClarification: session.needsClarification };
   }
-  return { id: spacesToUnderscore(lower), muscles: ['full_body'], fatigueWeight: 1.5 };
+  if (!session.exercises.length) {
+    return {
+      ok: false,
+      session,
+      needsClarification: ['Which exercises and sets should I log?'],
+    };
+  }
+  return { ok: true, session };
+}
+
+/** Shape validation for chat-agent `log_workout`. */
+export async function parseWorkoutStructured(
+  raw: unknown,
+  userId?: string
+): Promise<WorkoutPrepareResult | null> {
+  const payload = parseWorkoutLogPayload(raw);
+  if (!payload) return null;
+  const parsed = workoutPayloadToParseResult(payload);
+  const prepared = await prepareWorkoutSession(parsed, userId);
+  const session: ParsedWorkoutSession = {
+    ...prepared.session,
+    durationMin: payload.duration_min,
+    rawSummary: payload.raw_summary,
+  };
+  if (prepared.ok) return { ok: true, session };
+  return { ok: false, session, needsClarification: prepared.needsClarification };
+}
+
+/** LLM workout parse for form / voice text input. */
+export async function parseWorkoutText(text: string, userId?: string): Promise<WorkoutParseResult> {
+  if (!isLlmConfigured()) {
+    throw new Error('OpenAI API key required for workout logging');
+  }
+
+  const catalog = await getExerciseCatalogPromptSection({
+    hints: extractCatalogHints(text),
+    userId,
+    limit: 50,
+  });
+
+  try {
+    const response = await openai.chat.completions.create({
+      model: llmModel(),
+      messages: [
+        { role: 'system', content: `${WORKOUT_PARSER_SYSTEM_PROMPT}\n\n${catalog}` },
+        { role: 'user', content: text },
+      ],
+      response_format: jsonSchemaResponseFormat(WORKOUT_PARSER_SCHEMA, 'workout-parser'),
+    });
+
+    const content = response.choices[0]?.message?.content;
+    if (!content) throw new Error('Empty workout parse response');
+
+    return mapLlmWorkoutJson(JSON.parse(content));
+  } catch (err) {
+    logLlmError('workout-parser', err);
+    throw err instanceof Error ? err : new Error('Workout parse failed');
+  }
 }
 
 export function compareProgression(

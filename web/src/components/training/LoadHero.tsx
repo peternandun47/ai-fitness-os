@@ -94,6 +94,7 @@ export function LoadHero({
     return (
       <section className={`trn-load-hero trn-load-hero-${tone} trn-load-hero-compact`}>
         <div className="trn-load-hero-ambient" aria-hidden />
+        <div className="trn-load-hero-glow" aria-hidden />
         <div className="trn-load-hero-compact-inner">
           <p className="trn-load-hero-compact-headline">{displayHeadline}</p>
           <div className="trn-load-hero-compact-row">
@@ -108,6 +109,7 @@ export function LoadHero({
   return (
     <section className={`trn-load-hero trn-load-hero-${tone}`}>
       <div className="trn-load-hero-ambient" aria-hidden />
+      <div className="trn-load-hero-glow" aria-hidden />
       <div className="trn-load-hero-inner">
         <div className="trn-load-hero-copy">
           <p className="trn-load-hero-eyebrow">{isToday ? 'Today' : 'Load'}</p>

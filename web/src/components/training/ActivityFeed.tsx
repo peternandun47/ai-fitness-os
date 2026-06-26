@@ -1,4 +1,5 @@
 import { HeaderLink } from '../ui/PageHeader';
+import { Link } from 'react-router-dom';
 import type { TrainingActivityDetail } from '../../lib/api';
 import { groupActivitiesByTime } from './utils';
 import { ActivityRow } from './ActivityRow';
@@ -7,16 +8,27 @@ export function ActivityFeed({
   activities,
   expanded,
   onToggle,
+  runWalkSessions = 0,
 }: {
   activities: TrainingActivityDetail[];
   expanded: Set<string>;
   onToggle: (id: string) => void;
+  runWalkSessions?: number;
 }) {
   if (activities.length === 0) {
     return (
       <div className="ui-empty ui-empty-compact trn-feed-empty">
-        <p className="trn-feed-empty-title">Nothing logged for this day yet.</p>
-        <p className="trn-feed-empty-sub">Tell Coach what you did, or use the log panel.</p>
+        <p className="trn-feed-empty-title">No lifts or other training sessions for this day.</p>
+        <p className="trn-feed-empty-sub">
+          Log strength, cycling, swimming, yoga, and more in Coach — or expand a WHOOP session below.
+          {runWalkSessions > 0 && (
+            <>
+              {' '}
+              {runWalkSessions} run/walk session{runWalkSessions === 1 ? '' : 's'} today on{' '}
+              <Link to="/running">Running</Link>.
+            </>
+          )}
+        </p>
         <HeaderLink to="/chat" primary className="ui-empty-cta">
           Open Coach
         </HeaderLink>

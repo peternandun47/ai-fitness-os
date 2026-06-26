@@ -1,3 +1,17 @@
+/** Normalize pg timestamptz / ISO strings / Date objects to an ISO-like string. */
+export function toTimestampString(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value === 'string') {
+    const s = value.trim();
+    return s || null;
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString();
+  }
+  const s = String(value).trim();
+  return s || null;
+}
+
 /** Normalize pg DATE / ISO strings / Date objects to YYYY-MM-DD. */
 export function toIsoDateString(value: unknown): string {
   if (value == null) return '';

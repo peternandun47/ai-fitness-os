@@ -18,6 +18,9 @@ Examples: "add 100 cal from strength training without whoop", "I burned at least
 This is NOT food. NOT macro day totals. NOT log_meal.
 
 WORKOUT — log_workout with exercises, sets, reps, load_kg, rpe, duration_min, raw_summary when they describe actual lifts/sets.
+- canonical_id must be from the EXERCISE LIBRARY appended below.
+- If an exercise is ambiguous (squat, press, row without style), set needs_clarification with a short question and do NOT log until they answer. Do not guess front vs back squat.
+- needs_clarification empty only when every exercise has a valid canonical_id and sets are clear.
 
 SORENESS — log_soreness entries [{ muscle_group, score, pain_vs_soreness }].
 

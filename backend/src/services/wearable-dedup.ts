@@ -20,7 +20,7 @@ const SPORT_FAMILIES: Record<string, string[]> = {
   ride: ['ride', 'cycling', 'bike', 'virtualride', 'ebikeride', 'gravelride'],
   swim: ['swim', 'swimming'],
   walk: ['walk', 'hike', 'walking'],
-  strength: ['weight', 'strength', 'functional', 'crossfit', 'workout', 'weighttraining'],
+  strength: ['weight', 'strength', 'functional', 'crossfit', 'workout', 'weighttraining', 'lift', 'gym'],
   tennis: ['tennis'],
   pickleball: ['pickleball'],
   cricket: ['cricket'],

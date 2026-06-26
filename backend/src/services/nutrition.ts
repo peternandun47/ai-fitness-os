@@ -7,6 +7,7 @@ import {
   buildMacroProgress,
   buildNutritionDayScore,
   estimateFiberG,
+  estimateFiberGFromItemRows,
   macroTargetsFromCalories,
   type MacroProgress,
   type NutritionDayScore,
@@ -92,6 +93,7 @@ export interface NutritionHistoryDay {
   proteinEaten: number;
   fatEaten: number;
   carbsEaten: number;
+  fiberEaten: number;
   caloriesTarget: number;
   proteinTarget: number;
   proteinHit: boolean;
@@ -365,6 +367,44 @@ export async function getNutritionHistory(
 
   const rowByDate = new Map(rows.map((r) => [toIsoDateString(r.log_date), r]));
 
+  const itemRows = await query<{
+    log_date: string;
+    display_name: string;
+    carbs: number;
+  }>(
+    `SELECT dl.log_date, mi.display_name, mi.carbs_best AS carbs
+     FROM meal_items mi
+     JOIN meals m ON m.id = mi.meal_id
+     JOIN daily_logs dl ON dl.id = m.daily_log_id
+     WHERE dl.user_id = $1 AND dl.log_date >= $2 AND dl.log_date <= $3`,
+    [userId, startDate, endDate]
+  );
+
+  const orphanMealRows = await query<{ log_date: string; carbs: number }>(
+    `SELECT dl.log_date, m.carbs_best AS carbs
+     FROM meals m
+     JOIN daily_logs dl ON dl.id = m.daily_log_id
+     WHERE dl.user_id = $1 AND dl.log_date >= $2 AND dl.log_date <= $3
+       AND NOT EXISTS (SELECT 1 FROM meal_items mi WHERE mi.meal_id = m.id)`,
+    [userId, startDate, endDate]
+  );
+
+  const itemsByDate = new Map<string, { displayName: string; carbs: number }[]>();
+  for (const row of itemRows) {
+    const date = toIsoDateString(row.log_date);
+    const list = itemsByDate.get(date) ?? [];
+    list.push({ displayName: row.display_name, carbs: num(row.carbs) });
+    itemsByDate.set(date, list);
+  }
+
+  const orphanCarbsByDate = new Map<string, { carbs: number }[]>();
+  for (const row of orphanMealRows) {
+    const date = toIsoDateString(row.log_date);
+    const list = orphanCarbsByDate.get(date) ?? [];
+    list.push({ carbs: num(row.carbs) });
+    orphanCarbsByDate.set(date, list);
+  }
+
   const days: NutritionHistoryDay[] = [];
   let cursor = endDate;
   while (cursor >= startDate) {
@@ -382,6 +422,13 @@ export async function getNutritionHistory(
       proteinEaten,
       fatEaten: row ? Math.round(num(row.fat) * 10) / 10 : 0,
       carbsEaten: row ? Math.round(num(row.carbs) * 10) / 10 : 0,
+      fiberEaten:
+        mealCount > 0
+          ? estimateFiberGFromItemRows(
+              itemsByDate.get(cursor) ?? [],
+              orphanCarbsByDate.get(cursor) ?? []
+            )
+          : 0,
       caloriesTarget,
       proteinTarget,
       proteinHit: proteinTarget > 0 && proteinEaten >= proteinTarget * 0.9,
