@@ -8,9 +8,11 @@ CREATE TABLE user_custom_exercises (
   movement_pattern TEXT,
   equipment TEXT,
   fatigue_weight NUMERIC(4, 2) NOT NULL DEFAULT 1.5,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (user_id, lower(name))
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX user_custom_exercises_user_id_lower_name_idx
+  ON user_custom_exercises (user_id, lower(name));
 
 CREATE TABLE user_exercise_aliases (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
