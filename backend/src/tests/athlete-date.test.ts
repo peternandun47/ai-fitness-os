@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addDaysIso, localDateInTimezone } from '../utils/dates';
+import { addDaysIso, localDateInTimezone, toAthleteDateString } from '../utils/dates';
 
 describe('athlete local dates', () => {
   it('localDateInTimezone uses IANA timezone, not UTC midnight', () => {
@@ -12,5 +12,12 @@ describe('athlete local dates', () => {
   it('addDaysIso shifts calendar dates safely', () => {
     expect(addDaysIso('2026-06-24', -1)).toBe('2026-06-23');
     expect(addDaysIso('2026-06-01', -1)).toBe('2026-05-31');
+  });
+
+  it('toAthleteDateString maps pg DATE midnight UTC to local calendar day', () => {
+    // pg DATE 2026-06-23 as UTC midnight Date reads as 2026-06-22 in UTC helpers
+    const pgDate = new Date('2026-06-22T18:30:00.000Z'); // midnight IST on June 23
+    expect(toAthleteDateString(pgDate, 'Asia/Kolkata')).toBe('2026-06-23');
+    expect(toAthleteDateString(pgDate, 'UTC')).toBe('2026-06-22');
   });
 });

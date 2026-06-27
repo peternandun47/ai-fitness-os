@@ -70,9 +70,11 @@ function whoopWorkout(
     avgHr: null,
     maxHr: null,
     calories: null,
+    startAt: null,
     startTimeLocal: null,
     distanceKm: null,
     zoneDurations: null,
+    whoopId: null,
     ...partial,
   };
 }
@@ -1099,6 +1101,100 @@ describe('training weekly activity dedupe', () => {
     expect(result[0].id).toBe('merged-cardio-0-w-1-s-1');
   });
 
+  it('keeps ride and row on the same day when durations differ', async () => {
+    const { dedupeTrainingWeeklyActivities } = await import('../services/training-strength-dashboard');
+    const stravaSessions = [
+      { sport: 'ride', date: '2026-06-23', durationMin: 7, distanceKm: null, stravaId: 1, startTimeLocal: '19:46' },
+      { sport: 'rowing', date: '2026-06-23', durationMin: 19, distanceKm: null, stravaId: 2, startTimeLocal: '19:53' },
+    ];
+    const result = dedupeTrainingWeeklyActivities(
+      [
+        {
+          id: 'merged-1-0',
+          kind: 'cardio',
+          sources: ['whoop', 'strava'],
+          title: 'Evening Ride',
+          detail: '',
+          meta: '19:46 · 7 min',
+          startTime: '19:46',
+          caloriesKcal: null,
+        },
+        {
+          id: 'strava-2',
+          kind: 'cardio',
+          sources: ['strava'],
+          title: 'Evening Row',
+          detail: '',
+          meta: '19:53 · 19 min',
+          startTime: '19:53',
+          caloriesKcal: null,
+        },
+      ],
+      stravaSessions
+    );
+    expect(result.filter((a) => a.kind === 'cardio')).toHaveLength(2);
+  });
+
+  it('keeps multiple rides on the same day at different times', async () => {
+    const { dedupeTrainingWeeklyActivities } = await import('../services/training-strength-dashboard');
+    const stravaSessions = [
+      { sport: 'ride', date: '2026-06-24', durationMin: 11, distanceKm: null, stravaId: 10, startTimeLocal: '09:42' },
+      { sport: 'ride', date: '2026-06-24', durationMin: 13, distanceKm: null, stravaId: 11, startTimeLocal: '14:20' },
+      { sport: 'ride', date: '2026-06-24', durationMin: 12, distanceKm: null, stravaId: 12, startTimeLocal: '20:04' },
+    ];
+    const result = dedupeTrainingWeeklyActivities(
+      [
+        { id: 'merged-11-3', kind: 'cardio', sources: ['whoop', 'strava'], title: 'Afternoon Ride', detail: '', meta: '14:20 · 13 min', startTime: '14:20', caloriesKcal: null },
+        { id: 'merged-12-6', kind: 'cardio', sources: ['whoop', 'strava'], title: 'Evening Ride', detail: '', meta: '20:04 · 12 min', startTime: '20:04', caloriesKcal: null },
+        { id: 'merged-10-2', kind: 'cardio', sources: ['whoop', 'strava'], title: 'Morning Ride', detail: '', meta: '09:42 · 11 min', startTime: '09:42', caloriesKcal: null },
+      ],
+      stravaSessions
+    );
+    expect(result.filter((a) => a.kind === 'cardio')).toHaveLength(3);
+  });
+
+  it('merges whoop bodybuilding with overlapping strava strength instead of dropping whoop', async () => {
+    const { dedupeTrainingWeeklyActivities } = await import('../services/training-strength-dashboard');
+    const stravaSessions = [
+      {
+        sport: 'workout',
+        date: '2026-06-24',
+        durationMin: 88,
+        distanceKm: null,
+        stravaId: 19049888640,
+        startTimeLocal: '18:29',
+      },
+    ];
+    const result = dedupeTrainingWeeklyActivities(
+      [
+        {
+          id: 'strava-19049888640',
+          kind: 'strength',
+          sources: ['strava'],
+          title: 'Evening Workout',
+          detail: 'strava',
+          meta: '18:29 · 88 min',
+          startTime: '18:29',
+          caloriesKcal: null,
+        },
+        {
+          id: 'whoop-4',
+          kind: 'strength',
+          sources: ['whoop'],
+          title: 'bodybuilding',
+          detail: 'whoop',
+          meta: '18:29 · 88 min',
+          startTime: '18:29',
+          caloriesKcal: 272,
+        },
+      ],
+      stravaSessions
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0].title).toBe('bodybuilding');
+    expect(result[0].sources).toEqual(['whoop', 'strava']);
+  });
+
   it('keeps one row when strava id is shared', async () => {
     const { dedupeTrainingWeeklyActivities } = await import('../services/training-strength-dashboard');
     const stravaSessions = [
@@ -1141,11 +1237,273 @@ describe('training weekly activity dedupe', () => {
   });
 });
 
+describe('training weekly strength dedupe', () => {
+  it('drops all wearable strength when logged lift exists same day', async () => {
+    const { dedupeStrengthActivitiesForDay } = await import('../services/training-strength-dashboard');
+    const result = dedupeStrengthActivitiesForDay(
+      [
+        {
+          id: 'strava-19074015809',
+          kind: 'strength',
+          sources: ['strava'],
+          title: 'Evening Workout',
+          detail: '',
+          meta: '44 min',
+          startTime: '18:37',
+          caloriesKcal: null,
+        },
+        {
+          id: 'merged-99-0',
+          kind: 'cardio',
+          sources: ['whoop', 'strava'],
+          title: 'Afternoon Ride',
+          detail: '',
+          meta: '12 min',
+          startTime: '14:00',
+          caloriesKcal: 71,
+        },
+      ],
+      { hasLoggedStrength: true }
+    );
+    expect(result.map((a) => a.id)).toEqual(['merged-99-0']);
+  });
+
+  it('drops orphan whoop-only when logged lift exists same day (production filter path)', async () => {
+    const { dedupeStrengthActivitiesForDay } = await import('../services/training-strength-dashboard');
+    const result = dedupeStrengthActivitiesForDay(
+      [
+        {
+          id: 'whoop-0',
+          kind: 'strength',
+          sources: ['whoop'],
+          title: 'Bodybuilding',
+          detail: '',
+          meta: '44 min',
+          startTime: '18:37',
+          caloriesKcal: 58,
+        },
+      ],
+      { hasLoggedStrength: true }
+    );
+    expect(result).toHaveLength(0);
+  });
+
+  it('drops orphan whoop-only when logged lift exists same day', async () => {
+    const { dedupeStrengthActivitiesForDay } = await import('../services/training-strength-dashboard');
+    const result = dedupeStrengthActivitiesForDay([
+      {
+        id: 'logged-0',
+        kind: 'strength',
+        sources: ['logged'],
+        title: 'Upper',
+        detail: '',
+        meta: '5000 kg',
+        startTime: null,
+        caloriesKcal: null,
+      },
+      {
+        id: 'whoop-0',
+        kind: 'strength',
+        sources: ['whoop'],
+        title: 'Weightlifting',
+        detail: '',
+        meta: '45 min',
+        startTime: '07:30',
+        caloriesKcal: 200,
+      },
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('logged-0');
+  });
+
+  it('drops merged whoop+strava gym row when logged lift exists same day', async () => {
+    const { dedupeStrengthActivitiesForDay } = await import('../services/training-strength-dashboard');
+    const result = dedupeStrengthActivitiesForDay(
+      [
+        {
+          id: 'merged-strength-strava-1-whoop-2',
+          kind: 'strength',
+          sources: ['whoop', 'strava'],
+          title: 'bodybuilding',
+          detail: '',
+          meta: '18:37 · 44 min',
+          startTime: '18:37',
+          caloriesKcal: 58,
+        },
+        {
+          id: 'merged-99-0',
+          kind: 'cardio',
+          sources: ['whoop', 'strava'],
+          title: 'Afternoon Ride',
+          detail: '',
+          meta: '12 min',
+          startTime: '14:00',
+          caloriesKcal: 71,
+        },
+      ],
+      { hasLoggedStrength: true }
+    );
+    expect(result.map((a) => a.id)).toEqual(['merged-99-0']);
+  });
+
+  it('drops merged whoop+strava gym row when logged lift in same activity list', async () => {
+    const { dedupeStrengthActivitiesForDay } = await import('../services/training-strength-dashboard');
+    const result = dedupeStrengthActivitiesForDay([
+      {
+        id: 'logged-0',
+        kind: 'strength',
+        sources: ['logged'],
+        title: 'lift',
+        detail: '',
+        meta: '0 kg',
+        startTime: '12:18',
+        caloriesKcal: null,
+      },
+      {
+        id: 'merged-strength-strava-1-whoop-2',
+        kind: 'strength',
+        sources: ['whoop', 'strava'],
+        title: 'bodybuilding',
+        detail: '',
+        meta: '18:37 · 44 min',
+        startTime: '18:37',
+        caloriesKcal: 58,
+      },
+      {
+        id: 'merged-99-0',
+        kind: 'cardio',
+        sources: ['whoop', 'strava'],
+        title: 'Afternoon Ride',
+        detail: '',
+        meta: '12 min',
+        startTime: '14:00',
+        caloriesKcal: 71,
+      },
+    ]);
+    expect(result.map((a) => a.id)).toEqual(['logged-0', 'merged-99-0']);
+  });
+
+  it('collapses multiple same-day WHOOP strength activities to longest per sport family', async () => {
+    const { collapseWhoopStrengthSessionsForDay } = await import('../services/training-strength-dashboard');
+    const collapsed = collapseWhoopStrengthSessionsForDay([
+      whoopWorkout({ type: 'bodybuilding', durationMin: 88, startTimeLocal: '07:00', strain: 12, avgHr: 120, maxHr: 150, calories: 400 }),
+      whoopWorkout({ type: 'bodybuilding', durationMin: 59, startTimeLocal: '08:30', strain: 8, avgHr: 110, maxHr: 140, calories: 250 }),
+      whoopWorkout({ type: 'bodybuilding', durationMin: 44, startTimeLocal: '09:15', strain: 6, avgHr: 105, maxHr: 130, calories: 180 }),
+    ]);
+    expect(collapsed).toHaveLength(1);
+    expect(collapsed[0].durationMin).toBe(88);
+  });
+
+  it('collectWhoopPool includes adjacent days without duplicates', async () => {
+    const { collectWhoopPool, whoopWorkoutKey } = await import('../services/training-strength-dashboard');
+    const whoopByDate = new Map([
+      [
+        '2026-06-23',
+        {
+          strain: 12,
+          recovery: 55,
+          workouts: [whoopWorkout({ type: 'weightlifting', durationMin: 50, startTimeLocal: '07:00', strain: 10, avgHr: 120, maxHr: 150, calories: 300 })],
+        },
+      ],
+      [
+        '2026-06-24',
+        {
+          strain: 8,
+          recovery: 60,
+          workouts: [whoopWorkout({ type: 'weightlifting', durationMin: 40, startTimeLocal: '18:00', strain: 9, avgHr: 115, maxHr: 145, calories: 250 })],
+        },
+      ],
+    ]);
+    const pool = collectWhoopPool(whoopByDate, '2026-06-23');
+    expect(pool).toHaveLength(2);
+    expect(whoopWorkoutKey(pool[0])).toContain('weightlifting');
+  });
+
+  it('rebuildWhoopByActivityDate dedupes by whoopId and buckets by start time in athlete TZ', async () => {
+    const { rebuildWhoopByActivityDate } = await import('../services/training-dashboard');
+    const shared = {
+      type: 'bodybuilding',
+      whoopId: 'e099c763-8561-4495-857c-f99a7a8a1360',
+      durationMin: 88,
+      strain: 12.36,
+      startTimeLocal: '2026-06-24T12:59:02.679Z',
+    };
+    const whoopRows = [
+      {
+        metric_date: '2026-06-22',
+        strain_score: 13,
+        recovery_score: 55,
+        workouts_imported_json: [shared],
+      },
+      {
+        metric_date: '2026-06-23',
+        strain_score: 12,
+        recovery_score: 56,
+        workouts_imported_json: [shared],
+      },
+      {
+        metric_date: '2026-06-23',
+        strain_score: 12,
+        recovery_score: 56,
+        workouts_imported_json: [
+          {
+            type: 'bodybuilding',
+            whoopId: '93e6a41d-c4fc-4988-bba6-c14363fc8679',
+            durationMin: 59,
+            strain: 10.96,
+            startTimeLocal: '2026-06-23T13:12:58.446Z',
+          },
+        ],
+      },
+      {
+        metric_date: '2026-06-25',
+        strain_score: 11,
+        recovery_score: 57,
+        workouts_imported_json: [
+          {
+            type: 'bodybuilding',
+            whoopId: 'c28fdd5e-e58c-4e56-b40f-bd9951322a9e',
+            durationMin: 44,
+            strain: 9.27,
+            startTimeLocal: '2026-06-26T13:07:34.251Z',
+          },
+        ],
+      },
+    ];
+
+    const byDate = rebuildWhoopByActivityDate(whoopRows, 'Asia/Kolkata');
+    expect(byDate.get('2026-06-23')?.workouts.map((w) => w.durationMin)).toEqual([59]);
+    expect(byDate.get('2026-06-24')?.workouts.map((w) => w.durationMin)).toEqual([88]);
+    expect(byDate.get('2026-06-26')?.workouts.map((w) => w.durationMin)).toEqual([44]);
+    expect(byDate.get('2026-06-22')?.workouts ?? []).toHaveLength(0);
+    expect(byDate.get('2026-06-25')?.workouts ?? []).toHaveLength(0);
+  });
+
+  it('filterWeekDuplicateWhoopActivities keeps whoop row on first day only', async () => {
+    const { filterWeekDuplicateWhoopActivities } = await import('../services/training-strength-dashboard');
+    const whoop = [{ type: 'bodybuilding', durationMin: 88, startTimeLocal: '18:29', strain: 12, avgHr: 120, maxHr: 150, calories: 400 }];
+    const activity = {
+      id: 'whoop-0',
+      kind: 'strength' as const,
+      sources: ['whoop'] as Array<'logged' | 'whoop' | 'strava'>,
+      title: 'Bodybuilding',
+      detail: 'WHOOP',
+      meta: '88 min',
+      startTime: '18:29',
+      caloriesKcal: null,
+    };
+    const consumed = new Set<string>();
+    expect(filterWeekDuplicateWhoopActivities([activity], whoop as never, consumed)).toHaveLength(1);
+    expect(filterWeekDuplicateWhoopActivities([activity], whoop as never, consumed)).toHaveLength(0);
+  });
+});
+
 describe('training weekly activity filter', () => {
   it('excludes strength sessions and generic workout titles from Activity', async () => {
     const { isExcludedFromTrainingWeeklyActivity } = await import('../services/training-dashboard');
 
-    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'strength', title: 'Upper' })).toBe(true);
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'strength', title: 'Upper', sources: ['logged'] })).toBe(true);
+    expect(isExcludedFromTrainingWeeklyActivity({ kind: 'strength', title: 'Bodybuilding', sources: ['whoop'] })).toBe(false);
     expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'Workout' })).toBe(true);
     expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'weightlifting' })).toBe(true);
     expect(isExcludedFromTrainingWeeklyActivity({ kind: 'cardio', title: 'Lower' })).toBe(true);
@@ -1206,6 +1564,55 @@ describe('activity wearable sync', () => {
     );
     expect(detail).toContain('Squat 5x5');
     expect(detail).toContain('strain 12.1');
+  });
+
+  it('reuses persisted whoop_link when rebuilding weekly activities', async () => {
+    const { findWhoopIndexByLink, whoopWorkoutMatchesLink } = await import(
+      '../services/activity-wearable-sync'
+    );
+    const { buildTodayActivities } = await import('../services/today-activities');
+
+    const whoop = whoopWorkout({
+      type: 'weightlifting',
+      durationMin: 50,
+      strain: 12.1,
+      avgHr: 118,
+      maxHr: 150,
+      calories: 280,
+      startTimeLocal: '17:30',
+    });
+    const link = {
+      type: 'weightlifting',
+      durationMin: 50,
+      strain: 12.1,
+      avgHr: 118,
+      maxHr: 150,
+      calories: 280,
+      startTimeLocal: '17:30',
+    };
+
+    expect(whoopWorkoutMatchesLink(whoop, link)).toBe(true);
+    expect(findWhoopIndexByLink(link, [whoop], new Set())).toBe(0);
+
+    const activities = buildTodayActivities({
+      loggedWorkouts: [
+        {
+          workout_type: 'lift',
+          total_volume_kg: 4200,
+          fatigue_score: 7,
+          muscle_groups_json: { legs: 12 },
+          tags: [],
+          raw_input_text: 'Squat 5x5',
+          whoop_link_json: link,
+        },
+      ],
+      whoopWorkouts: [whoop],
+      stravaSessions: [],
+    });
+
+    expect(activities).toHaveLength(1);
+    expect(activities[0].sources).toEqual(['logged', 'whoop']);
+    expect(activities[0].id).toMatch(/^merged-lift-/);
   });
 
   it('matches strength logs to strava weight training sessions', async () => {

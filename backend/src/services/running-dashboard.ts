@@ -201,7 +201,10 @@ export function weekStartMonday(isoDate: string): string {
   const day = d.getDay();
   const diff = day === 0 ? -6 : 1 - day;
   d.setDate(d.getDate() + diff);
-  return d.toISOString().split('T')[0];
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dayNum = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dayNum}`;
 }
 
 function round1(n: number): number {
@@ -1239,9 +1242,11 @@ export function mergeRunningSources(
       avgHr: w.avgHr ?? null,
       maxHr: w.maxHr ?? null,
       calories: w.calories ?? null,
+      startAt: null,
       startTimeLocal: w.startTimeLocal ?? null,
       distanceKm: w.distanceKm ?? null,
       zoneDurations: null,
+      whoopId: null,
     });
     const matchIdx = merged.findIndex(
       (s) => s.date === w.date && sessionOverlapsWhoopWorkout(s, row)

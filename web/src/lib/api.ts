@@ -541,6 +541,7 @@ export interface TrainingActivityStats {
   sessions: number;
   durationMin: number;
   distanceKm: number;
+  caloriesKcal: number;
 }
 
 export interface TrainingWeekActivity {
@@ -548,7 +549,9 @@ export interface TrainingWeekActivity {
   title: string;
   durationMin: number;
   distanceKm: number | null;
+  caloriesKcal: number | null;
   stravaId: number | null;
+  kind: 'strength' | 'cardio';
 }
 
 export interface TrainingWeekBucket {

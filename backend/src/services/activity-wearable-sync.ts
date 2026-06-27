@@ -29,6 +29,27 @@ export interface StravaSessionLink {
   startTimeLocal?: string | null;
 }
 
+function coerceJsonLink<T>(value: unknown): T | null {
+  if (value == null) return null;
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value === 'object') return value as T;
+  return null;
+}
+
+export function coerceWhoopLink(value: unknown): WhoopWorkoutLink | null {
+  return coerceJsonLink<WhoopWorkoutLink>(value);
+}
+
+export function coerceStravaLink(value: unknown): StravaSessionLink | null {
+  return coerceJsonLink<StravaSessionLink>(value);
+}
+
 export interface LoggedWorkoutForMatch {
   workout_type: string;
   duration_min?: number | null;
@@ -189,6 +210,57 @@ export function loggedWorkoutOverlapsWhoop(
   return timeCloseEnough(logged.started_at, whoop.startTimeLocal);
 }
 
+export function whoopWorkoutMatchesLink(
+  whoop: WhoopWorkoutDetail,
+  link: WhoopWorkoutLink
+): boolean {
+  if (!sportFamiliesCompatible(whoop.type, link.type)) return false;
+
+  if (link.durationMin > 0 && whoop.durationMin > 0) {
+    const diff = Math.abs(whoop.durationMin - link.durationMin);
+    if (diff > durationTolerance(whoop.durationMin, link.durationMin)) return false;
+  }
+
+  return timeCloseEnough(link.startTimeLocal, whoop.startTimeLocal);
+}
+
+export function whoopLinkToDetail(link: WhoopWorkoutLink): WhoopWorkoutDetail {
+  return {
+    type: link.type,
+    durationMin: link.durationMin,
+    strain: link.strain,
+    avgHr: link.avgHr,
+    maxHr: link.maxHr,
+    calories: link.calories,
+    startAt: null,
+    startTimeLocal: link.startTimeLocal,
+    distanceKm: link.distanceKm ?? null,
+    zoneDurations: link.zoneDurations ?? null,
+    whoopId: null,
+  };
+}
+
+export function findWhoopIndexByLink(
+  link: WhoopWorkoutLink,
+  whoopWorkouts: WhoopWorkoutDetail[],
+  alreadyMatched: Set<number>
+): number {
+  for (let i = 0; i < whoopWorkouts.length; i++) {
+    if (alreadyMatched.has(i)) continue;
+    if (whoopWorkoutMatchesLink(whoopWorkouts[i], link)) return i;
+  }
+  return -1;
+}
+
+export function markWhoopIndexByLink(
+  link: WhoopWorkoutLink,
+  whoopWorkouts: WhoopWorkoutDetail[],
+  matchedWhoop: Set<number>
+): void {
+  const idx = findWhoopIndexByLink(link, whoopWorkouts, matchedWhoop);
+  if (idx >= 0) matchedWhoop.add(idx);
+}
+
 export function loggedCardioOverlapsWhoop(
   logged: LoggedWorkoutForMatch,
   whoop: WhoopWorkoutDetail
@@ -289,11 +361,22 @@ export function findWhoopIndexForLoggedStrength(
     if (!isStrengthWhoopSport(w.type) || isWhoopCardioSport(w.type)) continue;
     if (loggedWorkoutOverlapsWhoop(logged, w)) candidates.push(i);
   }
-  return pickBestCandidate(
+  const picked = pickBestCandidate(
     candidates,
     logged,
     candidates.map((i) => whoopWorkouts[i].startTimeLocal)
   );
+  if (picked >= 0) return picked;
+
+  let sole = -1;
+  for (let i = 0; i < whoopWorkouts.length; i++) {
+    if (alreadyMatched.has(i)) continue;
+    const w = whoopWorkouts[i];
+    if (!isStrengthWhoopSport(w.type) || isWhoopCardioSport(w.type)) continue;
+    if (sole >= 0) return -1;
+    sole = i;
+  }
+  return sole;
 }
 
 export function findWhoopIndexForLoggedCardio(

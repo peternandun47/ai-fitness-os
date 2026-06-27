@@ -4,7 +4,7 @@ import { query } from '../db/client';
 import { getTodayState } from './ledger';
 import { buildTodayActivities, type TodayActivity } from './today-activities';
 import { formatExerciseDisplayName } from './exercise-display';
-import { isStrengthWhoopSport, type StravaSessionLink } from './activity-wearable-sync';
+import { isStrengthWhoopSport, coerceWhoopLink, coerceStravaLink, type StravaSessionLink, type WhoopWorkoutLink } from './activity-wearable-sync';
 import {
   formatCardioSummary,
   isCardioSport,
@@ -16,12 +16,70 @@ import { getWhoopDayDetail, mapWhoopWorkoutsFromJson, type WhoopWorkoutDetail } 
 
 export type TrainingWhoopDetail = WhoopWorkoutDetail;
 import { getWearableCoachingSnapshot } from './wearable-coaching';
-import { toIsoDateString } from '../utils/dates';
+import { getUserTimezone } from '../utils/athlete-date';
+import { toAthleteDateString, toIsoDateString, localDateInTimezone } from '../utils/dates';
 
 function numOrNull(value: unknown): number | null {
   if (value == null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
+}
+
+/** WHOOP sync often stores the same workout on multiple metric_date rows — dedupe and bucket by real start time. */
+export function rebuildWhoopByActivityDate(
+  whoopRows: Array<{
+    metric_date: string;
+    strain_score: number | null;
+    recovery_score: number | null;
+    workouts_imported_json: Array<Record<string, unknown>> | null;
+  }>,
+  timezone: string
+): Map<string, { strain: number | null; recovery: number | null; workouts: WhoopWorkoutDetail[] }> {
+  const strainByMetricDate = new Map<string, { strain: number | null; recovery: number | null }>();
+  for (const r of whoopRows) {
+    const d = toAthleteDateString(r.metric_date, timezone);
+    strainByMetricDate.set(d, {
+      strain: numOrNull(r.strain_score),
+      recovery: numOrNull(r.recovery_score),
+    });
+  }
+
+  const seenWhoopIds = new Set<string>();
+  const workoutsByActivityDate = new Map<string, WhoopWorkoutDetail[]>();
+
+  for (const r of whoopRows) {
+    const fallbackDate = toAthleteDateString(r.metric_date, timezone);
+    for (const raw of r.workouts_imported_json ?? []) {
+      const whoopId = typeof raw.whoopId === 'string' ? raw.whoopId : '';
+      if (whoopId) {
+        if (seenWhoopIds.has(whoopId)) continue;
+        seenWhoopIds.add(whoopId);
+      }
+
+      const workout = mapWhoopWorkoutsFromJson([raw])[0];
+      const startRaw = typeof raw.startTimeLocal === 'string' ? raw.startTimeLocal.trim() : '';
+      const activityDate =
+        startRaw.includes('T') && !Number.isNaN(new Date(startRaw).getTime())
+          ? localDateInTimezone(new Date(startRaw), timezone)
+          : fallbackDate;
+
+      const list = workoutsByActivityDate.get(activityDate) ?? [];
+      list.push(workout);
+      workoutsByActivityDate.set(activityDate, list);
+    }
+  }
+
+  const allDates = new Set([...strainByMetricDate.keys(), ...workoutsByActivityDate.keys()]);
+  const out = new Map<string, { strain: number | null; recovery: number | null; workouts: WhoopWorkoutDetail[] }>();
+  for (const d of allDates) {
+    out.set(d, {
+      strain: strainByMetricDate.get(d)?.strain ?? null,
+      recovery: strainByMetricDate.get(d)?.recovery ?? null,
+      workouts: workoutsByActivityDate.get(d) ?? [],
+    });
+  }
+
+  return out;
 }
 
 function addDays(iso: string, days: number): string {
@@ -330,9 +388,19 @@ function isStrengthLikeActivityTitle(title: string): boolean {
   return isStrengthWhoopSport(title);
 }
 
-/** Strength and run/walk have their own weekly columns; everything else shows under Activity. */
-export function isExcludedFromTrainingWeeklyActivity(activity: { kind: string; title: string }): boolean {
-  if (activity.kind === 'strength') return true;
+/** Logged/merged strength uses the lift grid; WHOOP-only gym shows in Activity like rides. */
+export function isExcludedFromTrainingWeeklyActivity(activity: {
+  kind: string;
+  title: string;
+  sources?: string[];
+  id?: string;
+}): boolean {
+  if (activity.kind === 'strength') {
+    const sources = activity.sources ?? [];
+    if (sources.includes('logged')) return true;
+    if (activity.id?.startsWith('logged-') || activity.id?.startsWith('merged-lift-')) return true;
+    return false;
+  }
   if (isRunWalkTrainingActivity(activity)) return true;
   if (isStrengthLikeActivityTitle(activity.title)) return true;
   return false;
@@ -445,7 +513,11 @@ function summarizeActivities(
   workouts: TrainingWorkoutDetail[],
   stravaSessions: CardioSession[]
 ): Omit<TrainingDayResponse['summary'], 'runWalkSessions'> {
-  const strengthSessions = workouts.filter((w) => w.type === 'lift').length;
+  const loggedLifts = workouts.filter((w) => w.type === 'lift').length;
+  const strengthSessions = Math.max(
+    activities.filter((a) => a.kind === 'strength').length,
+    loggedLifts
+  );
   const totalVolumeKg = workouts.filter((w) => w.type === 'lift').reduce((sum, w) => sum + w.volumeKg, 0);
   const avgFatigue =
     workouts.length > 0 ? workouts.reduce((sum, w) => sum + w.fatigue, 0) / workouts.length : null;
@@ -508,6 +580,8 @@ export async function buildTrainingDay(userId: string, date: string): Promise<Tr
     raw_input_text: w.rawText,
     duration_min: w.durationMin,
     started_at: w.startedAt,
+    whoop_link_json: w.whoopLink ?? null,
+    strava_link_json: w.stravaLink ?? null,
   }));
 
   const activities = buildTodayActivities({
@@ -546,6 +620,11 @@ interface LoggedWorkoutSummary {
   muscle_groups_json: Record<string, number>;
   tags: string[];
   raw_input_text: string | null;
+  duration_min?: number | null;
+  started_at?: string | null;
+  estimated_calories_kcal?: number | null;
+  whoop_link_json?: WhoopWorkoutLink | null;
+  strava_link_json?: StravaSessionLink | null;
 }
 
 interface DayBatchData {
@@ -556,13 +635,15 @@ interface DayBatchData {
 }
 
 export async function loadHistoryBatch(userId: string, from: string, to: string): Promise<DayBatchData> {
+  const timezone = await getUserTimezone(userId);
   const [dayTypeRows, workoutRows, whoopRows, stravaRows] = await Promise.all([
     query<{ log_date: string; day_type: DayType }>(
-      `SELECT log_date, day_type FROM daily_logs WHERE user_id = $1 AND log_date >= $2 AND log_date <= $3`,
+      `SELECT log_date::text AS log_date, day_type FROM daily_logs WHERE user_id = $1 AND log_date >= $2 AND log_date <= $3`,
       [userId, from, to]
     ),
-    query<{ log_date: string; workout_type: string; total_volume_kg: number; fatigue_score: number; muscle_groups_json: Record<string, number>; tags: string[]; raw_input_text: string | null }>(
-      `SELECT dl.log_date, w.workout_type, w.total_volume_kg, w.fatigue_score, w.muscle_groups_json, w.tags, w.raw_input_text
+    query<{ log_date: string; workout_type: string; total_volume_kg: number; fatigue_score: number; muscle_groups_json: Record<string, number>; tags: string[]; raw_input_text: string | null; duration_min: number | null; started_at: string | null; estimated_calories_kcal: number | null; whoop_link_json: unknown; strava_link_json: unknown }>(
+      `SELECT dl.log_date::text AS log_date, w.workout_type, w.total_volume_kg, w.fatigue_score, w.muscle_groups_json, w.tags, w.raw_input_text,
+              w.duration_min, w.started_at, w.estimated_calories_kcal, w.whoop_link_json, w.strava_link_json
        FROM workouts w JOIN daily_logs dl ON dl.id = w.daily_log_id
        WHERE dl.user_id = $1 AND dl.log_date >= $2 AND dl.log_date <= $3
        ORDER BY dl.log_date DESC, w.started_at ASC`,
@@ -574,14 +655,14 @@ export async function loadHistoryBatch(userId: string, from: string, to: string)
       recovery_score: number | null;
       workouts_imported_json: Array<Record<string, unknown>> | null;
     }>(
-      `SELECT metric_date, strain_score, recovery_score, workouts_imported_json
+      `SELECT metric_date::text AS metric_date, strain_score, recovery_score, workouts_imported_json
        FROM wearable_daily_metrics
        WHERE user_id = $1 AND source = 'whoop' AND metric_date >= $2 AND metric_date <= $3
        ORDER BY metric_date DESC`,
       [userId, from, to]
     ),
     query<{ metric_date: string; workouts_imported_json: ImportedWorkoutRow[] | null }>(
-      `SELECT metric_date, workouts_imported_json
+      `SELECT metric_date::text AS metric_date, workouts_imported_json
        FROM wearable_daily_metrics
        WHERE user_id = $1 AND source = 'strava' AND metric_date >= $2 AND metric_date <= $3
        ORDER BY metric_date DESC`,
@@ -590,11 +671,11 @@ export async function loadHistoryBatch(userId: string, from: string, to: string)
   ]);
 
   const dayTypes = new Map<string, DayType>();
-  for (const r of dayTypeRows) dayTypes.set(toIsoDateString(r.log_date), r.day_type);
+  for (const r of dayTypeRows) dayTypes.set(toAthleteDateString(r.log_date, timezone), r.day_type);
 
   const workoutsByDate = new Map<string, LoggedWorkoutSummary[]>();
   for (const r of workoutRows) {
-    const d = toIsoDateString(r.log_date);
+    const d = toAthleteDateString(r.log_date, timezone);
     const list = workoutsByDate.get(d) ?? [];
     list.push({
       workout_type: r.workout_type,
@@ -603,24 +684,21 @@ export async function loadHistoryBatch(userId: string, from: string, to: string)
       muscle_groups_json: r.muscle_groups_json ?? {},
       tags: r.tags ?? [],
       raw_input_text: r.raw_input_text,
+      duration_min: r.duration_min != null ? Number(r.duration_min) : null,
+      started_at: r.started_at,
+      estimated_calories_kcal:
+        r.estimated_calories_kcal != null ? Number(r.estimated_calories_kcal) : null,
+      whoop_link_json: coerceWhoopLink(r.whoop_link_json),
+      strava_link_json: coerceStravaLink(r.strava_link_json),
     });
     workoutsByDate.set(d, list);
   }
 
-  const whoopByDate = new Map<string, { strain: number | null; recovery: number | null; workouts: WhoopWorkoutDetail[] }>();
-  for (const r of whoopRows) {
-    const d = toIsoDateString(r.metric_date);
-    const workouts = mapWhoopWorkoutsFromJson(r.workouts_imported_json ?? []);
-    whoopByDate.set(d, {
-      strain: numOrNull(r.strain_score),
-      recovery: numOrNull(r.recovery_score),
-      workouts,
-    });
-  }
+  const whoopByDate = rebuildWhoopByActivityDate(whoopRows, timezone);
 
   const stravaByDate = new Map<string, CardioSession[]>();
   for (const r of stravaRows) {
-    const d = toIsoDateString(r.metric_date);
+    const d = toAthleteDateString(r.metric_date, timezone);
     const sessions: CardioSession[] = [];
     for (const w of r.workouts_imported_json ?? []) {
       if (!isCardioSport(w.type)) continue;

@@ -11,9 +11,13 @@ export interface WhoopWorkoutDetail {
   avgHr: number | null;
   maxHr: number | null;
   calories: number | null;
+  /** Full ISO start from WHOOP import — used for calendar-day bucketing. */
+  startAt: string | null;
+  /** HH:mm for display (athlete TZ when derived from startAt). */
   startTimeLocal: string | null;
   distanceKm: number | null;
   zoneDurations: WhoopZoneDurationsMs | null;
+  whoopId: string | null;
 }
 
 export interface WhoopDayDetail {
@@ -44,23 +48,31 @@ export function normalizeLocalTime(value: string | null | undefined): string | n
   return parseLocalTimeFragment(s);
 }
 
-export function mapWhoopWorkoutsFromJson(
-  workouts: Array<Record<string, unknown>> | null | undefined
-): WhoopWorkoutDetail[] {
-  return (workouts ?? []).map((w) => ({
+function mapWhoopWorkoutFromJson(w: Record<string, unknown>): WhoopWorkoutDetail {
+  const startRaw = typeof w.startTimeLocal === 'string' ? w.startTimeLocal.trim() : '';
+  const startAt = startRaw.includes('T') ? startRaw : null;
+  return {
     type: String(w.type ?? 'workout'),
     durationMin: numOrNull(w.durationMin) ?? 0,
     strain: numOrNull(w.strain),
     avgHr: numOrNull(w.avgHr),
     maxHr: numOrNull(w.maxHr),
     calories: numOrNull(w.calories),
-    startTimeLocal: normalizeLocalTime(typeof w.startTimeLocal === 'string' ? w.startTimeLocal : null),
+    startAt,
+    startTimeLocal: normalizeLocalTime(startRaw || null),
     distanceKm: numOrNull(w.distanceKm),
     zoneDurations:
       (w.zoneDurations as WhoopZoneDurationsMs | undefined) ??
       parseWhoopZoneDurations(w.zone_durations) ??
       null,
-  }));
+    whoopId: typeof w.whoopId === 'string' ? w.whoopId : null,
+  };
+}
+
+export function mapWhoopWorkoutsFromJson(
+  workouts: Array<Record<string, unknown>> | null | undefined
+): WhoopWorkoutDetail[] {
+  return (workouts ?? []).map(mapWhoopWorkoutFromJson);
 }
 
 export function hasUsableSleepStages(

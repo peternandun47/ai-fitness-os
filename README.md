@@ -4,15 +4,24 @@
 
 A chat-first fitness OS with a structured ledger and deterministic data layer. WHOOP, Strava, meals, lifts, and injuries feed one athlete snapshot. The LLM coaches on top of real numbers, not guessed macros.
 
+## What's new in v1.2
+
+**Login & sessions** — Google OAuth sign-in on web, persistent sessions, and onboarding gate so new athletes land in the right flow.
+
+**Training UI** — Weekly strength view rebuilt: logged lifts and WHOOP gym time merged cleanly, strength vs cardio split (time in Strength totals, not Activity), aligned column headers, and a wider exercise column for long lift names.
+
+**Coach logging** — Natural-language food and workout logging through chat is much more reliable: structured diary actions, wearable session linking, and richer training-day context for the coach.
+
 ## What you get
 
 ### Web app (full product)
 
 | Area | Features |
 |------|----------|
+| **Auth** | Google OAuth, session bootstrap, onboarding gate |
 | **Today** | Recovery-aware brief, WHOOP readiness, energy balance, calorie burn breakdown, HR zones (Z1–3 vs Z4–5), training activity feed with expandable full detail |
 | **Coach chat** | Streaming replies, history bootstrap, context-aware triage, food/workout logging via natural language |
-| **Training** | Day view with load hero, merged WHOOP + Strava + logged sessions, lift set detail, coach log panel, history |
+| **Training** | Weekly strength breakdown (logged lifts + WHOOP time), day view with load hero, merged WHOOP + Strava + logged sessions, lift set detail, coach log panel, exercise history, history |
 | **Running** | Strava dashboard: volume, PRs, weekly breakdown, coach insights, 30/90/180-day ranges |
 | **Nutrition** | Day view with macros, meal history, LLM day insights |
 | **Profile** | Targets, weight timeline, profile coach chat with durable memory |
@@ -33,8 +42,8 @@ Six tabs: Today, Chat, Food, Workout, Progress, Settings. Focused on logging and
 Postgres is the source of truth. The LLM routes, reasons, and writes diary actions. It does not own your macro math.
 
 - **Wearables:** WHOOP (recovery, strain, sleep, workouts, HR zones) and Strava (runs, rides, pace, distance) sync into the same snapshot
-- **Dedup:** WHOOP walks excluded from cardio totals when Strava is connected; Strava/WHOOP sessions matched to avoid double-counting
-- **117+ tests** across backend workspaces (vitest)
+- **Dedup:** WHOOP walks excluded from cardio totals when Strava is connected; Strava/WHOOP sessions matched to avoid double-counting; logged lifts absorb WHOOP gym duration without duplicate rows
+- **216+ tests** across backend workspaces (vitest)
 
 ## Repo layout
 
@@ -164,4 +173,12 @@ Product definition: **[docs/PRODUCT_SCOPE.md](docs/PRODUCT_SCOPE.md)**.
 | `GET` | `/api/training/day` | Training day with enriched activity detail |
 | `GET` | `/api/running` | Running dashboard |
 
-Send `X-User-Id` in production (see `NODE_ENV` in `.env.example`). Web creates a persistent session via `POST /api/auth/session`.
+Send `X-User-Id` in production (see `NODE_ENV` in `.env.example`). Web uses Google OAuth or `POST /api/auth/session` for dev sessions.
+
+## Version history
+
+| Version | Highlights |
+|---------|------------|
+| **1.2** | Google login, weekly training UI (WHOOP + logged merge), coach logging improvements |
+| **1.1** | Strava narratives, onboarding gate, coach eval framework |
+| **1.0** | WHOOP/Strava sync, training dashboard, chat-first coach |

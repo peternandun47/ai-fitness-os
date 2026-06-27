@@ -20,7 +20,8 @@ const SPORT_FAMILIES: Record<string, string[]> = {
   ride: ['ride', 'cycling', 'bike', 'virtualride', 'ebikeride', 'gravelride'],
   swim: ['swim', 'swimming'],
   walk: ['walk', 'hike', 'walking'],
-  strength: ['weight', 'strength', 'functional', 'crossfit', 'workout', 'weighttraining', 'lift', 'gym'],
+  row: ['row', 'rowing'],
+  strength: ['weight', 'strength', 'functional', 'crossfit', 'workout', 'weighttraining', 'lift', 'gym', 'bodybuilding'],
   tennis: ['tennis'],
   pickleball: ['pickleball'],
   cricket: ['cricket'],
@@ -50,6 +51,7 @@ export function durationTolerance(aMin: number, bMin: number): number {
 export function sessionOverlapsWhoopWorkout(session: CardioSession, whoopWorkout: ImportedWorkoutRow): boolean {
   const f1 = sportFamily(session.sport);
   const f2 = sportFamily(whoopWorkout.type);
+  if (f2 === 'strength') return false;
   if (f1 && f2 && f1 !== f2) return false;
 
   const durDiff = Math.abs(session.durationMin - whoopWorkout.durationMin);

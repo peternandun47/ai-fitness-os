@@ -83,6 +83,28 @@ describe('strength session time', () => {
   });
 });
 
+describe('weekly strength vs activity totals', () => {
+  it('counts cardio only in activity stats', async () => {
+    const { sumWeeklyLiftingMin, countWeeklyStrengthSessions } = await import(
+      '../services/training-strength-dashboard'
+    );
+    const activities = [
+      { date: '2026-06-23', title: 'bodybuilding', durationMin: 59, kind: 'strength' as const, distanceKm: null, caloriesKcal: 85, stravaId: null },
+      { date: '2026-06-23', title: 'Ride', durationMin: 26, kind: 'cardio' as const, distanceKm: 5, caloriesKcal: 120, stravaId: 1 },
+    ];
+    const daySessions = [
+      { date: '2026-06-26', title: 'lift', volumeKg: 0, sets: 6, durationMin: 44, startTime: '12:18' },
+    ];
+
+    expect(sumWeeklyLiftingMin(daySessions, activities)).toBe(103);
+    expect(countWeeklyStrengthSessions(daySessions, activities, 0)).toBe(2);
+
+    const cardioOnly = activities.filter((a) => a.kind !== 'strength');
+    const activityDuration = cardioOnly.reduce((s, a) => s + a.durationMin, 0);
+    expect(activityDuration).toBe(26);
+  });
+});
+
 describe('aggregateMuscleBucketsFromExercises', () => {
   it('counts sets from logged exercises per muscle bucket', async () => {
     const { aggregateMuscleBucketsFromExercises } = await import('../services/training-strength-dashboard');

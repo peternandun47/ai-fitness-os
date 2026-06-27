@@ -16,6 +16,8 @@ import {
 
   findStravaIndexForLogged,
 
+  findWhoopIndexByLink,
+
   findWhoopIndexForLoggedCardio,
 
   findWhoopIndexForLoggedStrength,
@@ -34,8 +36,13 @@ import {
 
   looksLikeCardioText,
 
+  markWhoopIndexByLink,
+
   parseDurationMinFromText,
 
+  type WhoopWorkoutLink,
+  type StravaSessionLink,
+  whoopLinkToDetail,
 } from './activity-wearable-sync';
 import { formatWhoopWorkoutLine, normalizeLocalTime } from './whoop-detail';
 
@@ -84,6 +91,10 @@ interface LoggedWorkoutRow {
   started_at?: string | null;
 
   estimated_calories_kcal?: number | null;
+
+  whoop_link_json?: WhoopWorkoutLink | null;
+
+  strava_link_json?: StravaSessionLink | null;
 
 }
 
@@ -256,19 +267,27 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
     if (isLoggedStrengthRow(w)) {
 
-      const whoopIdx = findWhoopIndexForLoggedStrength(logged, input.whoopWorkouts, matchedWhoop);
+      let whoopIdx = w.whoop_link_json
+        ? findWhoopIndexByLink(w.whoop_link_json, input.whoopWorkouts, matchedWhoop)
+        : -1;
+      if (whoopIdx < 0) {
+        whoopIdx = findWhoopIndexForLoggedStrength(logged, input.whoopWorkouts, matchedWhoop);
+      }
 
+      const whoop =
+        whoopIdx >= 0
+          ? input.whoopWorkouts[whoopIdx]
+          : w.whoop_link_json
+            ? whoopLinkToDetail(w.whoop_link_json)
+            : null;
 
-
-      if (whoopIdx >= 0) {
-
-        matchedWhoop.add(whoopIdx);
-
-        const whoop = input.whoopWorkouts[whoopIdx];
+      if (whoop) {
+        if (whoopIdx >= 0) matchedWhoop.add(whoopIdx);
+        else if (w.whoop_link_json) markWhoopIndexByLink(w.whoop_link_json, input.whoopWorkouts, matchedWhoop);
 
         activities.push({
 
-          id: `merged-lift-${i}-${whoopIdx}`,
+          id: `merged-lift-${i}-${whoopIdx >= 0 ? whoopIdx : 'link'}`,
 
           kind: 'strength',
 
@@ -328,19 +347,30 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
 
 
-    const whoopIdx = findWhoopIndexForLoggedCardio(logged, input.whoopWorkouts, matchedWhoop);
+    let whoopIdx = w.whoop_link_json
+      ? findWhoopIndexByLink(w.whoop_link_json, input.whoopWorkouts, matchedWhoop)
+      : -1;
+    if (whoopIdx < 0) {
+      whoopIdx = findWhoopIndexForLoggedCardio(logged, input.whoopWorkouts, matchedWhoop);
+    }
 
     const stravaIdx = findStravaIndexForLogged(logged, input.stravaSessions, matchedStrava, date);
 
 
 
     if (whoopIdx >= 0) matchedWhoop.add(whoopIdx);
+    else if (w.whoop_link_json) markWhoopIndexByLink(w.whoop_link_json, input.whoopWorkouts, matchedWhoop);
 
     if (stravaIdx >= 0) matchedStrava.add(stravaIdx);
 
 
 
-    const whoop = whoopIdx >= 0 ? input.whoopWorkouts[whoopIdx] : null;
+    const whoop =
+      whoopIdx >= 0
+        ? input.whoopWorkouts[whoopIdx]
+        : w.whoop_link_json
+          ? whoopLinkToDetail(w.whoop_link_json)
+          : null;
 
     const strava = stravaIdx >= 0 ? input.stravaSessions[stravaIdx] : null;
 
@@ -396,11 +426,14 @@ export function buildTodayActivities(input: BuildTodayActivitiesInput): TodayAct
 
     const whoop = input.whoopWorkouts[wi];
 
-    const matchIdx = input.stravaSessions.findIndex(
+    const isStrengthOnly =
+      isStrengthWhoopSport(whoop.type) && !isWhoopCardioSport(whoop.type);
 
-      (s, si) => !matchedStrava.has(si) && sessionOverlapsWhoopWorkout(s, whoopToImported(whoop))
-
-    );
+    const matchIdx = isStrengthOnly
+      ? -1
+      : input.stravaSessions.findIndex(
+          (s, si) => !matchedStrava.has(si) && sessionOverlapsWhoopWorkout(s, whoopToImported(whoop))
+        );
 
 
 

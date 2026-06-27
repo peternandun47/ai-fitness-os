@@ -9,14 +9,17 @@ import type {
   TrainingWeekDaySession,
 } from '../../lib/api';
 import { stripYearFromChartLabel } from '../../lib/string-utils';
-import { capitalizeWords, formatShortDate, formatWeekday, todayIso, weeklyDayToneClass } from './utils';
+import { capitalizeWords, formatShortDate, formatWeekday, todayIso, weeklyDayToneClass, addDays } from './utils';
 
 function weekStartMonday(isoDate: string): string {
   const d = new Date(isoDate + 'T12:00:00');
   const day = d.getDay();
   const diff = day === 0 ? -6 : 1 - day;
   d.setDate(d.getDate() + diff);
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dayNum = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dayNum}`;
 }
 
 function formatMin(min: number): string {
@@ -25,10 +28,18 @@ function formatMin(min: number): string {
   return `${min}m`;
 }
 
-function formatStrengthDuration(durationMin: number): string {
-  if (durationMin <= 0) return '—';
-  const formatted = formatMin(durationMin);
-  return formatted === '-' ? '—' : formatted;
+function formatKcal(kcal: number | null | undefined): string {
+  if (kcal == null || kcal <= 0) return '-';
+  return `${Math.round(kcal)}`;
+}
+
+function formatStrengthTime(durationMin: number, startTime?: string | null): string {
+  if (durationMin > 0) {
+    const formatted = formatMin(durationMin);
+    return formatted === '-' ? '—' : formatted;
+  }
+  if (startTime) return startTime;
+  return '—';
 }
 
 function VitalCell({
@@ -118,18 +129,18 @@ function ActivitySummaryCells({ stats }: { stats: TrainingActivityStats }) {
       <VitalCell
         kind="activity"
         column="dist"
-        label="Dist"
+        label="Kcal"
         value={
-          stats.distanceKm > 0 ? (
+          stats.caloriesKcal > 0 ? (
             <>
-              {stats.distanceKm}
-              <small>km</small>
+              {stats.caloriesKcal}
+              <small>kcal</small>
             </>
           ) : (
             '-'
           )
         }
-        empty={stats.distanceKm <= 0}
+        empty={stats.caloriesKcal <= 0}
       />
       <VitalCell kind="activity" column="time" label="Time" value={formatMin(stats.durationMin)} empty={stats.durationMin <= 0} />
     </>
@@ -181,7 +192,7 @@ function ActivityDayRows({
               )}
             </span>
             <span className="trn-weekly-activity-cell trn-weekly-activity-metric">
-              {activity.distanceKm != null && activity.distanceKm > 0 ? `${activity.distanceKm} km` : '-'}
+              {formatKcal(activity.caloriesKcal)}
             </span>
             <span className="trn-weekly-activity-cell trn-weekly-activity-metric">
               {formatMin(activity.durationMin)}
@@ -216,7 +227,7 @@ function ActivityPanelHeader() {
         Activity
       </span>
       <span className="trn-weekly-activity-th" role="columnheader">
-        Dist
+        Kcal
       </span>
       <span className="trn-weekly-activity-th" role="columnheader">
         Time
@@ -244,8 +255,8 @@ function isTopSet(
   return (set.loadKg ?? null) === topLoadKg && (set.reps ?? null) === topReps;
 }
 
-function exerciseKey(ex: TrainingWeekDayExercise, index: number): string {
-  return `${ex.date}|${ex.name}|${index}`;
+function exerciseKey(ex: TrainingWeekDayExercise): string {
+  return `${ex.date}|${ex.workoutId}|${ex.name}`;
 }
 
 function ExerciseLiftBlock({
@@ -308,7 +319,7 @@ function ExerciseLiftBlock({
           {ex.sets > 0 ? ex.sets : '—'}
         </span>
         <span className="trn-weekly-cell trn-weekly-col-time trn-weekly-exercise-metric trn-weekly-exercise-time">
-          {showSessionTime ? formatStrengthDuration(ex.durationMin ?? 0) : '—'}
+          {showSessionTime ? formatStrengthTime(ex.durationMin ?? 0, ex.startTime) : '—'}
         </span>
         <span className="trn-weekly-cell trn-weekly-col-top trn-weekly-exercise-metric trn-weekly-exercise-best">
           <span className="trn-weekly-exercise-load-reps">{formatLoadReps(ex.topLoadKg, ex.topReps)}</span>
@@ -337,31 +348,38 @@ function ExerciseLiftBlock({
   );
 }
 
-function collectWeekDates(
-  sessions: TrainingWeekDaySession[],
-  exercises: TrainingWeekDayExercise[],
-  activities: TrainingWeekActivity[]
-): string[] {
-  const dates = new Set<string>();
-  for (const s of sessions) dates.add(s.date);
-  for (const e of exercises) dates.add(e.date);
-  for (const a of activities) dates.add(a.date);
-  return [...dates].sort((a, b) => b.localeCompare(a));
+function enumerateWeekDates(weekStart: string): string[] {
+  const dates: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    dates.push(addDays(weekStart, i));
+  }
+  return dates.sort((a, b) => b.localeCompare(a));
 }
 
 function sortActivities(activities: TrainingWeekActivity[]): TrainingWeekActivity[] {
   return [...activities].sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
 }
 
-function sessionsForStrengthTable(
-  sessions: TrainingWeekDaySession[],
-  exercises: TrainingWeekDayExercise[]
-): TrainingWeekDaySession[] {
-  const datesWithExercises = new Set(exercises.map((e) => e.date));
-  return sessions.filter((s) => {
-    if (!datesWithExercises.has(s.date)) return true;
-    return s.sets === 0 && s.volumeKg === 0;
-  });
+function partitionDayActivities(activities: TrainingWeekActivity[]): {
+  wearableStrength: TrainingWeekActivity[];
+  cardio: TrainingWeekActivity[];
+} {
+  const wearableStrength: TrainingWeekActivity[] = [];
+  const cardio: TrainingWeekActivity[] = [];
+  for (const a of activities) {
+    if (a.kind === 'strength') wearableStrength.push(a);
+    else cardio.push(a);
+  }
+  return { wearableStrength, cardio };
+}
+
+/** Wearable-only gym rows belong in Activity, not the lift grid. */
+function isWearableOnlyStrengthSession(session: TrainingWeekDaySession): boolean {
+  return session.sets === 0 && session.volumeKg === 0 && session.durationMin > 0;
+}
+
+function strengthPanelSessions(sessions: TrainingWeekDaySession[]): TrainingWeekDaySession[] {
+  return sessions.filter((s) => !isWearableOnlyStrengthSession(s));
 }
 
 type StrengthTableRow =
@@ -372,25 +390,43 @@ function buildStrengthTableRows(
   sessions: TrainingWeekDaySession[],
   exercises: TrainingWeekDayExercise[]
 ): StrengthTableRow[] {
-  const tableSessions = sessionsForStrengthTable(sessions, exercises);
-  const rows: StrengthTableRow[] = [
-    ...tableSessions.map((session, i) => ({
+  const sortedExercises = [...exercises].sort(
+    (a, b) => a.workoutId.localeCompare(b.workoutId) || a.name.localeCompare(b.name)
+  );
+
+  if (sortedExercises.length === 0) {
+    const loggedSessions = sessions.filter((s) => s.sets > 0 || s.volumeKg > 0);
+    return loggedSessions.map((session, i) => ({
       type: 'session' as const,
       session,
       key: `session-${session.date}-${session.title}-${i}`,
-    })),
-    ...exercises.map((ex, index) => ({ type: 'exercise' as const, ex, index })),
-  ];
+    }));
+  }
 
-  rows.sort((a, b) => {
-    const dateA = a.type === 'session' ? a.session.date : a.ex.date;
-    const dateB = b.type === 'session' ? b.session.date : b.ex.date;
-    const cmp = dateB.localeCompare(dateA);
-    if (cmp !== 0) return cmp;
-    if (a.type !== b.type) return a.type === 'session' ? -1 : 1;
-    if (a.type === 'exercise' && b.type === 'exercise') return a.ex.name.localeCompare(b.ex.name);
-    return 0;
-  });
+  const rows: StrengthTableRow[] = [];
+  const workoutIds = [...new Set(sortedExercises.map((e) => e.workoutId))];
+  let workoutIndex = 0;
+
+  for (const workoutId of workoutIds) {
+    const exs = sortedExercises.filter((e) => e.workoutId === workoutId);
+    const first = exs[0]!;
+    const matchedSession = sessions.find((s) => s.date === first.date);
+    rows.push({
+      type: 'session',
+      session: {
+        date: first.date,
+        title: matchedSession?.title ?? 'lift',
+        volumeKg: exs.reduce((sum, e) => sum + e.volumeKg, 0),
+        sets: exs.reduce((sum, e) => sum + e.sets, 0),
+        durationMin: first.durationMin ?? matchedSession?.durationMin ?? 0,
+        startTime: first.startTime ?? matchedSession?.startTime ?? null,
+      },
+      key: `session-${workoutId}-${workoutIndex++}`,
+    });
+    for (const ex of exs) {
+      rows.push({ type: 'exercise', ex, index: rows.length });
+    }
+  }
 
   return rows;
 }
@@ -420,7 +456,7 @@ function SessionStrengthRow({
           {session.sets > 0 ? session.sets : '—'}
         </span>
         <span className="trn-weekly-cell trn-weekly-col-time trn-weekly-exercise-metric trn-weekly-exercise-time">
-          {formatStrengthDuration(session.durationMin)}
+          {formatStrengthTime(session.durationMin, session.startTime)}
         </span>
         <span className="trn-weekly-cell trn-weekly-col-top trn-weekly-exercise-metric">—</span>
       </div>
@@ -428,7 +464,38 @@ function SessionStrengthRow({
   );
 }
 
-function DaySyncBlock({
+function WearableStrengthRow({
+  activity,
+  showDayLabel,
+  dayClass,
+}: {
+  activity: TrainingWeekActivity;
+  showDayLabel: boolean;
+  dayClass: string;
+}) {
+  return (
+    <div className="trn-weekly-exercise-block trn-weekly-session-row trn-weekly-wearable-row">
+      <div className="trn-weekly-exercise-summary-row">
+        <span className={`trn-weekly-cell trn-weekly-cell-week trn-weekly-exercise-day ${dayClass}`}>
+          {showDayLabel ? formatWeekday(activity.date) : ''}
+        </span>
+        <span className="trn-weekly-cell trn-weekly-col-vol trn-weekly-exercise-metric">—</span>
+        <span className="trn-weekly-cell trn-weekly-col-sess trn-weekly-exercise-name">
+          <span className="trn-weekly-session-label trn-weekly-wearable-label">
+            {capitalizeWords(activity.title)}
+          </span>
+        </span>
+        <span className="trn-weekly-cell trn-weekly-col-sets trn-weekly-exercise-metric">—</span>
+        <span className="trn-weekly-cell trn-weekly-col-time trn-weekly-exercise-metric trn-weekly-exercise-time">
+          {formatStrengthTime(activity.durationMin)}
+        </span>
+        <span className="trn-weekly-cell trn-weekly-col-top trn-weekly-exercise-metric">—</span>
+      </div>
+    </div>
+  );
+}
+
+function DayStrengthRows({
   date,
   sessions,
   exercises,
@@ -444,76 +511,83 @@ function DaySyncBlock({
   toggleExercise: (key: string, hasSets: boolean) => void;
 }) {
   const dayClass = weeklyDayToneClass(date);
-  const tableRows = buildStrengthTableRows(sessions, exercises);
-  const dayActivities = sortActivities(activities);
+  const tableRows = buildStrengthTableRows(strengthPanelSessions(sessions), exercises);
+  const { wearableStrength } = partitionDayActivities(sortActivities(activities));
+  const showStrengthEmpty = tableRows.length === 0 && wearableStrength.length === 0;
+
+  if (tableRows.length > 0) {
+    return (
+      <>
+        {tableRows.map((row, rowIndex) => {
+          const showDayLabel = rowIndex === 0;
+          if (row.type === 'session') {
+            return (
+              <SessionStrengthRow
+                key={row.key}
+                session={row.session}
+                showDayLabel={showDayLabel}
+                dayClass={dayClass}
+              />
+            );
+          }
+          const ex = row.ex;
+          const key = exerciseKey(ex);
+          const hasSets = (ex.setRows?.length ?? 0) > 0;
+          return (
+            <ExerciseLiftBlock
+              key={key}
+              ex={ex}
+              isOpen={expandedExercises.has(key)}
+              onToggle={() => toggleExercise(key, hasSets)}
+              showSessionTime={false}
+              showDayLabel={showDayLabel}
+              dayClass={dayClass}
+            />
+          );
+        })}
+      </>
+    );
+  }
+
+  if (wearableStrength.length > 0) {
+    return (
+      <>
+        {wearableStrength.map((activity, i) => (
+          <WearableStrengthRow
+            key={`${activity.date}-${activity.title}-${i}`}
+            activity={activity}
+            showDayLabel={i === 0}
+            dayClass={dayClass}
+          />
+        ))}
+      </>
+    );
+  }
+
+  if (!showStrengthEmpty) return null;
 
   return (
-    <section className={`trn-weekly-day-group ${dayClass}`} aria-label={formatWeekday(date)}>
-      <div className="trn-weekly-detail-split trn-weekly-day-sync">
-        <div className="trn-weekly-detail-strength">
-          <div className="trn-weekly-strength-panel" role="table">
-            {tableRows.length > 0 ? (
-              tableRows.map((row, rowIndex) => {
-                const showDayLabel = rowIndex === 0;
-                if (row.type === 'session') {
-                  return (
-                    <SessionStrengthRow
-                      key={row.key}
-                      session={row.session}
-                      showDayLabel={showDayLabel}
-                      dayClass={dayClass}
-                    />
-                  );
-                }
-                const ex = row.ex;
-                const key = exerciseKey(ex, row.index);
-                const hasSets = (ex.setRows?.length ?? 0) > 0;
-                const prevExercise = tableRows
-                  .slice(0, rowIndex)
-                  .reverse()
-                  .find((r): r is Extract<StrengthTableRow, { type: 'exercise' }> => r.type === 'exercise');
-                const showSessionTime = !prevExercise || prevExercise.ex.workoutId !== ex.workoutId;
-                return (
-                  <ExerciseLiftBlock
-                    key={key}
-                    ex={ex}
-                    isOpen={expandedExercises.has(key)}
-                    onToggle={() => toggleExercise(key, hasSets)}
-                    showSessionTime={showSessionTime}
-                    showDayLabel={showDayLabel}
-                    dayClass={dayClass}
-                  />
-                );
-              })
-            ) : (
-              <div className="trn-weekly-day-empty-row" role="row">
-                <span className={`trn-weekly-cell trn-weekly-cell-week trn-weekly-exercise-day ${dayClass}`}>
-                  {formatWeekday(date)}
-                </span>
-                <span className="trn-weekly-cell trn-weekly-col-vol trn-weekly-cell-empty">—</span>
-                <span className="trn-weekly-cell trn-weekly-col-sess trn-weekly-cell-empty">—</span>
-                <span className="trn-weekly-cell trn-weekly-col-sets trn-weekly-cell-empty">—</span>
-                <span className="trn-weekly-cell trn-weekly-col-time trn-weekly-cell-empty">—</span>
-                <span className="trn-weekly-cell trn-weekly-col-top trn-weekly-cell-empty">—</span>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="trn-weekly-detail-activity">
-          <div className="trn-weekly-activity-panel" role="table">
-            <ActivityDayRows activities={dayActivities} dayClass={dayClass} date={date} />
-          </div>
-        </div>
-      </div>
-    </section>
+    <div className="trn-weekly-day-empty-row" role="row">
+      <span className={`trn-weekly-cell trn-weekly-cell-week trn-weekly-exercise-day ${dayClass}`}>
+        {formatWeekday(date)}
+      </span>
+      <span className="trn-weekly-cell trn-weekly-col-vol trn-weekly-cell-empty">—</span>
+      <span className="trn-weekly-cell trn-weekly-col-sess trn-weekly-cell-empty">—</span>
+      <span className="trn-weekly-cell trn-weekly-col-sets trn-weekly-cell-empty">—</span>
+      <span className="trn-weekly-cell trn-weekly-col-time trn-weekly-cell-empty">—</span>
+      <span className="trn-weekly-cell trn-weekly-col-top trn-weekly-cell-empty">—</span>
+    </div>
   );
 }
 
+
 function WeekExerciseGrid({
+  weekStart,
   exercises,
   sessions,
   activities,
 }: {
+  weekStart: string;
   exercises: TrainingWeekDayExercise[];
   sessions: TrainingWeekDaySession[];
   activities: TrainingWeekActivity[];
@@ -529,38 +603,64 @@ function WeekExerciseGrid({
       return next;
     });
   }, []);
-  if (exercises.length === 0 && sessions.length === 0 && activities.length === 0) {
-    return <p className="trn-weekly-none">No strength sessions this week.</p>;
+  if (
+    exercises.length === 0 &&
+    sessions.length === 0 &&
+    activities.length === 0
+  ) {
+    return <p className="trn-weekly-none">No sessions logged this week.</p>;
   }
 
-  const dates = collectWeekDates(sessions, exercises, activities);
+  const dates = enumerateWeekDates(weekStart);
 
   return (
     <div className="trn-weekly-detail-root">
-      <div className="trn-weekly-detail-split trn-weekly-detail-headers">
+      <div className="trn-weekly-detail-split">
         <div className="trn-weekly-detail-strength">
-          <div className="trn-weekly-strength-panel" role="table">
-            <StrengthPanelHeader />
+          <div className="trn-weekly-strength-aligned" role="table">
+            <div className="trn-weekly-strength-panel">
+              <StrengthPanelHeader />
+            </div>
+            {dates.map((date) => (
+              <section
+                key={`strength-${date}`}
+                className={`trn-weekly-day-group trn-weekly-day-strength ${weeklyDayToneClass(date)}`}
+                aria-label={formatWeekday(date)}
+              >
+                <DayStrengthRows
+                  date={date}
+                  sessions={sessions.filter((s) => s.date === date)}
+                  exercises={exercises.filter((e) => e.date === date)}
+                  activities={activities.filter((a) => a.date === date)}
+                  expandedExercises={expandedExercises}
+                  toggleExercise={toggleExercise}
+                />
+              </section>
+            ))}
           </div>
         </div>
         <div className="trn-weekly-detail-activity">
-          <div className="trn-weekly-activity-panel" role="table">
-            <ActivityPanelHeader />
+          <div className="trn-weekly-activity-aligned" role="table">
+            <div className="trn-weekly-activity-panel">
+              <ActivityPanelHeader />
+            </div>
+            {dates.map((date) => (
+              <section
+                key={`activity-${date}`}
+                className={`trn-weekly-day-group trn-weekly-day-activity ${weeklyDayToneClass(date)}`}
+                aria-label={formatWeekday(date)}
+              >
+                <ActivityDayRows
+                  activities={partitionDayActivities(
+                    sortActivities(activities.filter((a) => a.date === date))
+                  ).cardio}
+                  dayClass={weeklyDayToneClass(date)}
+                  date={date}
+                />
+              </section>
+            ))}
           </div>
         </div>
-      </div>
-      <div className="trn-weekly-day-groups">
-        {dates.map((date) => (
-          <DaySyncBlock
-            key={date}
-            date={date}
-            sessions={sessions.filter((s) => s.date === date)}
-            exercises={exercises.filter((e) => e.date === date)}
-            activities={activities.filter((a) => a.date === date)}
-            expandedExercises={expandedExercises}
-            toggleExercise={toggleExercise}
-          />
-        ))}
       </div>
     </div>
   );
@@ -631,8 +731,13 @@ export function TrainingWeeklyBreakdown({ weeks }: { weeks: TrainingWeekBucket[]
         {ordered.map((w) => {
           const isCurrent = w.weekStart === currentWeek;
           const isOpen = expandedWeek === w.weekStart;
-          const hasData = w.strengthSessions > 0 || w.liftingMin > 0 || (w.activity?.sessions ?? 0) > 0;
-          const activityStats = w.activity ?? { sessions: 0, durationMin: 0, distanceKm: 0 };
+          const hasData =
+            w.strengthSessions > 0 ||
+            w.liftingMin > 0 ||
+            w.totalVolumeKg > 0 ||
+            (w.dayExercises?.length ?? 0) > 0 ||
+            (w.activity?.sessions ?? 0) > 0;
+          const activityStats = w.activity ?? { sessions: 0, durationMin: 0, distanceKm: 0, caloriesKcal: 0 };
           const weekActivities = w.activities ?? [];
           const label = stripYearFromChartLabel(formatShortDate(w.weekStart));
           const delta =
@@ -674,6 +779,7 @@ export function TrainingWeeklyBreakdown({ weeks }: { weeks: TrainingWeekBucket[]
                   <>
                     <WeekExerciseGrid
                       key={w.weekStart}
+                      weekStart={w.weekStart}
                       exercises={w.dayExercises ?? []}
                       sessions={w.daySessions ?? []}
                       activities={weekActivities}

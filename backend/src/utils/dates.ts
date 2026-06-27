@@ -27,6 +27,40 @@ export function toIsoDateString(value: unknown): string {
   return String(value).slice(0, 10);
 }
 
+/** Calendar date for a DB value in the athlete's IANA timezone (fixes pg DATE → UTC Date off-by-one). */
+export function toAthleteDateString(value: unknown, timezone: string): string {
+  if (value == null) return '';
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    const ts = toTimestampString(trimmed);
+    if (ts) return localDateInTimezone(new Date(ts), timezone);
+    return trimmed.slice(0, 10);
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return localDateInTimezone(value, timezone);
+  }
+  return String(value).slice(0, 10);
+}
+
+/** HH:mm in the athlete's timezone from a timestamptz / ISO string. */
+export function localTimeInTimezone(value: unknown, timezone: string): string | null {
+  const ts = toTimestampString(value);
+  if (!ts) return null;
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const hour = parts.find((p) => p.type === 'hour')?.value;
+  const minute = parts.find((p) => p.type === 'minute')?.value;
+  if (!hour || !minute) return null;
+  return `${Number(hour)}:${minute}`;
+}
+
 /** Calendar date (YYYY-MM-DD) for a moment in the given IANA timezone. */
 export function localDateInTimezone(now: Date, timezone: string): string {
   return new Intl.DateTimeFormat('en-CA', {

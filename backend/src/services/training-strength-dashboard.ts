@@ -11,10 +11,15 @@ import { buildTodayActivities, type TodayActivity } from './today-activities';
 import { buildHistoryDay, isExcludedFromTrainingWeeklyActivity, loadHistoryBatch } from './training-dashboard';
 import { formatExerciseDisplayName } from './exercise-display';
 import type { WhoopWorkoutLink, StravaSessionLink } from './activity-wearable-sync';
+import { coerceWhoopLink, coerceStravaLink, whoopLinkToDetail, findWhoopIndexByLink, findWhoopIndexForLoggedStrength, isStrengthWhoopSport, isWhoopCardioSport } from './activity-wearable-sync';
+
+export { coerceWhoopLink, coerceStravaLink } from './activity-wearable-sync';
 import { durationTolerance, sportFamily } from './wearable-dedup';
 import type { WhoopWorkoutDetail } from './whoop-detail';
 import { query } from '../db/client';
-import { toIsoDateString, toTimestampString } from '../utils/dates';
+import { toAthleteDateString, toIsoDateString, toTimestampString, localTimeInTimezone, addDaysIso } from '../utils/dates';
+import { getUserTimezone } from '../utils/athlete-date';
+import { pickActivityCalories } from './calorie-burn';
 import { weekStartMonday } from './running-dashboard';
 
 export interface MuscleBucketStats {
@@ -86,6 +91,7 @@ export interface TrainingActivityStats {
   sessions: number;
   durationMin: number;
   distanceKm: number;
+  caloriesKcal: number;
 }
 
 export interface TrainingWeekActivity {
@@ -93,7 +99,9 @@ export interface TrainingWeekActivity {
   title: string;
   durationMin: number;
   distanceKm: number | null;
+  caloriesKcal: number | null;
   stravaId: number | null;
+  kind: 'strength' | 'cardio';
 }
 
 export interface TrainingWeekBucket {
@@ -137,26 +145,11 @@ interface StrengthWorkoutRow {
   strava_link_json: StravaSessionLink | null;
 }
 
-function coerceJsonLink<T>(value: unknown): T | null {
-  if (value == null) return null;
-  if (typeof value === 'string') {
-    try {
-      return JSON.parse(value) as T;
-    } catch {
-      return null;
-    }
-  }
-  if (typeof value === 'object') return value as T;
-  return null;
-}
-
-export function coerceWhoopLink(value: unknown): WhoopWorkoutLink | null {
-  return coerceJsonLink<WhoopWorkoutLink>(value);
-}
-
-export function coerceStravaLink(value: unknown): StravaSessionLink | null {
-  return coerceJsonLink<StravaSessionLink>(value);
-}
+type batchLoggedRow = StrengthWorkoutRow & {
+  tags?: string[];
+  raw_input_text?: string | null;
+  estimated_calories_kcal?: number | null;
+};
 
 export function strengthSessionDurationMin(
   durationMin: number | null | undefined,
@@ -177,7 +170,8 @@ export function strengthSessionDurationMin(
 export function strengthSessionStartTime(
   startedAt: unknown,
   whoopLink?: unknown,
-  stravaLink?: unknown
+  stravaLink?: unknown,
+  timezone?: string
 ): string | null {
   const whoop = coerceWhoopLink(whoopLink);
   const strava = coerceStravaLink(stravaLink);
@@ -187,6 +181,11 @@ export function strengthSessionStartTime(
   const stravaRaw = strava?.startTimeLocal;
   const stravaStart = typeof stravaRaw === 'string' ? stravaRaw.trim() : '';
   if (stravaStart) return stravaStart;
+
+  if (timezone) {
+    const local = localTimeInTimezone(startedAt, timezone);
+    if (local) return local;
+  }
 
   const started = toTimestampString(startedAt);
   if (!started) return null;
@@ -203,7 +202,7 @@ export function strengthSessionStartTime(
 function parseLoggedStrengthActivityIndex(activityId: string): number | null {
   const loggedOnly = activityId.match(/^logged-(\d+)$/);
   if (loggedOnly) return Number(loggedOnly[1]);
-  const merged = activityId.match(/^merged-lift-(\d+)-\d+$/);
+  const merged = activityId.match(/^merged-lift-(\d+)-(?:\d+|link)$/);
   if (merged) return Number(merged[1]);
   return null;
 }
@@ -231,10 +230,19 @@ function findStravaSessionForActivityId(
 export function resolveStrengthActivityDuration(
   activity: TodayActivity,
   whoopWorkouts: WhoopWorkoutDetail[],
-  stravaSessions: CardioSession[]
+  stravaSessions: CardioSession[],
+  loggedRow?: { duration_min?: number | null; whoop_link_json?: WhoopWorkoutLink | null } | null
 ): number {
   const fromMeta = parseMinutesFromMeta(activity.meta);
   if (fromMeta != null && fromMeta > 0) return fromMeta;
+
+  if (loggedRow?.whoop_link_json) {
+    const fromLink = whoopLinkToDetail(loggedRow.whoop_link_json).durationMin;
+    if (fromLink > 0) return fromLink;
+  }
+  if (loggedRow?.duration_min != null && loggedRow.duration_min > 0) {
+    return loggedRow.duration_min;
+  }
 
   const whoopIdx = parseWhoopStrengthActivityIndex(activity.id);
   if (whoopIdx != null && whoopWorkouts[whoopIdx]?.durationMin > 0) {
@@ -255,22 +263,9 @@ export function resolveStrengthActivityDuration(
 
 function enrichExerciseDurations(
   exercises: TrainingWeekDayExercise[],
-  sessions: TrainingWeekDaySession[]
+  _sessions: TrainingWeekDaySession[]
 ): TrainingWeekDayExercise[] {
-  if (!exercises.length || !sessions.length) return exercises;
-
-  const durationByDate = new Map<string, number>();
-  for (const s of sessions) {
-    if (s.durationMin <= 0) continue;
-    const prev = durationByDate.get(s.date) ?? 0;
-    durationByDate.set(s.date, Math.max(prev, s.durationMin));
-  }
-
-  return exercises.map((ex) => {
-    if (ex.durationMin > 0) return ex;
-    const fallback = durationByDate.get(ex.date) ?? 0;
-    return fallback > 0 ? { ...ex, durationMin: fallback } : ex;
-  });
+  return exercises;
 }
 
 function sumSessionMinutesInRange(
@@ -287,52 +282,250 @@ function sumSessionMinutesInRange(
   return round0(sum);
 }
 
+function dateDaysAgo(isoDate: string, days: number): string {
+  return addDaysIso(isoDate, -days);
+}
+
+/** WHOOP sync often repeats the same workout on multiple metric dates — keep first day in week. */
+export function filterWeekDuplicateWhoopActivities(
+  activities: TodayActivity[],
+  whoopToday: WhoopWorkoutDetail[],
+  consumed: Set<string>
+): TodayActivity[] {
+  return activities.filter((a) => {
+    if (!a.id.startsWith('whoop-') || a.sources.length !== 1 || a.sources[0] !== 'whoop') {
+      return true;
+    }
+    const wi = Number(a.id.slice('whoop-'.length));
+    const w = whoopToday[wi];
+    if (!w) return true;
+    const key = whoopWorkoutKey(w);
+    if (consumed.has(key)) return false;
+    consumed.add(key);
+    return true;
+  });
+}
+
+export function whoopWorkoutKey(w: WhoopWorkoutDetail): string {
+  if (w.whoopId) return w.whoopId;
+  return `${w.type}|${w.durationMin}|${w.startAt ?? w.startTimeLocal ?? ''}`;
+}
+
+/** WHOOP often returns several strength activities for one gym visit — keep the main one per sport family. */
+export function collapseWhoopStrengthSessionsForDay(workouts: WhoopWorkoutDetail[]): WhoopWorkoutDetail[] {
+  const strength = workouts.filter(
+    (w) => isStrengthWhoopSport(w.type) && !isWhoopCardioSport(w.type)
+  );
+  if (strength.length <= 1) return strength;
+
+  const bestByFamily = new Map<string, WhoopWorkoutDetail>();
+  for (const w of strength) {
+    const fam = sportFamily(w.type) ?? w.type.toLowerCase();
+    const prev = bestByFamily.get(fam);
+    if (!prev || w.durationMin > prev.durationMin) {
+      bestByFamily.set(fam, w);
+    }
+  }
+  return [...bestByFamily.values()];
+}
+
+function addWhoopFamilyKeys(keys: Set<string>, anchor: WhoopWorkoutDetail, pool: WhoopWorkoutDetail[]): void {
+  keys.add(whoopWorkoutKey(anchor));
+  const fam = sportFamily(anchor.type);
+  if (!fam) return;
+  for (const w of pool) {
+    if (sportFamily(w.type) === fam) keys.add(whoopWorkoutKey(w));
+  }
+}
+
+/** WHOOP sessions ±1 day — lifts logged one day can pair with WHOOP on adjacent days. */
+export function collectWhoopPool(
+  whoopByDate: Map<string, { strain: number | null; recovery: number | null; workouts: WhoopWorkoutDetail[] }>,
+  center: string,
+  radiusDays = 1
+): WhoopWorkoutDetail[] {
+  const out: WhoopWorkoutDetail[] = [];
+  const keys = new Set<string>();
+  for (let off = -radiusDays; off <= radiusDays; off++) {
+    const d = dateDaysAgo(center, -off);
+    for (const w of whoopByDate.get(d)?.workouts ?? []) {
+      const k = whoopWorkoutKey(w);
+      if (keys.has(k)) continue;
+      keys.add(k);
+      out.push(w);
+    }
+  }
+  return out;
+}
+
+function isStrengthLoggedWorkout(w: {
+  workout_type: string;
+  tags?: string[];
+  raw_input_text?: string | null;
+}): boolean {
+  const t = w.workout_type.trim().toLowerCase();
+  if (t === 'cardio' || t === 'walk' || t === 'sport') return false;
+  if (w.tags?.includes('manual_burn')) return false;
+  return true;
+}
+
+function whoopSportTitle(type: string): string {
+  return type
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function loggedWorkoutMatchPayload(w: {
+  workout_type: string;
+  duration_min?: number | null;
+  started_at?: string | null;
+  raw_input_text?: string | null;
+}) {
+  return {
+    workout_type: w.workout_type,
+    duration_min: w.duration_min,
+    started_at: w.started_at,
+    raw_input_text: w.raw_input_text ?? null,
+  };
+}
+
+/** WHOOP keys already tied to a logged lift anywhere in the week (persisted link or fuzzy match). */
+function buildWeekMatchedWhoopKeys(
+  batch: Awaited<ReturnType<typeof loadHistoryBatch>>,
+  weekStart: string,
+  weekEnd: string
+): Set<string> {
+  const keys = new Set<string>();
+  let cur = weekStart;
+  while (cur <= weekEnd) {
+    const logged = batch.workoutsByDate.get(cur) ?? [];
+    const whoopPool = collectWhoopPool(batch.whoopByDate, cur);
+    for (const w of logged) {
+      if (!isStrengthLoggedWorkout(w)) continue;
+      if (w.whoop_link_json) {
+        addWhoopFamilyKeys(keys, whoopLinkToDetail(w.whoop_link_json), whoopPool);
+      }
+      const payload = loggedWorkoutMatchPayload(w);
+      let idx = w.whoop_link_json
+        ? findWhoopIndexByLink(w.whoop_link_json, whoopPool, new Set())
+        : -1;
+      if (idx < 0) {
+        idx = findWhoopIndexForLoggedStrength(payload, whoopPool, new Set());
+      }
+      if (idx >= 0 && whoopPool[idx]) {
+        addWhoopFamilyKeys(keys, whoopPool[idx], whoopPool);
+      }
+    }
+    cur = dateDaysAgo(cur, -1);
+  }
+  return keys;
+}
+
+/** When the user logged lifts this day, hide all wearable gym rows; WHOOP time still applies via dayExercises / daySessions. */
+export function dedupeStrengthActivitiesForDay(
+  activities: TodayActivity[],
+  opts?: { hasLoggedStrength?: boolean }
+): TodayActivity[] {
+  const hasLoggedInList = activities.some(
+    (a) => a.id.startsWith('logged-') || a.id.startsWith('merged-lift-')
+  );
+  const hasLogged = opts?.hasLoggedStrength ?? hasLoggedInList;
+  if (!hasLogged) return activities;
+
+  if (opts?.hasLoggedStrength) {
+    return activities.filter((a) => a.kind !== 'strength');
+  }
+
+  return activities.filter((a) => {
+    if (a.id.startsWith('logged-') || a.id.startsWith('merged-lift-')) return true;
+    return a.kind !== 'strength';
+  });
+}
+
+function markWhoopConsumedFromActivity(
+  activity: TodayActivity,
+  whoopPool: WhoopWorkoutDetail[],
+  consumed: Set<string>,
+  logged?: batchLoggedRow[]
+): void {
+  if (activity.id.startsWith('merged-lift-')) {
+    const parts = activity.id.split('-');
+    if (parts[parts.length - 1] === 'link') {
+      const li = Number(parts[2]);
+      const link = logged?.[li]?.whoop_link_json;
+      if (link) consumed.add(whoopWorkoutKey(whoopLinkToDetail(link)));
+      return;
+    }
+    const wi = Number(parts[parts.length - 1]);
+    if (Number.isFinite(wi) && wi >= 0 && whoopPool[wi]) {
+      consumed.add(whoopWorkoutKey(whoopPool[wi]));
+    }
+    return;
+  }
+  if (activity.id.startsWith('whoop-')) {
+    const wi = Number(activity.id.slice('whoop-'.length));
+    if (Number.isFinite(wi) && wi >= 0 && whoopPool[wi]) {
+      consumed.add(whoopWorkoutKey(whoopPool[wi]));
+    }
+  }
+}
+
+function filterUnclaimedWhoopOnly(
+  activities: TodayActivity[],
+  whoopPool: WhoopWorkoutDetail[],
+  consumed: Set<string>
+): TodayActivity[] {
+  return activities.filter((a) => {
+    if (!a.id.startsWith('whoop-') || a.sources.length !== 1) return true;
+    const wi = Number(a.id.slice('whoop-'.length));
+    const w = whoopPool[wi];
+    if (!w) return true;
+    const key = whoopWorkoutKey(w);
+    if (consumed.has(key)) return false;
+    consumed.add(key);
+    return true;
+  });
+}
+
 async function loadWeeklyStrengthSessionsByWeek(
   userId: string,
   from: string,
   to: string
 ): Promise<Map<string, TrainingWeekDaySession[]>> {
+  const timezone = await getUserTimezone(userId);
   const batch = await loadHistoryBatch(userId, from, to);
   const byWeek = new Map<string, TrainingWeekDaySession[]>();
 
   let cur = from;
   while (cur <= to) {
-    const strava = batch.stravaByDate.get(cur) ?? [];
+    const ws = weekStartMonday(cur);
     const logged = batch.workoutsByDate.get(cur) ?? [];
-    const whoopWorkouts = batch.whoopByDate.get(cur)?.workouts ?? [];
+    const list = byWeek.get(ws) ?? [];
 
-    const activities = buildTodayActivities({
-      loggedWorkouts: logged,
-      stravaSessions: strava,
-      whoopWorkouts,
-      date: cur,
-    }).filter((a) => a.kind === 'strength');
-
-    if (activities.length > 0) {
-      const ws = weekStartMonday(cur);
-      const list = byWeek.get(ws) ?? [];
-
-      for (const a of activities) {
-        const loggedIdx = parseLoggedStrengthActivityIndex(a.id);
-        const loggedWorkout = loggedIdx != null ? logged[loggedIdx] : null;
-        const mg = loggedWorkout?.muscle_groups_json ?? {};
-        const sets = loggedWorkout
-          ? round0(Object.values(mg).reduce((sum, v) => sum + Number(v || 0), 0))
-          : 0;
-
-        list.push({
-          date: cur,
-          title: a.title,
-          volumeKg: loggedWorkout ? round0(Number(loggedWorkout.total_volume_kg) || 0) : 0,
-          sets,
-          durationMin: round0(resolveStrengthActivityDuration(a, whoopWorkouts, strava)),
-          startTime: a.startTime ?? null,
-        });
+    for (const w of logged) {
+      if (!isStrengthLoggedWorkout(w)) continue;
+      const whoopPool = collectWhoopPool(batch.whoopByDate, cur);
+      let durationMin = strengthSessionDurationMin(w.duration_min, w.whoop_link_json, w.strava_link_json);
+      let startTime = strengthSessionStartTime(w.started_at, w.whoop_link_json, w.strava_link_json, timezone);
+      if (durationMin <= 0 && !w.whoop_link_json) {
+        const idx = findWhoopIndexForLoggedStrength(loggedWorkoutMatchPayload(w), whoopPool, new Set());
+        if (idx >= 0 && whoopPool[idx].durationMin > 0) {
+          durationMin = whoopPool[idx].durationMin;
+          startTime = startTime ?? whoopPool[idx].startTimeLocal ?? null;
+        }
       }
-
-      byWeek.set(ws, list);
+      const mg = w.muscle_groups_json ?? {};
+      list.push({
+        date: cur,
+        title: w.workout_type,
+        volumeKg: round0(Number(w.total_volume_kg) || 0),
+        sets: round0(Object.values(mg).reduce((sum, v) => sum + Number(v || 0), 0)),
+        durationMin,
+        startTime,
+      });
     }
 
+    if (list.length > 0) byWeek.set(ws, list);
     cur = dateDaysAgo(cur, -1);
   }
 
@@ -342,12 +535,6 @@ async function loadWeeklyStrengthSessionsByWeek(
   }
 
   return byWeek;
-}
-
-function dateDaysAgo(isoDate: string, days: number): string {
-  const d = new Date(isoDate + 'T12:00:00');
-  d.setDate(d.getDate() - days);
-  return d.toISOString().split('T')[0];
 }
 
 function round0(n: number): number {
@@ -382,8 +569,7 @@ export function pickTopWorkingSet(
 }
 
 function isStrengthWorkoutType(type: string): boolean {
-  const t = type.trim().toLowerCase();
-  return t === 'lift' || t === 'strength' || t === 'weights' || t === 'gym';
+  return isStrengthLoggedWorkout({ workout_type: type });
 }
 
 function aggregateMuscleBuckets(workouts: StrengthWorkoutRow[]): MuscleBucketStats[] {
@@ -563,16 +749,48 @@ function weekEndSunday(weekStart: string): string {
 }
 
 function emptyActivityStats(): TrainingActivityStats {
-  return { sessions: 0, durationMin: 0, distanceKm: 0 };
+  return { sessions: 0, durationMin: 0, distanceKm: 0, caloriesKcal: 0 };
 }
 
 function aggregateActivityStats(activities: TrainingWeekActivity[]): TrainingActivityStats {
-  if (activities.length === 0) return emptyActivityStats();
+  const cardio = activities.filter((a) => a.kind !== 'strength');
+  if (cardio.length === 0) return emptyActivityStats();
   return {
-    sessions: activities.length,
-    durationMin: round0(activities.reduce((s, a) => s + a.durationMin, 0)),
-    distanceKm: round1(activities.reduce((s, a) => s + (a.distanceKm ?? 0), 0)),
+    sessions: cardio.length,
+    durationMin: round0(cardio.reduce((s, a) => s + a.durationMin, 0)),
+    distanceKm: round1(cardio.reduce((s, a) => s + (a.distanceKm ?? 0), 0)),
+    caloriesKcal: round0(cardio.reduce((s, a) => s + (a.caloriesKcal ?? 0), 0)),
   };
+}
+
+/** Logged session minutes plus wearable-only gym days (no double-count when lifts exist that day). */
+export function sumWeeklyLiftingMin(
+  daySessions: TrainingWeekDaySession[],
+  weekActivities: TrainingWeekActivity[]
+): number {
+  const loggedDatesWithDuration = new Set(
+    daySessions.filter((s) => s.durationMin > 0).map((s) => s.date)
+  );
+  const fromSessions = daySessions.reduce((sum, session) => sum + session.durationMin, 0);
+  const fromWearable = weekActivities
+    .filter((a) => a.kind === 'strength' && !loggedDatesWithDuration.has(a.date))
+    .reduce((sum, a) => sum + a.durationMin, 0);
+  return round0(fromSessions + fromWearable);
+}
+
+export function countWeeklyStrengthSessions(
+  daySessions: TrainingWeekDaySession[],
+  weekActivities: TrainingWeekActivity[],
+  fallbackWorkoutCount: number
+): number {
+  const dates = new Set<string>();
+  for (const s of daySessions) {
+    if (s.sets > 0 || s.volumeKg > 0 || s.durationMin > 0) dates.add(s.date);
+  }
+  for (const a of weekActivities) {
+    if (a.kind === 'strength') dates.add(a.date);
+  }
+  return dates.size > 0 ? dates.size : fallbackWorkoutCount;
 }
 
 function findStravaSession(stravaSessions: CardioSession[], idxOrKey: string | number): CardioSession | undefined {
@@ -584,27 +802,36 @@ function findStravaSession(stravaSessions: CardioSession[], idxOrKey: string | n
 function resolveActivityMetrics(
   activity: TodayActivity,
   stravaSessions: CardioSession[]
-): { durationMin: number; distanceKm: number | null; stravaId: number | null } {
+): { durationMin: number; distanceKm: number | null; caloriesKcal: number | null; stravaId: number | null } {
   let durationMin = parseMinutesFromMeta(activity.meta) ?? 0;
   let distanceKm: number | null = null;
+  let caloriesKcal: number | null = activity.caloriesKcal ?? null;
   let stravaId: number | null = null;
 
+  const applySession = (session: CardioSession | undefined) => {
+    if (!session) return;
+    durationMin = session.durationMin || durationMin;
+    distanceKm = session.distanceKm ?? distanceKm;
+    stravaId = session.stravaId ?? stravaId;
+    caloriesKcal = pickActivityCalories(caloriesKcal, session.calories ?? null) ?? caloriesKcal;
+  };
+
   if (activity.id.startsWith('strava-')) {
-    const session = findStravaSession(stravaSessions, activity.id.slice('strava-'.length));
-    if (session) {
-      durationMin = session.durationMin || durationMin;
-      distanceKm = session.distanceKm ?? null;
-      stravaId = session.stravaId ?? null;
-    }
+    applySession(findStravaSession(stravaSessions, activity.id.slice('strava-'.length)));
   } else if (activity.id.startsWith('merged-cardio-')) {
     const parsed = parseMergedCardioId(activity.id);
     if (parsed && parsed.stravaIdx >= 0) {
-      const session = stravaSessions[parsed.stravaIdx];
-      if (session) {
-        durationMin = session.durationMin || durationMin;
-        distanceKm = session.distanceKm ?? null;
-        stravaId = session.stravaId ?? null;
-      }
+      applySession(stravaSessions[parsed.stravaIdx]);
+    }
+  } else if (activity.id.startsWith('merged-strength-strava-')) {
+    const stravaKey = activity.id.slice('merged-strength-strava-'.length).split('-whoop-')[0];
+    const session = findStravaSession(stravaSessions, stravaKey);
+    if (session) {
+      distanceKm = session.distanceKm ?? null;
+      stravaId = session.stravaId ?? null;
+      caloriesKcal = pickActivityCalories(caloriesKcal, session.calories ?? null) ?? caloriesKcal;
+      const fromMeta = parseMinutesFromMeta(activity.meta) ?? 0;
+      durationMin = Math.max(fromMeta, session.durationMin || 0) || durationMin;
     }
   } else if (
     activity.id.startsWith('merged-') &&
@@ -612,19 +839,20 @@ function resolveActivityMetrics(
     !activity.id.startsWith('merged-cardio-')
   ) {
     const parts = activity.id.slice('merged-'.length).split('-');
-    const session = findStravaSession(stravaSessions, parts.slice(0, -1).join('-'));
-    if (session) {
-      durationMin = session.durationMin || durationMin;
-      distanceKm = session.distanceKm ?? null;
-      stravaId = session.stravaId ?? null;
-    }
+    applySession(findStravaSession(stravaSessions, parts.slice(0, -1).join('-')));
   }
 
-  return { durationMin: round0(durationMin), distanceKm, stravaId };
+  return {
+    durationMin: round0(durationMin),
+    distanceKm,
+    caloriesKcal: caloriesKcal != null && caloriesKcal > 0 ? round0(caloriesKcal) : null,
+    stravaId,
+  };
 }
 
 function activitySourcePriority(a: TodayActivity): number {
   if (a.id.startsWith('merged-cardio-')) return 40;
+  if (a.id.startsWith('merged-strength-')) return 35;
   if (a.id.startsWith('merged-') && !a.id.startsWith('merged-lift-')) return 30;
   if (a.id.startsWith('strava-')) return 20;
   if (a.id.startsWith('whoop-')) return 10;
@@ -654,6 +882,17 @@ function extractActivitySourceRefs(
         else stravaIds.add(`idx:${parsed.stravaIdx}`);
       }
     }
+    return { stravaIds, whoopIndices, loggedCardioIndices };
+  }
+
+  if (activity.id.startsWith('merged-strength-strava-')) {
+    const stravaKey = activity.id.slice('merged-strength-strava-'.length).split('-whoop-')[0];
+    const whoopPart = activity.id.split('-whoop-')[1];
+    const whoopIdx = Number(whoopPart);
+    if (Number.isFinite(whoopIdx) && whoopIdx >= 0) whoopIndices.add(whoopIdx);
+    const session = findStravaSession(stravaSessions, stravaKey);
+    if (session?.stravaId != null) stravaIds.add(session.stravaId);
+    else if (session) stravaIds.add(stravaKey);
     return { stravaIds, whoopIndices, loggedCardioIndices };
   }
 
@@ -702,20 +941,73 @@ function refsOverlap(
   return false;
 }
 
+function parseClockMinutes(time: string | null): number | null {
+  if (!time) return null;
+  const m = time.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function startTimesCloseEnough(a: string | null, b: string | null, maxMin = 25): boolean {
+  const ma = parseClockMinutes(a);
+  const mb = parseClockMinutes(b);
+  if (ma == null || mb == null) return false;
+  return Math.abs(ma - mb) <= maxMin;
+}
+
+function isWhoopOnlyStrength(a: TodayActivity): boolean {
+  return a.kind === 'strength' && a.id.startsWith('whoop-') && a.sources.length === 1 && a.sources[0] === 'whoop';
+}
+
+function isStravaOnlyStrength(a: TodayActivity): boolean {
+  return a.kind === 'strength' && a.id.startsWith('strava-') && a.sources.length === 1 && a.sources[0] === 'strava';
+}
+
+function strengthWearableSessionsOverlap(a: TodayActivity, b: TodayActivity): boolean {
+  if (a.kind !== 'strength' || b.kind !== 'strength') return false;
+  const durA = parseMinutesFromMeta(a.meta) ?? 0;
+  const durB = parseMinutesFromMeta(b.meta) ?? 0;
+  if (durA > 0 && durB > 0 && Math.abs(durA - durB) <= 5) return true;
+  if (startTimesCloseEnough(a.startTime, b.startTime)) return true;
+  return false;
+}
+
+function mergeWhoopStravaStrength(stravaAct: TodayActivity, whoopAct: TodayActivity): TodayActivity {
+  const whoopDur = parseMinutesFromMeta(whoopAct.meta) ?? 0;
+  const stravaDur = parseMinutesFromMeta(stravaAct.meta) ?? 0;
+  const whoopSport = whoopAct.title.toLowerCase().replace(/\s+/g, '_');
+  const useWhoopTitle = isStrengthWhoopSport(whoopSport);
+  return {
+    ...stravaAct,
+    id: `merged-strength-${stravaAct.id}-${whoopAct.id}`,
+    kind: 'strength',
+    sources: ['whoop', 'strava'],
+    title: useWhoopTitle ? whoopAct.title : stravaAct.title,
+    meta: whoopDur >= stravaDur ? whoopAct.meta : stravaAct.meta,
+    startTime: whoopAct.startTime ?? stravaAct.startTime,
+    caloriesKcal: whoopAct.caloriesKcal ?? stravaAct.caloriesKcal,
+    detail: stravaAct.detail ?? whoopAct.detail,
+  };
+}
+
 function activitiesLikelySameSession(a: TodayActivity, b: TodayActivity): boolean {
   const durA = parseMinutesFromMeta(a.meta) ?? 0;
   const durB = parseMinutesFromMeta(b.meta) ?? 0;
   if (durA <= 0 || durB <= 0) return false;
-  if (Math.abs(durA - durB) > durationTolerance(durA, durB)) return false;
 
   const familyA = sportFamily(a.title);
   const familyB = sportFamily(b.title);
-  if (familyA && familyB && familyA !== familyB) {
-    const generic = new Set(['sport']);
-    if (!generic.has(familyA) && !generic.has(familyB)) return false;
+  if (familyA && familyB && familyA !== familyB) return false;
+  if ((familyA && !familyB) || (!familyA && familyB)) return false;
+  if (!familyA || !familyB) return false;
+
+  if (Math.abs(durA - durB) > durationTolerance(durA, durB)) return false;
+
+  if (a.startTime && b.startTime) {
+    return startTimesCloseEnough(a.startTime, b.startTime, 15);
   }
 
-  return true;
+  return false;
 }
 
 /** Drop wearable/logged rows that describe the same session (merged-cardio wins over whoop/strava-only). */
@@ -728,14 +1020,50 @@ export function dedupeTrainingWeeklyActivities(
 
   for (const activity of sorted) {
     const refs = extractActivitySourceRefs(activity, stravaSessions);
-    const isDuplicate = kept.some((existing) => {
+    const dupIdx = kept.findIndex((existing) => {
       const existingRefs = extractActivitySourceRefs(existing, stravaSessions);
       return refsOverlap(refs, existingRefs) || activitiesLikelySameSession(activity, existing);
     });
-    if (!isDuplicate) kept.push(activity);
+    if (dupIdx >= 0) {
+      const existing = kept[dupIdx];
+      const stravaAct = isStravaOnlyStrength(existing)
+        ? existing
+        : isStravaOnlyStrength(activity)
+          ? activity
+          : null;
+      const whoopAct = isWhoopOnlyStrength(existing)
+        ? existing
+        : isWhoopOnlyStrength(activity)
+          ? activity
+          : null;
+      if (stravaAct && whoopAct && strengthWearableSessionsOverlap(stravaAct, whoopAct)) {
+        kept[dupIdx] = mergeWhoopStravaStrength(stravaAct, whoopAct);
+        continue;
+      }
+      continue;
+    }
+    kept.push(activity);
   }
 
   return kept;
+}
+
+/** One WHOOP gym row per day in the activity column (same pipeline as rides). */
+function keepOneWhoopStrengthActivityPerDay(activities: TodayActivity[]): TodayActivity[] {
+  const whoopStrength = activities.filter(
+    (a) => a.kind === 'strength' && a.sources.length === 1 && a.sources[0] === 'whoop'
+  );
+  if (whoopStrength.length <= 1) return activities;
+
+  const best = whoopStrength.reduce((a, b) => {
+    const durA = parseMinutesFromMeta(a.meta) ?? 0;
+    const durB = parseMinutesFromMeta(b.meta) ?? 0;
+    return durB > durA ? b : a;
+  });
+  const rest = activities.filter(
+    (a) => !(a.kind === 'strength' && a.sources.length === 1 && a.sources[0] === 'whoop')
+  );
+  return [...rest, best];
 }
 
 async function loadWeeklyTrainingActivities(
@@ -747,19 +1075,34 @@ async function loadWeeklyTrainingActivities(
   const byWeek = new Map<string, TrainingWeekActivity[]>();
 
   let cur = from;
+  let currentWeek = '';
+  const weekWhoopConsumed = new Set<string>();
+
   while (cur <= to) {
+    const ws = weekStartMonday(cur);
+    if (ws !== currentWeek) {
+      currentWeek = ws;
+      weekWhoopConsumed.clear();
+    }
+
     const strava = batch.stravaByDate.get(cur) ?? [];
     const logged = batch.workoutsByDate.get(cur) ?? [];
-    const whoop = batch.whoopByDate.get(cur);
-    const dayActivities = dedupeTrainingWeeklyActivities(
-      buildTodayActivities({
-        loggedWorkouts: logged,
-        stravaSessions: strava,
-        whoopWorkouts: whoop?.workouts ?? [],
-        date: cur,
-      }).filter((a) => !isExcludedFromTrainingWeeklyActivity(a)),
-      strava
-    );
+    const whoopToday = batch.whoopByDate.get(cur)?.workouts ?? [];
+    const hasLoggedStrength = logged.some(isStrengthLoggedWorkout);
+
+    const rawAll = buildTodayActivities({
+      loggedWorkouts: logged,
+      stravaSessions: strava,
+      whoopWorkouts: whoopToday,
+      date: cur,
+    });
+
+    let raw = rawAll.filter((a) => !isExcludedFromTrainingWeeklyActivity(a));
+
+    let dayActivities = dedupeTrainingWeeklyActivities(raw, strava);
+    dayActivities = dedupeStrengthActivitiesForDay(dayActivities, { hasLoggedStrength });
+    dayActivities = keepOneWhoopStrengthActivityPerDay(dayActivities);
+    dayActivities = filterWeekDuplicateWhoopActivities(dayActivities, whoopToday, weekWhoopConsumed);
 
     if (dayActivities.length > 0) {
       const ws = weekStartMonday(cur);
@@ -771,7 +1114,9 @@ async function loadWeeklyTrainingActivities(
           title: a.title,
           durationMin: metrics.durationMin,
           distanceKm: metrics.distanceKm,
+          caloriesKcal: metrics.caloriesKcal,
           stravaId: metrics.stravaId,
+          kind: a.kind,
         });
       }
       byWeek.set(ws, list);
@@ -827,21 +1172,17 @@ function buildWeeklyBuckets(
         return sum + Object.values(mg).reduce((s, v) => s + Number(v || 0), 0);
       }, 0)
     );
-    const liftingMin = round0(
-      (strengthSessionsByWeek.get(weekStart) ?? []).reduce((s, session) => s + session.durationMin, 0)
-    );
+    const daySessions = strengthSessionsByWeek.get(weekStart) ?? [];
+    const weekActivities = activitiesByWeek.get(weekStart) ?? [];
+    const liftingMin = sumWeeklyLiftingMin(daySessions, weekActivities);
     const volumeDeltaKg = prevVolume != null ? totalVolumeKg - prevVolume : null;
     prevVolume = totalVolumeKg;
-
-    const daySessions = strengthSessionsByWeek.get(weekStart) ?? [];
 
     const weekEnd = weekEndSunday(weekStart);
     const dayExercises = enrichExerciseDurations(
       exercises.filter((e) => e.date >= weekStart && e.date <= weekEnd),
       daySessions
     ).sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
-
-    const weekActivities = activitiesByWeek.get(weekStart) ?? [];
 
     const muscleBuckets =
       dayExercises.length > 0
@@ -856,7 +1197,7 @@ function buildWeeklyBuckets(
 
     return {
       weekStart,
-      strengthSessions: daySessions.length > 0 ? daySessions.length : strength.length,
+      strengthSessions: countWeeklyStrengthSessions(daySessions, weekActivities, strength.length),
       totalVolumeKg,
       totalSets,
       liftingMin,
@@ -871,8 +1212,9 @@ function buildWeeklyBuckets(
 }
 
 async function loadStrengthWorkouts(userId: string, from: string, to: string): Promise<StrengthWorkoutRow[]> {
+  const timezone = await getUserTimezone(userId);
   const rows = await query<StrengthWorkoutRow>(
-    `SELECT dl.log_date, w.workout_type, w.total_volume_kg, w.fatigue_score, w.muscle_groups_json,
+    `SELECT dl.log_date::text AS log_date, w.workout_type, w.total_volume_kg, w.fatigue_score, w.muscle_groups_json,
             w.duration_min, w.started_at, w.whoop_link_json, w.strava_link_json
      FROM workouts w
      JOIN daily_logs dl ON dl.id = w.daily_log_id
@@ -882,7 +1224,7 @@ async function loadStrengthWorkouts(userId: string, from: string, to: string): P
   );
   return rows.map((r) => ({
     ...r,
-    log_date: toIsoDateString(r.log_date),
+    log_date: toAthleteDateString(r.log_date, timezone),
     muscle_groups_json: r.muscle_groups_json ?? {},
     total_volume_kg: Number(r.total_volume_kg),
     fatigue_score: Number(r.fatigue_score),
@@ -898,6 +1240,8 @@ async function loadStrengthExerciseRows(
   from: string,
   to: string
 ): Promise<TrainingWeekDayExercise[]> {
+  const timezone = await getUserTimezone(userId);
+  const batch = await loadHistoryBatch(userId, from, to);
   const exerciseRows = await query<{
     log_date: string;
     workout_id: string;
@@ -910,7 +1254,7 @@ async function loadStrengthExerciseRows(
     exercise_canonical_id: string | null;
     muscle_groups: string[];
   }>(
-    `SELECT dl.log_date, w.id AS workout_id, w.duration_min, w.started_at, w.whoop_link_json, w.strava_link_json,
+    `SELECT dl.log_date::text AS log_date, w.id AS workout_id, w.duration_min, w.started_at, w.whoop_link_json, w.strava_link_json,
             we.id AS workout_exercise_id, we.exercise_name, we.exercise_canonical_id, we.muscle_groups
      FROM workout_exercises we
      JOIN workouts w ON w.id = we.workout_id
@@ -967,14 +1311,34 @@ async function loadStrengthExerciseRows(
       const top = pickTopWorkingSet(workingSets);
       const topLoadKg = top.loadKg != null && top.loadKg > 0 ? top.loadKg : null;
       const topReps = top.reps != null && top.reps > 0 ? top.reps : null;
-      const durationMin = strengthSessionDurationMin(
-        row.duration_min,
-        row.whoop_link_json,
-        row.strava_link_json
-      );
-      const startTime = strengthSessionStartTime(row.started_at, row.whoop_link_json, row.strava_link_json);
+      const durationMin = (() => {
+        let min = strengthSessionDurationMin(
+          row.duration_min,
+          row.whoop_link_json,
+          row.strava_link_json
+        );
+        if (min <= 0 && !row.whoop_link_json) {
+          const date = toAthleteDateString(row.log_date, timezone);
+          const whoopPool = collectWhoopPool(batch.whoopByDate, date);
+          const idx = findWhoopIndexForLoggedStrength(
+            {
+              workout_type: 'lift',
+              duration_min: row.duration_min,
+              started_at: toTimestampString(row.started_at),
+              raw_input_text: null,
+            },
+            whoopPool,
+            new Set()
+          );
+          if (idx >= 0 && whoopPool[idx].durationMin > 0) {
+            min = whoopPool[idx].durationMin;
+          }
+        }
+        return min;
+      })();
+      const startTime = strengthSessionStartTime(row.started_at, row.whoop_link_json, row.strava_link_json, timezone);
       return {
-        date: toIsoDateString(row.log_date),
+        date: toAthleteDateString(row.log_date, timezone),
         workoutId: row.workout_id,
         name: formatExerciseDisplayName(row.exercise_name, row.exercise_canonical_id),
         canonicalId: row.exercise_canonical_id,
