@@ -4,6 +4,8 @@ import {
   api,
   getUserId,
   resetSession,
+  signOut,
+  type AuthMe,
   type IntegrationCard,
   type WearableProviderId,
   type WhoopStrainDebugResponse,
@@ -36,6 +38,15 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [whoopDebug, setWhoopDebug] = useState<WhoopStrainDebugResponse | null>(null);
+  const [authMe, setAuthMe] = useState<AuthMe | null>(null);
+
+  const refreshAuth = useCallback(async () => {
+    try {
+      setAuthMe(await api.getAuthMe());
+    } catch {
+      setAuthMe(null);
+    }
+  }, []);
 
   const refreshWhoopDebug = useCallback(async () => {
     try {
@@ -52,6 +63,7 @@ export default function SettingsPage() {
   }, [refreshWhoopDebug]);
 
   useEffect(() => {
+    void refreshAuth();
     refresh()
       .catch((e) => setMsg(String(e)))
       .finally(() => setLoading(false));
@@ -72,7 +84,7 @@ export default function SettingsPage() {
       setMsg(decodeURIComponent(params.get('message') ?? 'Strava connection failed'));
       window.history.replaceState({}, '', '/settings');
     }
-  }, [refresh]);
+  }, [refresh, refreshAuth]);
 
   const connected = integrations.filter((i) => i.connected);
   const available = integrations.filter((i) => !i.connected);
@@ -259,20 +271,43 @@ export default function SettingsPage() {
 
       <div className="settings-footer-grid">
         <Panel title="Account">
+          {authMe?.emailVerified && authMe.loginEmail ? (
+            <p className="settings-card-desc">
+              Signed in as <strong>{authMe.loginEmail}</strong>
+            </p>
+          ) : (
+            <p className="settings-card-desc">
+              Guest mode — link an email to sign in on other devices and keep your data.
+            </p>
+          )}
           <p className="settings-card-desc">
-            Session ID: <code>{getUserId()?.slice(0, 8) ?? '…'}…</code> (stored in this browser)
-          </p>
-          <p className="settings-card-desc">
-            Re-run onboarding to connect a wearable during setup or reset baseline stats.
+            Session ID: <code>{getUserId()?.slice(0, 8) ?? '…'}…</code> (this browser)
           </p>
           <div className="settings-account-actions">
+            {!authMe?.emailVerified ? (
+              <Button className="ui-btn-block" onClick={() => navigate('/login')}>
+                Sign in with email
+              </Button>
+            ) : null}
             <Button className="ui-btn-block" onClick={() => navigate('/onboarding')}>
               Run setup wizard
             </Button>
+            {authMe?.emailVerified ? (
+              <Button
+                className="ui-btn-block"
+                onClick={async () => {
+                  await signOut();
+                  navigate('/login');
+                }}
+              >
+                Sign out
+              </Button>
+            ) : null}
             <Button
               className="ui-btn-block"
               onClick={async () => {
                 await resetSession();
+                await refreshAuth();
                 navigate('/onboarding');
               }}
             >

@@ -202,19 +202,21 @@ export async function applyMemoryUpdates(
         break;
       }
       case 'daily_note': {
-        const logId = await getOrCreateDailyLog(userId, logDate);
-        const existing = await queryOne<{ notes: string | null }>('SELECT notes FROM daily_logs WHERE id = $1', [logId]);
+        const dailyLog = await getOrCreateDailyLog(userId, logDate);
+        const existing = await queryOne<{ notes: string | null }>('SELECT notes FROM daily_logs WHERE id = $1', [
+          dailyLog.id,
+        ]);
         const notes = u.action === 'append'
           ? `${existing?.notes ?? ''}\n${val}`.trim()
           : val;
-        await query('UPDATE daily_logs SET notes = $1, updated_at = NOW() WHERE id = $2', [notes, logId]);
+        await query('UPDATE daily_logs SET notes = $1, updated_at = NOW() WHERE id = $2', [notes, dailyLog.id]);
         applied.push('Updated daily note');
         break;
       }
       case 'illness_flag': {
-        const logId = await getOrCreateDailyLog(userId, logDate);
+        const dailyLog = await getOrCreateDailyLog(userId, logDate);
         const flag = val.toLowerCase() === 'true' || val.toLowerCase() === 'yes';
-        await query('UPDATE daily_logs SET illness_flag = $1, updated_at = NOW() WHERE id = $2', [flag, logId]);
+        await query('UPDATE daily_logs SET illness_flag = $1, updated_at = NOW() WHERE id = $2', [flag, dailyLog.id]);
         applied.push(flag ? 'Marked illness today' : 'Cleared illness flag');
         break;
       }

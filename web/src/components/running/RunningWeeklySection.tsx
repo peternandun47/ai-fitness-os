@@ -6,7 +6,15 @@ import { RunningWeeklyBreakdown } from './RunningWeeklyBreakdown';
 
 type SectionTab = 'weekly' | 'insights';
 
-export function RunningWeeklySection({ data }: { data: RunningDashboardResponse }) {
+export function RunningWeeklySection({
+  data,
+  narrativesLoading = false,
+  onLoadNarratives,
+}: {
+  data: RunningDashboardResponse;
+  narrativesLoading?: boolean;
+  onLoadNarratives?: () => void;
+}) {
   const [tab, setTab] = useState<SectionTab>('weekly');
 
   return (
@@ -49,7 +57,11 @@ export function RunningWeeklySection({ data }: { data: RunningDashboardResponse 
           </div>
         ) : (
           <div id="run-panel-insights" role="tabpanel" aria-labelledby="run-tab-insights">
-            <RunningInsights insights={data.insights} />
+            <RunningInsights
+              insights={data.insights}
+              narrativesLoading={narrativesLoading}
+              onLoadNarratives={onLoadNarratives}
+            />
           </div>
         )}
       </div>

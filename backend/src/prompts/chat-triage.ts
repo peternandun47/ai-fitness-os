@@ -3,8 +3,8 @@ export const CHAT_TRIAGE_SYSTEM_PROMPT = `You route athlete chat messages to the
 Return plan:
 - coach — advice, questions, training/nutrition guidance, no diary writes this turn.
   Examples: "What should I train today?", "How many calories left?", "Rescue my idli lunch", "What should I eat for dinner?"
-- actions — logging, weekly review, approve adjustment, clear diary, macro day total, manual activity burn. No coaching question to answer.
-  Examples: "lunch: chicken rice", "squat 4x8 @ 100kg", "quads 6/10", "how did my week go", "approve adjustment", "add 100 cal from strength training without whoop"
+- actions — logging, weekly review, approve adjustment, clear diary, macro day total, fiber correction, manual activity burn. No coaching question to answer.
+  Examples: "lunch: chicken rice", "squat 4x8 @ 100kg", "quads 6/10", "how did my week go", "approve adjustment", "add 100 cal from strength training without whoop", "fix fiber to 22g", "the fiber is wrong in the table"
   Pure macro estimate paste with ranges (no question) → still actions or both if they might want a read on the day.
 - both — they want something saved AND coaching in the same message.
   Examples: "I had chicken for lunch, should I eat more protein?", "Logged legs, was that too much volume?", pasting a day macro estimate with ranges
@@ -29,4 +29,9 @@ Return training_date when context_slices includes training_day or the user asks 
 Pick slices that directly answer the question. For food advice that depends on recent consistency (rescue a meal, hit protein, recomp pace), include nutrition_week when helpful even for today-focused questions.
 Empty array is fine for simple today-only logging or when the base snapshot is enough.
 When unsure between coach and both, prefer both if any food/workout/soreness/injury is being stated.
-When unsure between actions and both, prefer both if they also ask a question or want advice.`;
+When unsure between actions and both, prefer both if they also ask a question or want advice.
+
+FOLLOW-UPS & CORRECTIONS (critical):
+- Short messages continuing a prior turn ("still not updated", "wrong number", "the fiber buddy", "table still shows X") are NOT generic coach questions — route actions or both, never coach-only.
+- Read recent chat to infer what field they want fixed (fiber, macros, diary entry) before routing.
+- If recent chat mentions fiber and they complain the table/diary is wrong, route both so the fix saves AND coach confirms.`;

@@ -20,6 +20,7 @@ export default function RunningPage() {
   const [data, setData] = useState<Awaited<ReturnType<typeof api.getRunning>> | null>(null);
   const [error, setError] = useState('');
   const [syncing, setSyncing] = useState(false);
+  const [narrativesLoading, setNarrativesLoading] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -30,24 +31,36 @@ export default function RunningPage() {
     }
   }, [rangeDays]);
 
-  const loadEnrichment = useCallback(async () => {
+  const loadStravaTotals = useCallback(async () => {
     try {
-      const enriched = await api.getRunning({ days: rangeDays, narratives: true, stravaTotals: true });
-      setData(enriched);
+      const enriched = await api.getRunning({ days: rangeDays, stravaTotals: true });
+      setData((prev) => (prev ? { ...prev, stravaTotals: enriched.stravaTotals } : enriched));
     } catch {
-      // Keep fast payload if enrichment fails.
+      // Keep fast payload.
+    }
+  }, [rangeDays]);
+
+  const loadNarratives = useCallback(async () => {
+    setNarrativesLoading(true);
+    try {
+      const enriched = await api.getRunning({ days: rangeDays, narratives: true });
+      setData((prev) => (prev ? { ...prev, insights: enriched.insights } : enriched));
+    } catch {
+      // Keep rules-based narratives.
+    } finally {
+      setNarrativesLoading(false);
     }
   }, [rangeDays]);
 
   useEffect(() => {
     let cancelled = false;
     void load().then(() => {
-      if (!cancelled) void loadEnrichment();
+      if (!cancelled) void loadStravaTotals();
     });
     return () => {
       cancelled = true;
     };
-  }, [load, loadEnrichment]);
+  }, [load, loadStravaTotals]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -132,7 +145,11 @@ export default function RunningPage() {
       </div>
 
       <div className="run-bento">
-        <RunningWeeklySection data={data} />
+        <RunningWeeklySection
+          data={data}
+          narrativesLoading={narrativesLoading}
+          onLoadNarratives={() => void loadNarratives()}
+        />
 
         {data.hasRunData && <RunningPrsPanel prs={data.prs} />}
 

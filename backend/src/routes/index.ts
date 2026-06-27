@@ -116,7 +116,7 @@ router.get('/today', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
     const date = await resolveAthleteLocalDate(userId, { queryDate: req.query.date as string | undefined });
-    const briefMode = req.query.brief === 'fast' ? 'fast' : 'full';
+    const briefMode = req.query.brief === 'full' ? 'full' : 'fast';
     res.json(await buildTodayDashboard(userId, date, { briefMode }));
   } catch (e) {
     res.status(500).json({ error: String(e) });
@@ -234,7 +234,8 @@ router.get('/nutrition/day', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
     const date = await resolveAthleteLocalDate(userId, { queryDate: req.query.date as string | undefined });
-    res.json(await getNutritionDay(userId, date));
+    const aiInsight = req.query.aiInsight === '1' || req.query.aiInsight === 'true';
+    res.json(await getNutritionDay(userId, date, { aiInsight }));
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }

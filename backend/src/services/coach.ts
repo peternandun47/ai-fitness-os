@@ -22,7 +22,14 @@ export function formatCoachResponse(coach: CoachRecommendation): string {
 export async function generateWeeklyReviewNarrative(
   metrics: Record<string, unknown>,
   userId: string
-): Promise<{ summary: string; wins: string[]; leaks: string[]; adjustment: string; proposedCalorieChange: number }> {
+): Promise<{
+  summary: string;
+  wins: string[];
+  leaks: string[];
+  adjustment: string;
+  proposedCalorieChange: number;
+  source: 'llm' | 'rules';
+}> {
   if (isLlmConfigured()) {
     const date = new Date().toISOString().split('T')[0];
     const athleteCtx = await buildAthleteContext(userId, date);
@@ -42,10 +49,11 @@ export async function generateWeeklyReviewNarrative(
       leaks: parsed.leaks || [],
       adjustment: parsed.adjustment || '',
       proposedCalorieChange: parsed.proposed_calorie_change ?? 0,
+      source: 'llm',
     };
   }
 
-  return generateDeterministicWeeklyReview(metrics);
+  return { ...generateDeterministicWeeklyReview(metrics), source: 'rules' as const };
 }
 
 export function generateDeterministicWeeklyReview(metrics: Record<string, unknown>) {
@@ -73,5 +81,6 @@ export function generateDeterministicWeeklyReview(metrics: Record<string, unknow
         ? `Adjust calories by ${proposedCalorieChange > 0 ? '+' : ''}${proposedCalorieChange} kcal`
         : 'Keep current targets',
     proposedCalorieChange,
+    source: 'rules' as const,
   };
 }

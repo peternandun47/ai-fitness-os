@@ -16,6 +16,7 @@ import './styles/strava-brand.css';
 import './styles/whoop-brand.css';
 import './styles/profile-timeline.css';
 import './styles/profile.css';
+import './styles/login.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';

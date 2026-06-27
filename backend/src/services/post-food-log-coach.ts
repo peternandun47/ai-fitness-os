@@ -4,7 +4,7 @@ import { buildRecommendationInputFromState } from './wearable-coaching';
 import { macroTargetsFromCalories } from './nutrition-macro-status';
 import type { FoodLogTotals } from './unified-activity-log';
 
-export type FoodLogKind = 'meal' | 'day_total' | 'clear';
+export type FoodLogKind = 'meal' | 'day_total' | 'clear' | 'fiber';
 
 export async function buildPostFoodLogCoachMessage(
   userId: string,
@@ -40,11 +40,12 @@ export async function buildPostFoodLogCoachMessage(
   const carbs = totals.carbsBest != null ? Math.round(totals.carbsBest) : null;
   const cal = Math.round(totals.caloriesBest);
   const pro = Math.round(totals.proteinBest);
+  const fiber = totals.fiberBest != null ? Math.round(totals.fiberBest * 10) / 10 : null;
 
   const lines: string[] = [];
   if (opts.kind === 'day_total') {
     lines.push(
-      `Logged your day so far at ~${cal} kcal, ~${pro}g protein, ~${fat}g fat${carbs != null ? `, ~${carbs}g carbs` : ''}.`
+      `Logged your day so far at ~${cal} kcal, ~${pro}g protein, ~${fat}g fat${carbs != null ? `, ~${carbs}g carbs` : ''}${fiber != null ? `, ~${fiber}g fiber` : ''}.`
     );
   } else {
     lines.push(`Logged that at ~${cal} kcal and ~${pro}g protein.`);
@@ -95,6 +96,8 @@ export function foodDiaryActivityChip(kind: FoodLogKind): string {
   switch (kind) {
     case 'day_total':
       return 'Day total saved to diary';
+    case 'fiber':
+      return 'Fiber updated in diary';
     case 'clear':
       return 'Diary cleared';
     default:
@@ -104,7 +107,12 @@ export function foodDiaryActivityChip(kind: FoodLogKind): string {
 
 export function isFoodDiaryAction(raw: Record<string, unknown> | undefined): boolean {
   if (!raw) return false;
-  return Boolean(raw.log_meal || raw.apply_macro_day_total || raw.clear_day_meals);
+  return Boolean(
+    raw.log_meal ||
+      raw.apply_macro_day_total ||
+      raw.clear_day_meals ||
+      (raw.update_day_fiber_g != null && Number.isFinite(Number(raw.update_day_fiber_g)))
+  );
 }
 
 export function foodLogKindFromMetadata(actions: string[]): FoodLogKind | null {

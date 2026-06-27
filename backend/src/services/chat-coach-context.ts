@@ -143,7 +143,7 @@ export function inferPostActionSlices(
     slices.push('training_day', 'lift_progression');
     metadata._postActionTrainingDate = anchorDate;
   }
-  if (actions.includes('log_meal') || actions.includes('macro_day_total')) {
+  if (actions.includes('log_meal') || actions.includes('macro_day_total') || actions.includes('update_day_fiber')) {
     slices.push('nutrition_week');
   }
   if (actions.includes('log_soreness') && !slices.includes('training_history')) {
@@ -208,10 +208,15 @@ export function formatTurnActionsBlock(
 
   const totals = metadata.totals as Record<string, unknown> | undefined;
   if (totals && typeof totals.caloriesBest === 'number') {
+    const fiber = totals.fiberBest != null ? ` · ~${totals.fiberBest}g fiber` : '';
     lines.push(
       '',
-      `Meal/day macros saved: ~${Math.round(totals.caloriesBest)} kcal · ~${Math.round((totals.proteinBest as number) ?? 0)}g protein`
+      `Meal/day macros saved: ~${Math.round(totals.caloriesBest)} kcal · ~${Math.round((totals.proteinBest as number) ?? 0)}g protein${fiber}`
     );
+  }
+
+  if (metadata.fiberBest != null) {
+    lines.push('', `Fiber saved this turn: ${metadata.fiberBest}g`);
   }
 
   if (metadata.manualBurnKcal != null) {

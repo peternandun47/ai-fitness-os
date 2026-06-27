@@ -50,6 +50,27 @@ export function estimateFiberGFromItemRows(
 }
 
 /** Estimate fiber (g) from parsed meal items when fiber is not stored in DB. */
+/** Sum stored fiber when logged; otherwise estimate from food names. */
+export function computeFiberEaten(
+  meals: Array<{ fiber?: number | null; items: { displayName: string; carbs: number }[]; carbs: number }>
+): number {
+  const stored = meals
+    .map((m) => m.fiber)
+    .filter((f): f is number => f != null && f >= 0);
+
+  if (stored.length === meals.length && meals.length > 0) {
+    return Math.round(stored.reduce((sum, f) => sum + f, 0) * 10) / 10;
+  }
+
+  if (stored.length > 0) {
+    const estimatedMeals = meals.filter((m) => m.fiber == null);
+    const storedSum = stored.reduce((sum, f) => sum + f, 0);
+    return Math.round((storedSum + estimateFiberG(estimatedMeals as NutritionMeal[])) * 10) / 10;
+  }
+
+  return estimateFiberG(meals as NutritionMeal[]);
+}
+
 export function estimateFiberG(meals: NutritionMeal[]): number {
   let total = 0;
   for (const meal of meals) {

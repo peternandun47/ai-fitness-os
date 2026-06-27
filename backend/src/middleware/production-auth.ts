@@ -9,6 +9,9 @@ const PUBLIC_PATHS = new Set([
   '/auth/demo',
   '/auth/magic-link',
   '/auth/verify',
+  '/auth/providers',
+  '/auth/google',
+  '/auth/google/callback',
 ]);
 
 const PUBLIC_PREFIXES = ['/wearables/whoop/callback', '/wearables/strava/callback'];

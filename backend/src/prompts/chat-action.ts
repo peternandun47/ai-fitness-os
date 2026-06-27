@@ -9,7 +9,9 @@ Set structured fields only. coach_message: always empty string for food logs and
 FOOD — log_meal when they describe food:
 ${JSON.stringify(LOG_MEAL_PAYLOAD_EXAMPLE, null, 2)}
 - clear_day_meals: ate nothing / wipe today
-- apply_macro_day_total + macro_day_totals: replace day with one total when they paste intake estimates or day totals (use midpoint of ranges for calories_kcal, protein_g, carbs_g, fat_g)
+- apply_macro_day_total + macro_day_totals: replace day with one total when they paste intake estimates or day totals (use midpoint of ranges for calories_kcal, protein_g, carbs_g, fat_g, fiber_g when stated)
+- update_day_fiber_g: when athlete corrects ONLY today's fiber (e.g. "fix fiber to 22g", "table shows wrong fiber", "still not updated" about fiber) — set the number; leave apply_macro_day_total false. Pull the value from this message or recent chat.
+- On correction follow-ups, read recent chat for numbers they already gave — do not leave all food action fields false.
 - NEVER use apply_macro_day_total when they are talking about calories BURNED from exercise
 
 MANUAL ACTIVITY BURN (no WHOOP) — log_manual_burn when they ask to add/log estimated calories burned from training or movement:

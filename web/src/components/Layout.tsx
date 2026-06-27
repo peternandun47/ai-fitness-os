@@ -17,6 +17,7 @@ import {
   IconSidebarExpand,
 } from './Icons';
 import { BrandLogo } from './BrandLogo';
+import { SidebarAuth } from './auth/SidebarAuth';
 import { APP_NAME, APP_TAGLINE } from '../lib/brand';
 
 type NavItem = {
@@ -140,6 +141,7 @@ export default function Layout() {
         </nav>
 
         <div className="sidebar-footer">
+          <SidebarAuth collapsed={sidebarCollapsed} />
           <button type="button" className="theme-toggle" onClick={toggleTheme}>
             <span className="nav-link-icon theme-toggle-icon" aria-hidden>
               {resolvedDark ? <IconSun /> : <IconMoon />}

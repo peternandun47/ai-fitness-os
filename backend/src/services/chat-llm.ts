@@ -22,11 +22,11 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
 
 export type ChatPlan = 'coach' | 'actions' | 'both';
 
-function recentSnippet(messages: ChatMessageRow[], maxTurns = 3): string {
+function recentSnippet(messages: ChatMessageRow[], maxTurns = 5): string {
   const turns: string[] = [];
   for (let i = messages.length - 1; i >= 0 && turns.length < maxTurns * 2; i--) {
     const m = messages[i];
-    turns.unshift(`${m.role === 'user' ? 'User' : 'Coach'}: ${m.content.slice(0, 280)}`);
+    turns.unshift(`${m.role === 'user' ? 'User' : 'Coach'}: ${m.content.slice(0, 400)}`);
   }
   return turns.length ? turns.join('\n') : '';
 }

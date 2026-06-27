@@ -85,6 +85,7 @@ export interface LlmMealLogInput {
   proteinG: number;
   carbsG?: number | null;
   fatG?: number | null;
+  fiberG?: number | null;
   confidence?: number;
   assumptions?: string[];
 }
@@ -101,6 +102,7 @@ export async function logMealFromLlmEstimate(
   const protein = Math.max(0, Math.round(meal.proteinG * 10) / 10);
   const fat = meal.fatG != null ? Math.max(0, Math.round(meal.fatG)) : 0;
   const carbs = meal.carbsG != null ? Math.max(0, Math.round(meal.carbsG)) : 0;
+  const fiber = meal.fiberG != null ? Math.max(0, Math.round(meal.fiberG * 10) / 10) : null;
   const confidence = meal.confidence ?? 0.78;
   const margin = Math.max(40, Math.round(calories * 0.12));
 
@@ -111,6 +113,7 @@ export async function logMealFromLlmEstimate(
     proteinBest: protein,
     fatBest: fat,
     carbsBest: carbs,
+    fiberBest: fiber,
     confidence,
     assumptions: meal.assumptions?.length
       ? meal.assumptions
@@ -123,8 +126,8 @@ export async function logMealFromLlmEstimate(
   const row = await query<{ id: string }>(
     `INSERT INTO meals
       (user_id, daily_log_id, meal_type, raw_input_text, source, confidence, assumptions_json,
-       calories_best, calories_min, calories_max, protein_best, protein_min, protein_max, fat_best, carbs_best)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       calories_best, calories_min, calories_max, protein_best, protein_min, protein_max, fat_best, carbs_best, fiber_best)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
      RETURNING id`,
     [
       userId,
@@ -142,6 +145,7 @@ export async function logMealFromLlmEstimate(
       Math.round(totals.proteinBest * 1.12 * 10) / 10,
       totals.fatBest,
       totals.carbsBest,
+      totals.fiberBest,
     ]
   );
 
@@ -175,6 +179,7 @@ export async function replaceDayMealsWithMacroEstimates(
   const proMid = estimates.protein ? macroMid(estimates.protein) : 0;
   const fatMid = estimates.fat ? macroMid(estimates.fat) : 0;
   const carbsMid = estimates.carbs ? macroMid(estimates.carbs) : 0;
+  const fiberMid = estimates.fiber ? macroMid(estimates.fiber) : null;
 
   const totals = {
     caloriesBest: calMid,
@@ -183,6 +188,7 @@ export async function replaceDayMealsWithMacroEstimates(
     proteinBest: proMid,
     fatBest: fatMid,
     carbsBest: carbsMid,
+    fiberBest: fiberMid,
     confidence: 0.82,
     assumptions: ['Day total from coach macro estimate. Earlier meal logs replaced'],
   };
@@ -190,8 +196,8 @@ export async function replaceDayMealsWithMacroEstimates(
   const meal = await query<{ id: string }>(
     `INSERT INTO meals
       (user_id, daily_log_id, meal_type, raw_input_text, source, confidence, assumptions_json,
-       calories_best, calories_min, calories_max, protein_best, protein_min, protein_max, fat_best, carbs_best)
-     VALUES ($1, $2, 'dinner', $3, 'chat', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       calories_best, calories_min, calories_max, protein_best, protein_min, protein_max, fat_best, carbs_best, fiber_best)
+     VALUES ($1, $2, 'dinner', $3, 'chat', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
      RETURNING id`,
     [
       userId,
@@ -211,10 +217,38 @@ export async function replaceDayMealsWithMacroEstimates(
         : totals.proteinBest,
       totals.fatBest,
       totals.carbsBest,
+      totals.fiberBest,
     ]
   );
 
   return { mealId: meal[0].id, totals };
+}
+
+/** Update stored fiber for today's diary (day-total row preferred). */
+export async function updateDayFiberG(userId: string, date: string, fiberG: number) {
+  const dailyLog = await getOrCreateDailyLog(userId, date);
+  const fiber = Math.max(0, Math.round(fiberG * 10) / 10);
+
+  const dayTotal = await queryOne<{ id: string }>(
+    `SELECT id FROM meals
+     WHERE daily_log_id = $1 AND raw_input_text = 'Day total (macro estimate)'
+     LIMIT 1`,
+    [dailyLog.id]
+  );
+
+  const target =
+    dayTotal ??
+    (await queryOne<{ id: string }>(
+      `SELECT id FROM meals WHERE daily_log_id = $1 ORDER BY logged_at DESC LIMIT 1`,
+      [dailyLog.id]
+    ));
+
+  if (!target) {
+    throw new Error('No meals logged for today — log food or a day total first');
+  }
+
+  await query('UPDATE meals SET fiber_best = $1 WHERE id = $2', [fiber, target.id]);
+  return { mealId: target.id, fiberBest: fiber };
 }
 
 export async function logWorkoutFromSession(

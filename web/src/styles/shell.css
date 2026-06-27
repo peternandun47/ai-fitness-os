@@ -170,11 +170,14 @@
 }
 
 .app-shell-sidebar-collapsed .nav-link-label,
-.app-shell-sidebar-collapsed .theme-toggle-label {
+.app-shell-sidebar-collapsed .theme-toggle-label,
+.app-shell-sidebar-collapsed .sidebar-auth-btn-label,
+.app-shell-sidebar-collapsed .sidebar-auth-label {
   display: none;
 }
 
-.app-shell-sidebar-collapsed .theme-toggle {
+.app-shell-sidebar-collapsed .theme-toggle,
+.app-shell-sidebar-collapsed .sidebar-auth-btn {
   justify-content: center;
   width: auto;
   padding: 0.35rem;
@@ -406,6 +409,8 @@
 .app-shell-sidebar-collapsed .nav-link:focus-visible .nav-tip,
 .app-shell-sidebar-collapsed .theme-toggle:hover .nav-tip,
 .app-shell-sidebar-collapsed .theme-toggle:focus-visible .nav-tip,
+.app-shell-sidebar-collapsed .sidebar-auth-btn:hover .nav-tip,
+.app-shell-sidebar-collapsed .sidebar-auth-btn:focus-visible .nav-tip,
 .app-shell-sidebar-collapsed .sidebar-collapse-btn:hover .sidebar-collapse-tip,
 .app-shell-sidebar-collapsed .sidebar-collapse-btn:focus-visible .sidebar-collapse-tip {
   opacity: 1;
@@ -419,6 +424,58 @@
   border-top: 1px solid var(--border-subtle);
   flex-shrink: 0;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.sidebar-auth {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.sidebar-auth-label {
+  margin: 0;
+  padding: 0 0.45rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-auth-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.sidebar-auth-btn:hover {
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--accent) 18%, var(--border));
+  color: var(--text-primary);
+}
+
+.sidebar-auth-icon {
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
 }
 
 .theme-toggle {

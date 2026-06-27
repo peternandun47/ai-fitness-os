@@ -2,7 +2,12 @@
  * Unified chat — LLM triage + tiered coach/action calls (sequential or parallel).
  */
 
-import { enrichCoachContextBlock, loadChatContext } from './chat-coach-context';
+import { enrichCoachContextBlock, loadChatContext, mergeContextSlices } from './chat-coach-context';
+import {
+  correctionContextPrefix,
+  inferCorrectionIntent,
+  type CorrectionIntent,
+} from './chat-correction-intent';
 import type { ContextSlice } from './chat-context-retrieval';
 import { applyMemoryUpdates, type MemoryUpdate } from './coach-memory';
 import { logStructuredDecision } from './coach-decision-history';
@@ -79,13 +84,29 @@ async function prepareChatTurn(
   });
 
   let triage: ChatTriageResult = { plan: 'coach', contextSlices: [], exerciseQuery: null, trainingDate: null };
+  let correctionIntent: CorrectionIntent | null = null;
   if (!profileCoach) {
     triage = await triageChatTurn(message, chatHistory, { anchorDate: date });
+    correctionIntent = inferCorrectionIntent(message, chatHistory);
+    if (correctionIntent) {
+      triage = {
+        ...triage,
+        plan: 'both',
+        contextSlices: mergeContextSlices(triage.contextSlices, ['nutrition_week']),
+      };
+    }
   }
+
+  const contextPrefix = [
+    opts?.contextPrefix,
+    correctionIntent ? correctionContextPrefix(correctionIntent) : null,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   const { contextBlock, slicesApplied } = await enrichCoachContextBlock(userId, date, message, {
     triage,
-    contextPrefix: opts?.contextPrefix,
+    contextPrefix: contextPrefix || undefined,
     profileCoach,
     requestType: opts?.requestType,
   });
@@ -97,6 +118,8 @@ async function prepareChatTurn(
     triage,
     profileCoach,
     contextSlicesApplied: slicesApplied,
+    correctionIntent,
+    contextPrefix: contextPrefix || undefined,
   };
 }
 
@@ -140,7 +163,7 @@ async function executeChatActions(
       activityNotes.push(String(e instanceof Error ? e.message : e));
     }
   } else if (raw.request_weekly_review) {
-    const review = await generateWeeklyReview(userId);
+    const review = await generateWeeklyReview(userId, undefined, { narratives: true });
     metadata.weeklyReviewText = formatWeeklyReviewChatResponse(review);
     metadata.actions = [...(metadata.actions as string[]), 'weekly_review'];
     metadata.weeklyReviewId = review.id;
@@ -267,21 +290,87 @@ function resolveManualBurn(raw: Record<string, unknown>, message: string) {
   return parseManualBurnPayload(raw.log_manual_burn) ?? tryParseManualBurnFromMessage(message);
 }
 
+async function applyCorrectionFallback(
+  userId: string,
+  date: string,
+  message: string,
+  correctionIntent: CorrectionIntent | null | undefined,
+  metadata: Record<string, unknown>,
+  activityNotes: string[]
+) {
+  if (!correctionIntent || correctionIntent.kind !== 'fiber' || correctionIntent.fiberG == null) return;
+
+  const actions = Array.isArray(metadata.actions) ? (metadata.actions as string[]) : [];
+  if (actions.includes('update_day_fiber')) return;
+  const totals = metadata.totals as { fiberBest?: number | null } | undefined;
+  if (actions.includes('macro_day_total') && totals?.fiberBest != null) return;
+
+  const { logLines, metadata: diaryMeta } = await executeFoodDiaryActions(userId, date, {
+    log_meal: null,
+    apply_macro_day_total: false,
+    clear_day_meals: false,
+    macro_day_totals: null,
+    update_day_fiber_g: correctionIntent.fiberG,
+    userMessage: message,
+  });
+
+  activityNotes.push(...logLines);
+  Object.assign(metadata, diaryMeta);
+  if (Array.isArray(diaryMeta.actions)) {
+    metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryMeta.actions])];
+  }
+  metadata.correctionFallbackApplied = true;
+  invalidateAthleteContextCache(userId, date);
+}
+
+function fallbackReplyForCorrection(
+  correctionIntent: CorrectionIntent | null | undefined,
+  metadata: Record<string, unknown>
+): string {
+  if (!correctionIntent) return '';
+
+  const actions = Array.isArray(metadata.actions) ? (metadata.actions as string[]) : [];
+
+  if (correctionIntent.kind === 'fiber') {
+    if (actions.includes('update_day_fiber')) {
+      const fg = metadata.fiberBest ?? correctionIntent.fiberG;
+      return typeof fg === 'number'
+        ? `Got it — fiber is now ${fg}g in your diary. The nutrition table should show that after refresh.`
+        : `Fiber is updated in your diary. Check the nutrition table.`;
+    }
+    if (correctionIntent.fiberG != null) {
+      return `Say "set fiber to ${correctionIntent.fiberG}g" and I'll write it to the diary — the table was still estimating from food names.`;
+    }
+    return `What fiber total should I save for today? Give me the grams from your log.`;
+  }
+
+  if (correctionIntent.kind === 'diary_followup') {
+    return `Something from your last log didn't stick — tell me the exact number or field to fix and I'll save it.`;
+  }
+
+  return '';
+}
+
 function coachReplyFromMetadata(
   metadata: Record<string, unknown>,
   raw: Record<string, unknown>,
   plan?: ChatPlan
 ): string {
+  const postFood = postFoodCoachFromMetadata(metadata);
+  const postActivity = postActivityCoachFromMetadata(metadata);
+  const actions = Array.isArray(metadata.actions) ? (metadata.actions as string[]) : [];
+  const fiberFix = actions.includes('update_day_fiber') && postFood;
+
   if (plan === 'both') {
     const coachMsg = typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '';
+    // After a fiber DB fix, lead with the concrete save line — coach LLM often over-promises.
+    if (fiberFix) {
+      return coachMsg ? `${postFood}\n\n${coachMsg}` : postFood;
+    }
     if (coachMsg) return coachMsg;
   }
 
-  return (
-    postActivityCoachFromMetadata(metadata) ||
-    postFoodCoachFromMetadata(metadata) ||
-    (typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '')
-  );
+  return postActivity || postFood || (typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '');
 }
 
 export async function processUnifiedChat(
@@ -296,7 +385,8 @@ export async function processUnifiedChat(
 
   const profileCoach = Boolean(opts?.profileCoach || opts?.channel === 'profile');
   const prepared = await prepareChatTurn(userId, date, message, opts);
-  const { chatHistory, contextBlock, triage, contextSlicesApplied } = prepared;
+  const { chatHistory, contextBlock, triage, contextSlicesApplied, correctionIntent, contextPrefix } =
+    prepared;
 
   let raw: Record<string, unknown> = {};
   let triagePlan: string = profileCoach ? 'profile_coach' : triage.plan;
@@ -310,6 +400,7 @@ export async function processUnifiedChat(
     memoryApplied: [] as string[],
     actions: [] as string[],
     activityNotes,
+    correctionIntent: correctionIntent?.kind ?? null,
   };
 
   try {
@@ -322,6 +413,7 @@ export async function processUnifiedChat(
     } else if (triage.plan === 'actions') {
       raw = await callActionLlm(contextBlock, chatHistory, message, false, userId);
       await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+      await applyCorrectionFallback(userId, date, message, correctionIntent, metadata, activityNotes);
       if (postActivityCoachFromMetadata(metadata) || postFoodCoachFromMetadata(metadata)) {
         memoryUpdates.push(
           ...mapMemoryUpdates(await extractMemoryFromUserTurn(message, prepared.memoryContext, contextBlock))
@@ -330,12 +422,13 @@ export async function processUnifiedChat(
     } else if (triage.plan === 'both') {
       raw = await callActionLlm(contextBlock, chatHistory, message, true, userId);
       await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+      await applyCorrectionFallback(userId, date, message, correctionIntent, metadata, activityNotes);
       const refreshed = await enrichCoachContextBlock(userId, date, message, {
         triage,
         metadata,
         activityNotes,
         afterActions: true,
-        contextPrefix: opts?.contextPrefix,
+        contextPrefix,
         requestType: opts?.requestType,
       });
       metadata.contextSlicesAfterAction = refreshed.slicesApplied;
@@ -358,6 +451,7 @@ export async function processUnifiedChat(
 
   const response =
     coachReplyFromMetadata(metadata, raw, triage.plan) ||
+    fallbackReplyForCorrection(correctionIntent, metadata) ||
     (activityNotes.length ? 'Done.' : 'Got it.');
 
   return { response, metadata };
@@ -384,8 +478,16 @@ export async function* processUnifiedChatStream(
   }
 
   const prepared = await prepareChatTurn(userId, date, message, opts);
-  const { chatHistory, memoryContext, contextBlock, triage, profileCoach, contextSlicesApplied } =
-    prepared;
+  const {
+    chatHistory,
+    memoryContext,
+    contextBlock,
+    triage,
+    profileCoach,
+    contextSlicesApplied,
+    correctionIntent,
+    contextPrefix,
+  } = prepared;
 
   const activityNotes: string[] = [];
   let triagePlan: ChatPlan | 'profile_coach' = profileCoach ? 'profile_coach' : triage.plan;
@@ -399,6 +501,7 @@ export async function* processUnifiedChatStream(
     memoryApplied: [] as string[],
     actions: [] as string[],
     activityNotes,
+    correctionIntent: correctionIntent?.kind ?? null,
   };
 
   try {
@@ -411,6 +514,7 @@ export async function* processUnifiedChatStream(
     if (needsAction) {
       actionRaw = await callActionLlm(contextBlock, chatHistory, message, needsCoachStream, userId);
       await executeChatActions(userId, date, message, actionRaw, activityNotes, metadata);
+      await applyCorrectionFallback(userId, date, message, correctionIntent, metadata, activityNotes);
     }
 
     if (triage.plan === 'both') {
@@ -419,7 +523,7 @@ export async function* processUnifiedChatStream(
         metadata,
         activityNotes,
         afterActions: true,
-        contextPrefix: opts?.contextPrefix,
+        contextPrefix,
         requestType: opts?.requestType,
       });
       coachContextBlock = refreshed.contextBlock;
@@ -489,6 +593,7 @@ export async function* processUnifiedChatStream(
     const response =
       coachReplyFromMetadata(metadata, { coach_message: coachText }, triage.plan) ||
       coachText.trim() ||
+      fallbackReplyForCorrection(correctionIntent, metadata) ||
       (activityNotes.length ? 'Done.' : 'Got it.');
     yield { type: 'done', response, metadata };
   } catch (err) {

@@ -449,6 +449,13 @@ function buildNarrative(
     `Protein ${nutrition.proteinEaten}/${nutrition.proteinTarget}g (${nutrition.proteinRemaining}g left).`,
   ];
   if (nutrition.fatEaten != null) nutritionLines.push(`Fat ${nutrition.fatEaten}g · Carbs ${nutrition.carbsEaten ?? 0}g`);
+  const fiberEaten = (nutrition as { fiberEaten?: number | null }).fiberEaten;
+  const fiberTarget = (nutrition as { fiberTarget?: number | null }).fiberTarget;
+  if (fiberEaten != null) {
+    nutritionLines.push(
+      `Fiber ${fiberEaten}g${fiberTarget != null ? ` (target ~${fiberTarget}g)` : ''}`
+    );
+  }
   if (rec.calorieAdjustmentReason) nutritionLines.push(`Calorie note: ${rec.calorieAdjustmentReason}`);
   nutritionLines.push('', 'Food diary today:', formatTodayMealsForChat(todayMeals));
 

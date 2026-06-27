@@ -202,10 +202,19 @@ export function parseManualBurnPayload(raw: unknown): ManualBurnPayload | null {
 /** Fallback when action LLM forgets structured burn but user clearly asked to add activity calories. */
 export function tryParseManualBurnFromMessage(text: string): ManualBurnPayload | null {
   const lower = text.toLowerCase();
+  if (
+    /\b(left|remaining)\b/.test(lower) &&
+    /\b(kcal|cal|calories)\b/.test(lower)
+  ) {
+    return null;
+  }
+  if (/\b(dessert|skip it|my cut|how do i not blow)\b/.test(lower) && !/\b(burn|burned|burnt)\b/.test(lower)) {
+    return null;
+  }
   const burnIntent =
     /\b(burn|burned|burnt)\b/.test(lower) ||
     /\badd\b.*\b(cal|kcal|calories)\b/.test(lower) ||
-    /\b(at least|least|about|~)\s*\d+/.test(lower);
+    (/\b(at least|about|~)\s*\d+/.test(lower) && /\b(burn|burned|training|gym|lifting|activity)\b/.test(lower));
   if (!burnIntent) return null;
   if (/\b(ate|eaten|food|protein|carbs|fat|macro|diary|meal|lunch|dinner|breakfast)\b/.test(lower) && !/\b(burn|burned)\b/.test(lower)) {
     return null;

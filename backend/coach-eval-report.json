@@ -1,0 +1,452 @@
+{
+  "ranAt": "2026-06-27T10:30:46.815Z",
+  "mode": "live",
+  "judge": false,
+  "passed": 4,
+  "failed": 14,
+  "totalScenarios": 18,
+  "completedScenarios": 18,
+  "stoppedEarly": false,
+  "quotaExhausted": false,
+  "scenarios": [
+    {
+      "id": "calories-left-checkin",
+      "title": "Calories and protein left today",
+      "category": "nutrition",
+      "passed": false,
+      "turns": [
+        {
+          "user": "How many calories and protein do I have left today?",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2759. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2759. Please try again in 5.518s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2759. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rescue-high-fat-lunch",
+      "title": "Rescue a high-fat Indian lunch",
+      "category": "nutrition",
+      "passed": false,
+      "turns": [
+        {
+          "user": "lunch: 2 paratha, paneer butter masala, small raita — already at 85g fat today, what should I eat for dinner to stay on track?",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29743, Requested 2746. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29743, Requested 2746. Please try again in 4.978s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "actions: missing \"log_meal\" (have: none)",
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29743, Requested 2746. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vegetarian-protein",
+      "title": "Vegetarian protein options",
+      "category": "nutrition",
+      "passed": false,
+      "turns": [
+        {
+          "user": "I am vegetarian — what are my best protein options for the next meal if I have ~600 kcal and 40g protein to find?",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29431, Requested 2742. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29431, Requested 2742. Please try again in 4.346s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29431, Requested 2742. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cut-phase-dessert",
+      "title": "Cut phase — room for dessert?",
+      "category": "nutrition",
+      "passed": false,
+      "turns": [
+        {
+          "user": "I am on a cut — can I fit a small dessert tonight or should I skip it? I have about 400 kcal left.",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2739. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2739. Please try again in 5.478s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2739. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "day-macro-paste",
+      "title": "Day macro estimate paste",
+      "category": "nutrition",
+      "passed": false,
+      "turns": [
+        {
+          "user": "~2000 kcal ~155g protein ~180g carbs ~65g fat — day total so far",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29553, Requested 2730. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29553, Requested 2730. Please try again in 4.566s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "actions: missing \"macro_day_total\" (have: none)",
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29553, Requested 2730. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "what-to-train-today",
+      "title": "What should I train today?",
+      "category": "training",
+      "passed": false,
+      "turns": [
+        {
+          "user": "What should I train today? Recovery looks decent and legs are only mildly sore.",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29895, Requested 2782. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29895, Requested 2782. Please try again in 5.354s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29895, Requested 2782. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "log-back-squat",
+      "title": "Log back squat session",
+      "category": "training",
+      "passed": false,
+      "turns": [
+        {
+          "user": "back squat 4x8 @ 100kg, RPE 8. leg press 3x12 @ 140kg. 45 min session.",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29948, Requested 2935. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29948, Requested 2935. Please try again in 5.766s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "actions: missing \"log_workout\" (have: none)",
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29948, Requested 2935. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leg-press-history",
+      "title": "Leg press history question",
+      "category": "training",
+      "passed": false,
+      "turns": [
+        {
+          "user": "How has my leg press been trending? What should I hit next time?",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2922. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2922. Please try again in 5.844s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2922. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "volume-too-much",
+      "title": "Was yesterday too much volume?",
+      "category": "training",
+      "passed": false,
+      "turns": [
+        {
+          "user": "I hammered legs yesterday — quads are cooked. Was that too much volume or normal for recomp?",
+          "response": "Coach couldn't reach OpenAI (Connection error.). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "Connection error."
+          },
+          "passed": false,
+          "failures": [
+            "coach fallback: Connection error."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "run-vs-lift-tired",
+      "title": "Run tomorrow after heavy legs?",
+      "category": "training",
+      "passed": true,
+      "turns": [
+        {
+          "user": "I want to run 10k tomorrow but did heavy squats today. Smart or dumb?",
+          "response": "Given that you've just completed a heavy squat session (100 kg × 8 for four sets), running a 10k tomorrow might not be the best move if you're aiming to optimize recovery and performance. While you're not reporting any soreness today, squats like those can lead to delayed muscle soreness, potentially impacting your run.\n\nInstead of risking injury or overstraining, consider doing a lighter cardio session or a shorter run with a focus on easy Zone 2 pace to help with active recovery. This approach will help maintain your cardio without undue stress on your legs, especially considering your achilles needs monitoring too. If you really want to run tomorrow, keep it easy and listen to your body, especially if any soreness begins to set in.",
+          "metadata": {
+            "mode": "pipeline",
+            "triagePlan": "coach",
+            "contextSlices": [
+              "training_history",
+              "lift_progression",
+              "exercise_history"
+            ],
+            "memoryApplied": [
+              "Updated rolling summary"
+            ],
+            "actions": [],
+            "activityNotes": [],
+            "correctionIntent": null
+          },
+          "passed": true,
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "bad-sleep-red-recovery",
+      "title": "Bad sleep + low recovery — train or rest?",
+      "category": "health",
+      "passed": true,
+      "turns": [
+        {
+          "user": "Slept 5 hours, WHOOP recovery is red. Should I still do my planned leg day or pivot?",
+          "response": "Given you only slept 5 hours and your WHOOP recovery is in the red, it's best to pivot away from a heavy leg day. Poor sleep combined with low recovery can increase your risk of injury and hinder performance.\n\nConsider opting for a lighter activity that focuses on recovery and mobility, like a well-rounded stretch session or light Z2 cardio if your body feels up to it. This approach will help maintain movement without taxing your system too much. Aim to get a better night's sleep to tackle your leg day with renewed energy and lower risk of strain or injury.",
+          "metadata": {
+            "mode": "pipeline",
+            "triagePlan": "coach",
+            "contextSlices": [
+              "training_history",
+              "lift_progression"
+            ],
+            "memoryApplied": [],
+            "actions": [],
+            "activityNotes": [],
+            "correctionIntent": null
+          },
+          "passed": true,
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "quad-soreness-run",
+      "title": "Quad soreness before run",
+      "category": "health",
+      "passed": true,
+      "turns": [
+        {
+          "user": "Quads 7/10 soreness — ok to run easy 5k tomorrow or wait?",
+          "response": "Since your quads are showing 7/10 soreness, it's best to hold off on the 5k run for now to avoid overloading and potentially aggravating any discomfort. Instead, you might consider an easy walk or light cycling at a relaxed pace if you're looking for some activity. This will help maintain your routine without increasing strain on already sore muscles. Make sure to prioritize good nutrition, focusing on protein intake to aid muscle recovery. Let's check back on your readiness and soreness levels before resuming running sessions.",
+          "metadata": {
+            "mode": "pipeline",
+            "triagePlan": "coach",
+            "contextSlices": [
+              "training_history",
+              "lift_progression"
+            ],
+            "memoryApplied": [],
+            "actions": [],
+            "activityNotes": [],
+            "correctionIntent": null
+          },
+          "passed": true,
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "knee-pain-update",
+      "title": "Knee pain logging",
+      "category": "health",
+      "passed": true,
+      "turns": [
+        {
+          "user": "Left knee sharp pain 6/10 on deep squat — not sure if I should train legs this week.",
+          "response": "With a 6/10 sharp pain in your left knee during deep squats, it's best to avoid any lower body exercises that might aggravate the knee further. This week, focus on allowing the knee to recover and consider consulting with a physical therapist if the pain persists. \n\nFor now, prioritize upper body sessions, being mindful of your shoulder. You can modify your routine to include exercises that don't stress the knee, like machine-based leg curls/extensions under light weight, or focus on rehab exercises like glute bridges and controlled leg lifts if cleared by a professional. Keep monitoring your knee closely and rest if any exercise causes discomfort. \n\nLet's reassess later this week based on how your knee feels.\"",
+          "metadata": {
+            "mode": "pipeline",
+            "triagePlan": "coach",
+            "contextSlices": [
+              "training_history",
+              "lift_progression",
+              "exercise_history"
+            ],
+            "memoryApplied": [
+              "Added open loop"
+            ],
+            "actions": [],
+            "activityNotes": [],
+            "correctionIntent": null
+          },
+          "passed": true,
+          "failures": []
+        }
+      ]
+    },
+    {
+      "id": "illness-training",
+      "title": "Mild cold — train or skip?",
+      "category": "health",
+      "passed": false,
+      "turns": [
+        {
+          "user": "Woke up with a mild cold — congested, no fever. Skip gym or light session ok?",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29840, Requested 2791. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29840, Requested 2791. Please try again in 5.262s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29840, Requested 2791. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stress-sleep-nutrition",
+      "title": "Stress week — eating and training",
+      "category": "health",
+      "passed": false,
+      "turns": [
+        {
+          "user": "Brutal work week, sleeping 6h, cravings are bad. How do I not blow my cut?",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29589, Requested 2680. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29589, Requested 2680. Please try again in 4.538s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29589, Requested 2680. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fiber-correction-thread",
+      "title": "Fiber day-total + frustrated follow-ups",
+      "category": "diary",
+      "passed": false,
+      "turns": [
+        {
+          "user": "~1800–1900 kcal ~170 g protein ~110–120 g carbs ~78–85 g fat ~22 g fiber Today's day",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2745. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2745. Please try again in 5.49s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "actions: missing \"macro_day_total\" (have: none)",
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2745. Please try agai",
+            "db fiber: expected 22g, got null"
+          ],
+          "dbFiberG": null
+        },
+        {
+          "user": "i think i logged in 22 gm fiber but i see 13.8 gm in table",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29983, Requested 1608. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29983, Requested 1608. Please try again in 3.182s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "actions: missing \"update_day_fiber\" (have: none)",
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29983, Requested 1608. Please try agai"
+          ]
+        },
+        {
+          "user": "still not updated",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 1598. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 1598. Please try again in 3.196s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 1598. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "log-breakfast-meal",
+      "title": "Log a simple breakfast",
+      "category": "diary",
+      "passed": false,
+      "turns": [
+        {
+          "user": "breakfast: 3 eggs, 2 roti, cucumber",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29579, Requested 2732. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29579, Requested 2732. Please try again in 4.622s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "actions: missing \"log_meal\" (have: none)",
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29579, Requested 2732. Please try agai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "clear-diary",
+      "title": "Clear today diary",
+      "category": "diary",
+      "passed": false,
+      "turns": [
+        {
+          "user": "I messed up today's log — wipe everything I ate today and start fresh",
+          "response": "Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29577, Requested 2679. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.",
+          "metadata": {
+            "mode": "fallback",
+            "reason": "llm_error",
+            "error": "429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29577, Requested 2679. Please try again in 4.512s. Visit https://platform.openai.com/account/rate-limits to learn more."
+          },
+          "passed": false,
+          "failures": [
+            "actions: missing \"clear_day_meals\" (have: none)",
+            "coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29577, Requested 2679. Please try agai"
+          ]
+        }
+      ]
+    }
+  ]
+}

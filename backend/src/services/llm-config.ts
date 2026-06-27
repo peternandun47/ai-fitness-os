@@ -1,5 +1,20 @@
+let quotaExhausted = false;
+
 export function isLlmConfigured(): boolean {
   return Boolean(process.env.OPENAI_API_KEY?.trim());
+}
+
+export function isQuotaExhausted(): boolean {
+  return quotaExhausted;
+}
+
+export function markQuotaExhausted(): void {
+  quotaExhausted = true;
+}
+
+/** Reset between eval runs in the same process (tests). */
+export function resetQuotaExhausted(): void {
+  quotaExhausted = false;
 }
 
 /** Structured logging / parsing — cost-efficient default. */
@@ -26,12 +41,32 @@ export function llmBriefModel(): string {
   return process.env.OPENAI_BRIEF_MODEL?.trim() || llmCoachModel();
 }
 
+export function isBillingQuotaError(msg: string): boolean {
+  const m = msg.toLowerCase();
+  if (m.includes('rate limit') || m.includes('tokens per min') || m.includes('tpm') || m.includes('rpm')) {
+    return false;
+  }
+  return (
+    m.includes('insufficient_quota') ||
+    m.includes('exceeded your current quota') ||
+    (m.includes('billing') && !m.includes('rate'))
+  );
+}
+
+export function isRateLimitError(msg: string): boolean {
+  const m = msg.toLowerCase();
+  return m.includes('rate limit') || m.includes('tokens per min') || m.includes('429');
+}
+
 export function logLlmError(scope: string, err: unknown): void {
   const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes('429') || msg.toLowerCase().includes('quota')) {
+  if (isBillingQuotaError(msg)) {
+    markQuotaExhausted();
     console.warn(
       `[llm:${scope}] OpenAI quota/billing issue. Add credits at https://platform.openai.com/settings/organization/billing`
     );
+  } else if (isRateLimitError(msg)) {
+    console.warn(`[llm:${scope}] Rate limited — wait and retry (${msg.slice(0, 120)})`);
   } else {
     console.warn(`[llm:${scope}] ${msg}`);
   }

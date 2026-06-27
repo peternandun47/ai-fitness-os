@@ -12,6 +12,7 @@ export interface LogMealPayload {
   carbs_g: number | null;
   fat_g: number | null;
   confidence?: number | null;
+  fiber_g?: number | null;
 }
 
 /** Day-total replacement — chat agent `macro_day_totals`. */
@@ -20,6 +21,7 @@ export interface MacroDayTotalsPayload {
   protein_g: number;
   carbs_g: number | null;
   fat_g: number | null;
+  fiber_g?: number | null;
 }
 
 /** Food diary fields on each chat-agent turn. */
@@ -28,6 +30,7 @@ export interface ChatFoodDiaryTurn {
   apply_macro_day_total: boolean;
   clear_day_meals: boolean;
   macro_day_totals: MacroDayTotalsPayload | null;
+  update_day_fiber_g: number | null;
 }
 
 /** Normalized shape written to the meals table. */
@@ -91,6 +94,7 @@ export function parseLogMealPayload(raw: unknown): LogMealPayload | null {
     carbs_g: parseOptionalMacro(o.carbs_g),
     fat_g: parseOptionalMacro(o.fat_g),
     confidence,
+    fiber_g: parseOptionalMacro(o.fiber_g),
   };
 }
 
@@ -110,6 +114,7 @@ export function parseMacroDayTotalsPayload(raw: unknown): MacroDayTotalsPayload 
     protein_g: roundMacro(protein_g),
     carbs_g: parseOptionalMacro(o.carbs_g),
     fat_g: parseOptionalMacro(o.fat_g),
+    fiber_g: parseOptionalMacro(o.fiber_g),
   };
 }
 
@@ -145,6 +150,7 @@ export interface ParsedMacroEstimates {
   protein?: MacroRange;
   carbs?: MacroRange;
   fat?: MacroRange;
+  fiber?: MacroRange;
 }
 
 /** Map LLM macro_day_totals to ledger estimate shape (arithmetic only). */
@@ -155,5 +161,6 @@ export function macroEstimatesFromDayTotals(totals: MacroDayTotalsPayload): Pars
     protein: point(totals.protein_g),
     ...(totals.carbs_g != null ? { carbs: point(totals.carbs_g) } : {}),
     ...(totals.fat_g != null ? { fat: point(totals.fat_g) } : {}),
+    ...(totals.fiber_g != null ? { fiber: point(totals.fiber_g) } : {}),
   };
 }

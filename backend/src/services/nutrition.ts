@@ -6,13 +6,14 @@ import { toIsoDateString } from '../utils/dates';
 import {
   buildMacroProgress,
   buildNutritionDayScore,
+  computeFiberEaten,
   estimateFiberG,
   estimateFiberGFromItemRows,
   macroTargetsFromCalories,
   type MacroProgress,
   type NutritionDayScore,
 } from './nutrition-macro-status';
-import { generateNutritionDayInsight, type NutritionDayInsight } from './nutrition-insights-llm';
+import { generateNutritionDayInsight, buildDeterministicNutritionInsight, type NutritionDayInsight } from './nutrition-insights-llm';
 import { formatMealSummary } from './meal-display';
 
 export type { MacroProgress, MacroStatus, NutritionDayScore } from './nutrition-macro-status';
@@ -48,6 +49,7 @@ export interface NutritionMeal {
   proteinMax: number;
   fat: number;
   carbs: number;
+  fiber: number | null;
   items: NutritionMealItem[];
 }
 
@@ -148,7 +150,11 @@ function shiftDate(isoDate: string, deltaDays: number): string {
   return d.toISOString().split('T')[0];
 }
 
-export async function getNutritionDay(userId: string, date: string): Promise<NutritionDaySummary> {
+export async function getNutritionDay(
+  userId: string,
+  date: string,
+  options?: { aiInsight?: boolean }
+): Promise<NutritionDaySummary> {
   const state = await getTodayState(userId, date);
   const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] };
   const recInput = await buildRecommendationInputFromState(userId, date, state, profile);
@@ -170,10 +176,11 @@ export async function getNutritionDay(userId: string, date: string): Promise<Nut
     protein_max: number;
     fat_best: number;
     carbs_best: number;
+    fiber_best: number | null;
   }>(
     `SELECT m.id, m.meal_type, m.logged_at, m.raw_input_text, m.source, m.confidence, m.assumptions_json,
             m.calories_best, m.calories_min, m.calories_max, m.protein_best, m.protein_min, m.protein_max,
-            m.fat_best, m.carbs_best
+            m.fat_best, m.carbs_best, m.fiber_best
      FROM meals m
      JOIN daily_logs dl ON dl.id = m.daily_log_id
      WHERE dl.user_id = $1 AND dl.log_date = $2
@@ -242,6 +249,7 @@ export async function getNutritionDay(userId: string, date: string): Promise<Nut
     proteinMax: Math.round(num(m.protein_max) * 10) / 10,
     fat: Math.round(num(m.fat_best) * 10) / 10,
     carbs: Math.round(num(m.carbs_best) * 10) / 10,
+    fiber: m.fiber_best != null ? Math.round(num(m.fiber_best) * 10) / 10 : null,
     items: items,
     };
   });
@@ -250,7 +258,7 @@ export async function getNutritionDay(userId: string, date: string): Promise<Nut
   const today = new Date().toISOString().split('T')[0];
   const isToday = date === today;
   const macroTargets = macroTargetsFromCalories(rec.targets.caloriesKcal, rec.targets.proteinG);
-  const fiberEaten = estimateFiberG(meals);
+  const fiberEaten = computeFiberEaten(meals);
   const hour = isToday ? new Date().getHours() : 21;
 
   const macros = buildMacroProgress({
@@ -270,7 +278,7 @@ export async function getNutritionDay(userId: string, date: string): Promise<Nut
 
   const dayScore = buildNutritionDayScore(macros, isToday);
 
-  const insight = await generateNutritionDayInsight(userId, date, {
+  const insightInput = {
     isToday,
     hour,
     macros,
@@ -282,7 +290,11 @@ export async function getNutritionDay(userId: string, date: string): Promise<Nut
       fatG: macroTargets.fatG,
       carbsG: macroTargets.carbsG,
     },
-  });
+  };
+
+  const insight: NutritionDayInsight | null = options?.aiInsight
+    ? await generateNutritionDayInsight(userId, date, insightInput)
+    : buildDeterministicNutritionInsight({ macros, meals });
 
   return {
     date,

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AiInsightCta } from '../ui/AiInsightCta';
 import type { RunningInsight, RunningInsightsBundle, RunningNarrativeInsight } from '../../lib/api';
 
 type InsightPeriod = 'weekly' | 'monthly';
@@ -10,10 +11,22 @@ const CATEGORY_LABEL: Record<RunningInsight['category'], string> = {
   health: 'Health',
 };
 
-export function RunningInsights({ insights }: { insights: RunningInsightsBundle }) {
+export function RunningInsights({
+  insights,
+  narrativesLoading = false,
+  onLoadNarratives,
+}: {
+  insights: RunningInsightsBundle;
+  narrativesLoading?: boolean;
+  onLoadNarratives?: () => void;
+}) {
   const [period, setPeriod] = useState<InsightPeriod>('weekly');
   const items = period === 'weekly' ? insights.weekly : insights.monthly;
   const narrative = period === 'weekly' ? insights.weeklyNarrative : insights.monthlyNarrative;
+  const needsAi =
+    Boolean(narrative) &&
+    narrative?.source !== 'llm' &&
+    Boolean(onLoadNarratives);
 
   return (
     <div className="run-insights">
@@ -42,6 +55,14 @@ export function RunningInsights({ insights }: { insights: RunningInsightsBundle 
       </div>
 
       {narrative && <NarrativeBlock narrative={narrative} />}
+
+      {needsAi && (
+        <AiInsightCta
+          loading={narrativesLoading}
+          onClick={onLoadNarratives!}
+          label="Get AI running insights"
+        />
+      )}
 
       <h3 className="run-insights-by-numbers">By the numbers</h3>
       <ul className="run-insights-list">

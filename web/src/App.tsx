@@ -15,12 +15,16 @@ import ProfilePage from './pages/Profile';
 import SettingsPage from './pages/Settings';
 import OnboardingPage from './pages/Onboarding';
 import PrivacyPage from './pages/Privacy';
+import LoginPage from './pages/Login';
+import AuthCallbackPage from './pages/AuthCallback';
 
 export default function App() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/auth/callback" element={<AuthCallbackPage />} />
       <Route path="/onboarding" element={<OnboardingPage />} />
       <Route element={<RequireOnboarding />}>
         <Route element={<Layout />}>

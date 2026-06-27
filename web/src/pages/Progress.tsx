@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, WeeklyReviewResponse } from '../lib/api';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { AiInsightCta } from '../components/ui/AiInsightCta';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Panel } from '../components/ui/Panel';
 
@@ -29,20 +30,11 @@ export default function ProgressPage() {
       setError('');
       try {
         const fast = await load();
-        if (!cancelled) {
-          setReview(fast);
-          setLoading(false);
-        }
-        setNarrativeLoading(true);
-        const full = await load({ narratives: true });
-        if (!cancelled) setReview(full);
+        if (!cancelled) setReview(fast);
       } catch (e) {
-        if (!cancelled) {
-          setError(String(e));
-          setLoading(false);
-        }
+        if (!cancelled) setError(String(e));
       } finally {
-        if (!cancelled) setNarrativeLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
 
@@ -50,6 +42,17 @@ export default function ProgressPage() {
       cancelled = true;
     };
   }, [load]);
+
+  const loadAiNarrative = async () => {
+    setNarrativeLoading(true);
+    try {
+      setReview(await load({ narratives: true }));
+    } catch {
+      // Keep rules-based review.
+    } finally {
+      setNarrativeLoading(false);
+    }
+  };
 
   const logWeight = async () => {
     const w = parseFloat(weight);
@@ -89,7 +92,13 @@ export default function ProgressPage() {
               <div className="progress-hero-copy">
                 <span className="progress-hero-eyebrow">This week</span>
                 <p className="progress-hero-headline">{review.narrative.summary}</p>
-                {narrativeLoading && <p className="progress-narrative-loading">Refreshing coach insights…</p>}
+                {review.narrative.source !== 'llm' && (
+                  <AiInsightCta
+                    loading={narrativeLoading}
+                    onClick={() => void loadAiNarrative()}
+                    label="Get AI weekly review"
+                  />
+                )}
               </div>
               <div className="progress-hero-metrics">
                 {typeof review.metrics.whoopRecoveryAvg === 'number' && (
@@ -148,6 +157,9 @@ export default function ProgressPage() {
 
           {review && (
             <Panel title="Insights" accent="coach">
+              {review.narrative.source === 'llm' && (
+                <span className="progress-insight-ai-badge">AI coach</span>
+              )}
               {(review.narrative.wins.length > 0 || review.narrative.leaks.length > 0) && (
                 <div className="progress-wins-leaks">
                   {review.narrative.wins.length > 0 && (

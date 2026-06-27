@@ -1,5 +1,6 @@
-import { underscoreToSpace } from '../../lib/string-utils';
 import { useState } from 'react';
+import { AiInsightCta } from '../ui/AiInsightCta';
+import { underscoreToSpace } from '../../lib/string-utils';
 import type { AthleteFacts, TodayResponse } from '../../lib/api';
 
 type InsightChip = { type: string; text: string };
@@ -185,7 +186,15 @@ function mergeInsights(rules: InsightChip[], signals: InsightChip[]): InsightChi
   return merged;
 }
 
-export function TodayBrief({ data, briefLoading = false }: { data: TodayResponse; briefLoading?: boolean }) {
+export function TodayBrief({
+  data,
+  briefLoading = false,
+  onLoadAiBrief,
+}: {
+  data: TodayResponse;
+  briefLoading?: boolean;
+  onLoadAiBrief?: () => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const brief = data.coachBrief;
   const hasSections = brief?.sections && brief.sections.length > 0;
@@ -255,6 +264,10 @@ export function TodayBrief({ data, briefLoading = false }: { data: TodayResponse
           </span>
         )}
       </div>
+
+      {onLoadAiBrief && brief?.source !== 'llm' && (
+        <AiInsightCta loading={briefLoading} onClick={onLoadAiBrief} label="Get AI daily brief" />
+      )}
 
       {insightChips.length > 0 && (
         <div className="tod-brief-insights">

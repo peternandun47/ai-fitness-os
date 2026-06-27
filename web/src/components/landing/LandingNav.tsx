@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { APP_NAME } from '../../lib/brand';
 import { getStoredTheme, resolveTheme, setTheme, type Theme } from '../../lib/theme';
 import { BrandLogo } from '../BrandLogo';
+import { LandingAuthActions } from '../auth/LandingAuthActions';
 import { IconMoon, IconSun } from '../Icons';
-import { Button } from '../ui/Button';
 
 const SECTION_LINKS = [
   { id: 'features', label: 'Features', href: '#features' },
@@ -87,9 +87,7 @@ export function LandingNav({ onGetStarted, starting }: { onGetStarted: () => voi
             <button type="button" className="landing-theme-btn" onClick={toggleTheme} aria-label="Toggle theme">
               {resolvedDark ? <IconSun /> : <IconMoon />}
             </button>
-            <Button variant="primary" className="landing-nav-cta" onClick={onGetStarted} disabled={starting}>
-              {starting ? 'Starting…' : 'Get started'}
-            </Button>
+            <LandingAuthActions onGetStarted={onGetStarted} starting={starting} />
           </div>
         </div>
       </div>

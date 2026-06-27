@@ -1337,6 +1337,7 @@ describe('nutrition macro status', () => {
         proteinMax: 0,
         fat: 10,
         carbs: 45,
+        fiber: null,
         items: [{ id: 'i1', displayName: 'Toor dal thick', quantityG: 200, prepState: 'cooked', calories: 200, protein: 10, fat: 5, carbs: 30, confidence: 0.9, caloriesMin: null, caloriesMax: null }],
       },
     ]);
@@ -1867,6 +1868,7 @@ describe('nutrition over-budget insight', () => {
           proteinMax: 0,
           fat: 107,
           carbs: 172,
+          fiber: 20,
           items: [
             {
               id: 'i1',
@@ -2452,6 +2454,32 @@ describe('food-diary payload', () => {
       min: 2000,
       max: 2000,
     });
+    expect(macroEstimatesFromDayTotals({ calories_kcal: 1850, protein_g: 170, carbs_g: 115, fat_g: 81, fiber_g: 22 }).fiber).toEqual({
+      best: 22,
+      min: 22,
+      max: 22,
+    });
+  });
+
+  it('computeFiberEaten prefers stored fiber over estimates', async () => {
+    const { computeFiberEaten } = await import('../services/nutrition-macro-status');
+    const stored = computeFiberEaten([
+      {
+        fiber: 22,
+        carbs: 115,
+        items: [{ displayName: 'rice', carbs: 50 }],
+      },
+    ]);
+    expect(stored).toBe(22);
+
+    const estimated = computeFiberEaten([
+      {
+        fiber: null,
+        carbs: 115,
+        items: [{ displayName: 'dal', carbs: 40 }],
+      },
+    ]);
+    expect(estimated).toBeGreaterThan(3);
   });
 });
 

@@ -11,7 +11,16 @@
     "test:watch": "vitest",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
-    "llm:verify": "tsx src/scripts/verify-openai.ts"
+    "llm:verify": "tsx src/scripts/verify-openai.ts",
+    "coach:eval": "tsx src/scripts/coach-eval.ts",
+    "coach:eval:live:cheap": "tsx src/scripts/coach-eval.ts --live --golden-only --no-judge",
+    "coach:eval:live:golden": "tsx src/scripts/coach-eval.ts --live --golden-only",
+    "coach:eval:live": "npm run coach:eval:live:golden",
+    "coach:eval:pool": "tsx src/scripts/coach-eval.ts --pool",
+    "coach:eval:manifest": "tsx src/scripts/coach-eval.ts --manifest --count 500",
+    "coach:eval:live:sample": "tsx src/scripts/coach-eval.ts --live --count 500 --sample 10",
+    "coach:eval:live:sample:full": "tsx src/scripts/coach-eval.ts --live --count 500 --sample 50",
+    "coach:eval:pipeline": "tsx src/scripts/coach-eval-pipeline.ts"
   },
   "dependencies": {
     "@ai-fitness-os/shared": "*",

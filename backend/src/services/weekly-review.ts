@@ -178,7 +178,7 @@ export async function generateWeeklyReview(
 
   const metricsJson = { ...metrics, phaseSignal };
 
-  const narratives = options?.narratives ?? true;
+  const narratives = options?.narratives === true;
   if (!narratives) {
     const stored = await loadStoredWeeklyReview(userId, metrics.weekStartDate);
     if (stored) {

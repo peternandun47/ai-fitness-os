@@ -677,15 +677,21 @@ export const CHAT_ACTION_SCHEMA = {
       macro_day_totals: {
         type: ['object', 'null'],
         description:
-          'Required when apply_macro_day_total is true. Midpoint kcal/macros to write — from this message or recent chat. Null when apply_macro_day_total is false.',
+          'Required when apply_macro_day_total is true. Midpoint kcal/macros + fiber_g when athlete states it. Pull other fields from recent chat if correcting one macro. Null when apply_macro_day_total is false.',
         properties: {
           calories_kcal: { type: 'number' },
           protein_g: { type: 'number' },
           carbs_g: { type: ['number', 'null'] },
           fat_g: { type: ['number', 'null'] },
+          fiber_g: { type: ['number', 'null'] },
         },
-        required: ['calories_kcal', 'protein_g', 'carbs_g', 'fat_g'],
+        required: ['calories_kcal', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g'],
         additionalProperties: false,
+      },
+      update_day_fiber_g: {
+        type: ['number', 'null'],
+        description:
+          'When athlete corrects only today\'s logged fiber (e.g. "fix fiber to 22g", "table shows wrong fiber") — set this number and leave apply_macro_day_total false. Null otherwise.',
       },
       log_manual_burn: {
         type: ['object', 'null'],
@@ -711,6 +717,7 @@ export const CHAT_ACTION_SCHEMA = {
       'apply_macro_day_total',
       'clear_day_meals',
       'macro_day_totals',
+      'update_day_fiber_g',
       'log_manual_burn',
     ],
     additionalProperties: false,

@@ -25,31 +25,30 @@ export default function TodayPage() {
   const [syncing, setSyncing] = useState(false);
   const [selectedWhoopDay, setSelectedWhoopDay] = useState<string | null>(null);
 
+  const loadAiBrief = async () => {
+    if (!data) return;
+    setBriefLoading(true);
+    try {
+      const briefPayload = await api.getTodayBrief(data.date);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              coachBrief: briefPayload.coachBrief,
+              athleteFacts: briefPayload.athleteFacts ?? prev.athleteFacts,
+              athleteSnippets: briefPayload.athleteSnippets ?? prev.athleteSnippets,
+            }
+          : prev
+      );
+    } catch {
+      // Keep rules-based brief.
+    } finally {
+      setBriefLoading(false);
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
-
-    const loadBrief = async (date?: string) => {
-      setBriefLoading(true);
-      try {
-        const briefPayload = await api.getTodayBrief(date);
-        if (!cancelled) {
-          setData((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  coachBrief: briefPayload.coachBrief,
-                  athleteFacts: briefPayload.athleteFacts ?? prev.athleteFacts,
-                  athleteSnippets: briefPayload.athleteSnippets ?? prev.athleteSnippets,
-                }
-              : prev
-          );
-        }
-      } catch {
-        // Keep rules-based brief from the fast payload.
-      } finally {
-        if (!cancelled) setBriefLoading(false);
-      }
-    };
 
     const syncWearables = async (date?: string) => {
       setSyncing(true);
@@ -66,21 +65,20 @@ export default function TodayPage() {
       }
     };
 
-    const refresh = async (opts?: { loadBrief?: boolean; syncWearables?: boolean }) => {
+    const refresh = async (opts?: { syncWearables?: boolean }) => {
       if (document.hidden) return;
       try {
         const next = await api.getToday({ brief: 'fast' });
         if (cancelled) return;
         setData(next);
         setError('');
-        if (opts?.loadBrief) void loadBrief(next.date);
         if (opts?.syncWearables) void syncWearables(next.date);
       } catch (e) {
         if (!cancelled) setError(String(e));
       }
     };
 
-    void refresh({ loadBrief: true });
+    void refresh();
     const syncTimer = window.setTimeout(() => {
       if (!cancelled) void syncWearables();
     }, 2_000);
@@ -232,7 +230,7 @@ export default function TodayPage() {
         )}
       </div>
 
-      <TodayBrief data={data} briefLoading={briefLoading} />
+      <TodayBrief data={data} briefLoading={briefLoading} onLoadAiBrief={loadAiBrief} />
     </div>
   );
 }

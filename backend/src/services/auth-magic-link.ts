@@ -18,14 +18,6 @@ export interface MagicLinkRequestResult {
   devLink?: string;
 }
 
-function apiBaseUrl(): string {
-  const port = process.env.PORT || '3001';
-  if (process.env.NODE_ENV === 'production' && process.env.APP_URL) {
-    return `${process.env.APP_URL.replace(/\/$/, '')}/api`;
-  }
-  return `http://localhost:${port}/api`;
-}
-
 function appBaseUrl(): string {
   return (process.env.APP_URL ?? 'http://localhost:5173').replace(/\/$/, '');
 }
@@ -84,8 +76,7 @@ export async function requestMagicLink(input: {
     [tokenHash, email, resolved.targetUserId, resolved.purpose, expiresAt.toISOString()]
   );
 
-  const redirect = `${appBaseUrl()}/auth/callback`;
-  const verifyUrl = `${apiBaseUrl()}/auth/verify?token=${encodeURIComponent(rawToken)}&redirect=${encodeURIComponent(redirect)}`;
+  const verifyUrl = `${appBaseUrl()}/auth/callback?token=${encodeURIComponent(rawToken)}`;
 
   const emailResult = await sendMagicLinkEmail({ to: email, verifyUrl });
 

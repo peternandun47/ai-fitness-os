@@ -299,6 +299,54 @@
   gap: 0.4rem;
 }
 
+.landing-nav-link-action {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 0.42rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  transition:
+    color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out);
+}
+
+.landing-nav-link-action:hover {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.landing-nav-signout {
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 550;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  padding: 0.42rem 0.55rem;
+  border-radius: 999px;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+.landing-nav-signout:hover {
+  color: var(--text-primary);
+}
+
+.landing-nav-account {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  padding-inline: 0.15rem;
+}
+
 .landing-theme-btn {
   display: flex;
   align-items: center;
@@ -1616,6 +1664,20 @@
   text-decoration: underline;
 }
 
+.landing-footer-link-btn {
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0;
+}
+
+.landing-footer-link-btn:hover {
+  color: var(--accent-text);
+}
+
 .landing-footer-note {
   max-width: min(1200px, 92vw);
   margin: 1.25rem auto 0;
@@ -1647,6 +1709,10 @@
   }
 
   .landing-nav-links {
+    display: none;
+  }
+
+  .landing-nav-account {
     display: none;
   }
 

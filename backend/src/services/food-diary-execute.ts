@@ -10,6 +10,7 @@ import {
   clearDayMeals,
   logMealFromLlmEstimate,
   replaceDayMealsWithMacroEstimates,
+  updateDayFiberG,
 } from './ledger';
 import { validateMealPayload, validateMacroDayTotals } from './food-llm-validate';
 import {
@@ -17,6 +18,8 @@ import {
   foodDiaryActivityChip,
 } from './post-food-log-coach';
 import { invalidateTodayBriefCache } from './today-insights-llm';
+import { parseFiberGFromText } from './chat-correction-intent';
+import { looksLikeDayTotalMessage, parseDayTotalsFromMessage } from './day-total-parse';
 import type { MealType } from '@ai-fitness-os/shared';
 
 export interface FoodDiaryExecuteResult {
@@ -78,17 +81,29 @@ export async function executeFoodDiaryActions(
   if (input.apply_macro_day_total) {
     let totals = parseMacroDayTotalsPayload(input.macro_day_totals);
     if (totals) {
+      if (totals.fiber_g == null) {
+        const fromMessage = parseFiberGFromText(input.userMessage);
+        if (fromMessage != null) totals = { ...totals, fiber_g: fromMessage };
+      }
       totals = await validateMacroDayTotals(totals, input.userMessage);
       try {
         const estimates = macroEstimatesFromDayTotals(totals);
         const result = await replaceDayMealsWithMacroEstimates(userId, date, estimates);
+        let dayTotals = result.totals;
+        if (dayTotals.fiberBest == null) {
+          const fromMessage = parseFiberGFromText(input.userMessage);
+          if (fromMessage != null) {
+            const fiberResult = await updateDayFiberG(userId, date, fromMessage);
+            dayTotals = { ...dayTotals, fiberBest: fiberResult.fiberBest };
+          }
+        }
         logLines.push(foodDiaryActivityChip('day_total'));
         metadata.actions = [...(metadata.actions as string[]), 'macro_day_total'];
         metadata.macroFinalize = true;
         metadata.mealId = result.mealId;
-        metadata.totals = result.totals;
+        metadata.totals = dayTotals;
         metadata.postFoodCoach = await buildPostFoodLogCoachMessage(userId, date, {
-          totals: result.totals,
+          totals: dayTotals,
           kind: 'day_total',
           userMessage: input.userMessage,
         });
@@ -98,6 +113,41 @@ export async function executeFoodDiaryActions(
       }
     } else {
       metadata.macroDayTotalMissingNumbers = true;
+    }
+  }
+
+  if (input.update_day_fiber_g != null && !input.apply_macro_day_total) {
+    try {
+      const result = await updateDayFiberG(userId, date, input.update_day_fiber_g);
+      logLines.push(foodDiaryActivityChip('fiber'));
+      metadata.actions = [...(metadata.actions as string[]), 'update_day_fiber'];
+      metadata.mealId = result.mealId;
+      metadata.fiberBest = result.fiberBest;
+      metadata.postFoodCoach = `Fiber is now ${result.fiberBest}g in your diary — the nutrition table should match that, not the old estimate.`;
+      invalidateTodayBriefCache(userId);
+    } catch (e) {
+      logLines.push(`Couldn't update fiber: ${e instanceof Error ? e.message : e}`);
+    }
+    return { logLines, metadata };
+  }
+
+  const actionsSoFar = metadata.actions as string[];
+  if (!actionsSoFar.length) {
+    if (/wipe|start fresh|clear.*(diary|log)|messed up today/i.test(input.userMessage)) {
+      return executeFoodDiaryActions(userId, date, {
+        ...input,
+        clear_day_meals: true,
+      });
+    }
+    if (looksLikeDayTotalMessage(input.userMessage)) {
+      const parsed = parseDayTotalsFromMessage(input.userMessage);
+      if (parsed) {
+        return executeFoodDiaryActions(userId, date, {
+          ...input,
+          apply_macro_day_total: true,
+          macro_day_totals: parsed,
+        });
+      }
     }
   }
 
@@ -132,6 +182,7 @@ export async function logMealFromStructuredPayload(
       proteinG: normalized.proteinG,
       carbsG: normalized.carbsG,
       fatG: normalized.fatG,
+      fiberG: payload.fiber_g,
       confidence: normalized.confidence,
       assumptions: assumptions.length ? assumptions : undefined,
     },
@@ -149,10 +200,15 @@ export async function logMealFromStructuredPayload(
 }
 
 export function parseChatFoodDiaryTurn(raw: Record<string, unknown>): ChatFoodDiaryTurn {
+  const fiberRaw = raw.update_day_fiber_g;
+  const fiber =
+    fiberRaw != null && Number.isFinite(Number(fiberRaw)) ? Math.max(0, Math.round(Number(fiberRaw) * 10) / 10) : null;
+
   return {
     log_meal: parseLogMealPayload(raw.log_meal),
     apply_macro_day_total: Boolean(raw.apply_macro_day_total),
     clear_day_meals: Boolean(raw.clear_day_meals),
     macro_day_totals: parseMacroDayTotalsPayload(raw.macro_day_totals),
+    update_day_fiber_g: fiber,
   };
 }

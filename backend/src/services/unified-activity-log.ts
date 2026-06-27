@@ -63,6 +63,7 @@ export interface FoodLogTotals {
   proteinBest: number;
   fatBest?: number;
   carbsBest?: number;
+  fiberBest?: number | null;
   confidence: number;
   assumptions?: string[];
 }

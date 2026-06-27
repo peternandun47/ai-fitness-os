@@ -26,7 +26,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const uid = getUserId();
   if (uid) headers['X-User-Id'] = uid;
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const res = await fetch(`${API_BASE}${path}`, { credentials: 'include', ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || 'Request failed');
@@ -50,6 +50,7 @@ async function sseChatRequest(
 
   const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
+    credentials: 'include',
     headers,
     body: JSON.stringify({ message }),
   });
@@ -106,16 +107,47 @@ async function sseChatRequest(
   return finalResult;
 }
 
+export interface AuthMe {
+  userId: string;
+  loginEmail: string | null;
+  emailVerified: boolean;
+  isGuest: boolean;
+  onboardingComplete: boolean;
+  name: string | null;
+}
+
 export const api = {
   health: () => request<{ status: string }>('/health'),
   demoAuth: () => request<{ userId: string; email: string; name: string }>('/auth/demo', { method: 'POST' }),
+  createGuestSession: () =>
+    request<{ userId: string; sessionToken?: string; isNew?: boolean }>('/auth/guest', { method: 'POST' }),
+  resumeSession: () => request<{ userId: string }>('/auth/resume', { method: 'POST' }),
+  getAuthMe: () => request<AuthMe>('/auth/me'),
+  requestMagicLink: (email: string) =>
+    request<{ ok: boolean; message: string; devLink?: string; purpose?: string }>('/auth/magic-link', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  verifyMagicLink: (token: string) =>
+    request<{
+      userId: string;
+      purpose: string;
+      upgraded: boolean;
+      switchedAccount: boolean;
+    }>(`/auth/verify?token=${encodeURIComponent(token)}&json=1`),
+  logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  getAuthProviders: () => request<{ google: boolean; magicLink: boolean }>('/auth/providers'),
+  /** Browser redirect — starts Google OAuth (requires credentials cookie). */
+  googleSignInUrl: (redirect = '/auth/callback') =>
+    `/api/auth/google?redirect=${encodeURIComponent(redirect)}`,
+  /** @deprecated Use createGuestSession */
   createSession: () => request<{ userId: string; email: string; isNew: boolean }>('/auth/session', { method: 'POST' }),
   getToday: (opts?: { date?: string; brief?: 'fast' | 'full' }) => {
     const params = new URLSearchParams();
     if (opts?.date) params.set('date', opts.date);
-    if (opts?.brief) params.set('brief', opts.brief);
+    params.set('brief', opts?.brief ?? 'fast');
     const q = params.toString();
-    return request<TodayResponse>(`/today${q ? `?${q}` : ''}`);
+    return request<TodayResponse>(`/today?${q}`);
   },
   getTodayBrief: (date?: string) =>
     request<TodayBriefResponse>(`/today/brief${date ? `?date=${date}` : ''}`),
@@ -149,8 +181,13 @@ export const api = {
     request<ExerciseSearchResponse>(`/exercises/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   getChatBootstrap: () => request<ChatBootstrapResponse>('/chat/bootstrap'),
   getFoodRecentExamples: () => request<{ examples: string[] }>('/food/recent-examples'),
-  getNutritionDay: (date?: string) =>
-    request<NutritionDayResponse>(`/nutrition/day${date ? `?date=${date}` : ''}`),
+  getNutritionDay: (date?: string, opts?: { aiInsight?: boolean }) => {
+    const params = new URLSearchParams();
+    if (date) params.set('date', date);
+    if (opts?.aiInsight) params.set('aiInsight', '1');
+    const q = params.toString();
+    return request<NutritionDayResponse>(`/nutrition/day${q ? `?${q}` : ''}`);
+  },
   getNutritionHistory: (opts: { preset?: '7d' | '30d'; start?: string; end?: string }) => {
     const params = new URLSearchParams();
     if (opts.preset) params.set('preset', opts.preset);
@@ -1294,6 +1331,7 @@ export interface WeeklyReviewResponse {
     leaks: string[];
     adjustment: string;
     proposedCalorieChange: number;
+    source?: 'llm' | 'rules';
   };
 }
 
@@ -1519,17 +1557,50 @@ export interface StravaConnectionStatus {
   externalUserId: string | null;
 }
 
-export async function ensureAuth() {
-  if (!getUserId()) {
-    const session = await api.createSession();
-    setUserId(session.userId);
+export async function ensureAuth(): Promise<AuthMe | null> {
+  try {
+    const me = await api.getAuthMe();
+    setUserId(me.userId);
+    return me;
+  } catch {
+    // No valid session cookie
   }
+
+  const stored = getUserId();
+  if (stored) {
+    try {
+      const resumed = await api.resumeSession();
+      setUserId(resumed.userId);
+      return await api.getAuthMe();
+    } catch {
+      clearUserId();
+    }
+  }
+
+  const session = await api.createGuestSession();
+  setUserId(session.userId);
+  return null;
+}
+
+export async function signOut(): Promise<void> {
+  try {
+    await api.logout();
+  } catch {
+    // Cookie may already be cleared
+  }
+  clearUserId();
+  invalidateOnboardingGate();
 }
 
 export async function resetSession() {
+  try {
+    await api.logout();
+  } catch {
+    // ignore
+  }
   clearUserId();
   invalidateOnboardingGate();
-  const session = await api.createSession();
+  const session = await api.createGuestSession();
   setUserId(session.userId);
   return session;
 }

@@ -783,6 +783,45 @@
   font-size: 0.7rem !important;
 }
 
+.ui-ai-insight-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--accent);
+  background: var(--accent-muted);
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--duration-fast), border-color var(--duration-fast);
+}
+
+.ui-ai-insight-cta:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-muted) 70%, var(--accent) 30%);
+  border-style: solid;
+}
+
+.ui-ai-insight-cta:disabled {
+  opacity: 0.75;
+  cursor: wait;
+}
+
+.ui-ai-insight-pulse {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: ui-ai-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes ui-ai-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-page, .trn-page, .progress-ring-fill { animation: none !important; transition: none; }
   .tod-tri-grid > *, .tod-secondary-grid > * { animation: none !important; }

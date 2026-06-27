@@ -7,6 +7,7 @@ import { Alert } from '../components/ui/Alert';
 import { Panel } from '../components/ui/Panel';
 import { formatDayType } from '../components/training/utils';
 import { NutritionHero } from '../components/nutrition/NutritionHero';
+import { AiInsightCta } from '../components/ui/AiInsightCta';
 import { NutritionViewTabs, type NutritionView } from '../components/nutrition/NutritionViewTabs';
 import { NutritionWeeklySection } from '../components/nutrition/NutritionWeeklySection';
 import {
@@ -89,11 +90,24 @@ export default function NutritionDayPage() {
   const [logResult, setLogResult] = useState<string | null>(null);
   const [examples, setExamples] = useState<string[]>([]);
   const [expandedMeals, setExpandedMeals] = useState<Set<string>>(new Set());
+  const [aiInsightLoading, setAiInsightLoading] = useState(false);
 
   const loadDay = useCallback(async () => {
     setData(await api.getNutritionDay(date));
     setError('');
   }, [date]);
+
+  const loadAiInsight = async () => {
+    setAiInsightLoading(true);
+    try {
+      const next = await api.getNutritionDay(date, { aiInsight: true });
+      setData((prev) => (prev ? { ...prev, insight: next.insight } : next));
+    } catch {
+      // Keep rules-based insight.
+    } finally {
+      setAiInsightLoading(false);
+    }
+  };
 
   const loadHistory = useCallback(async () => {
     const range = nutritionDashboardHistoryRange();
@@ -285,6 +299,8 @@ export default function NutritionDayPage() {
           examples={examples}
           expandedMeals={expandedMeals}
           toggleMeal={toggleMeal}
+          aiInsightLoading={aiInsightLoading}
+          onLoadAiInsight={loadAiInsight}
         />
       )}
     </div>
@@ -303,6 +319,8 @@ function DailyNutritionBody({
   examples,
   expandedMeals,
   toggleMeal,
+  aiInsightLoading,
+  onLoadAiInsight,
 }: {
   data: NutritionDayResponse;
   text: string;
@@ -315,6 +333,8 @@ function DailyNutritionBody({
   examples: string[];
   expandedMeals: Set<string>;
   toggleMeal: (id: string) => void;
+  aiInsightLoading: boolean;
+  onLoadAiInsight: () => Promise<void>;
 }) {
   return (
     <>
@@ -375,6 +395,13 @@ function DailyNutritionBody({
             </ul>
           )}
           <p className="nut-insight-suggestion">{data.insight.suggestion}</p>
+          {data.insight.source !== 'llm' && (
+            <AiInsightCta
+              loading={aiInsightLoading}
+              onClick={() => void onLoadAiInsight()}
+              label="Get AI nutrition analysis"
+            />
+          )}
         </section>
       )}
 
