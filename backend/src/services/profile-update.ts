@@ -1,6 +1,7 @@
 import { query, queryOne } from '../db/client';
-import { logBodyweight } from './ledger';
-import { toIsoDateString } from '../utils/dates';
+import { logBodyweight, resolveLatestWeightEntry, resolveLatestWeightKg } from './ledger';
+import { resolveAthleteLocalDate } from '../utils/athlete-date';
+import { parseCalendarDate } from '../utils/dates';
 import { invalidateTodayBriefCache } from './today-insights-llm';
 
 export interface ProfileUpdateInput {
@@ -49,14 +50,15 @@ export interface ProfileSnapshot {
 }
 
 export async function loadProfileSnapshot(userId: string): Promise<ProfileSnapshot> {
-  const [user, profile, goal, weightRow, injuries] = await Promise.all([
+  const today = await resolveAthleteLocalDate(userId);
+  const [user, profile, goal, weightEntry, injuries] = await Promise.all([
     queryOne<{
       name: string | null;
       sex: string | null;
       birth_date: string | null;
       height_cm: string | null;
       onboarding_completed_at: string | null;
-    }>('SELECT name, sex, birth_date, height_cm, onboarding_completed_at FROM users WHERE id = $1', [userId]),
+    }>('SELECT name, sex, birth_date::text AS birth_date, height_cm, onboarding_completed_at::date::text AS onboarding_completed_at FROM users WHERE id = $1', [userId]),
     queryOne<{
       base_calories_kcal: number | null;
       base_protein_g: number | null;
@@ -73,13 +75,10 @@ export async function loadProfileSnapshot(userId: string): Promise<ProfileSnapsh
       strength_goal_notes: string | null;
       end_date: string | null;
     }>(
-      'SELECT phase_type, target_weight_kg, primary_goal_notes, strength_goal_notes, end_date FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
+      'SELECT phase_type, target_weight_kg, primary_goal_notes, strength_goal_notes, end_date::text AS end_date FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
       [userId]
     ),
-    queryOne<{ weight_kg: string; logged_at: string }>(
-      'SELECT weight_kg, logged_at FROM bodyweight_logs WHERE user_id = $1 ORDER BY logged_at DESC LIMIT 1',
-      [userId]
-    ),
+    resolveLatestWeightEntry(userId, today),
     query<{ body_area: string; status: string; description: string }>(
       'SELECT body_area, status, description FROM injuries_constraints WHERE user_id = $1 AND deleted_at IS NULL',
       [userId]
@@ -90,14 +89,14 @@ export async function loadProfileSnapshot(userId: string): Promise<ProfileSnapsh
     user: {
       name: user?.name ?? null,
       sex: user?.sex ?? null,
-      birthDate: user?.birth_date != null ? toIsoDateString(user.birth_date) : null,
+      birthDate: user?.birth_date != null ? parseCalendarDate(user.birth_date) : null,
       heightCm: user?.height_cm != null ? Number(user.height_cm) : null,
       onboardingCompletedAt:
-        user?.onboarding_completed_at != null ? toIsoDateString(user.onboarding_completed_at) : null,
+        user?.onboarding_completed_at != null ? parseCalendarDate(user.onboarding_completed_at) : null,
     },
     body: {
-      weightKg: weightRow?.weight_kg != null ? Number(weightRow.weight_kg) : null,
-      weightLoggedAt: weightRow?.logged_at != null ? toIsoDateString(weightRow.logged_at) : null,
+      weightKg: weightEntry?.weightKg ?? null,
+      weightLoggedAt: weightEntry?.loggedAt ?? null,
     },
     targets: {
       baseCalories: profile?.base_calories_kcal ?? null,
@@ -108,7 +107,7 @@ export async function loadProfileSnapshot(userId: string): Promise<ProfileSnapsh
     goals: {
       phaseType: goal?.phase_type ?? null,
       targetWeightKg: goal?.target_weight_kg != null ? Number(goal.target_weight_kg) : null,
-      targetDate: goal?.end_date != null ? toIsoDateString(goal.end_date) : null,
+      targetDate: goal?.end_date != null ? parseCalendarDate(goal.end_date) : null,
       primaryGoalNotes: goal?.primary_goal_notes ?? null,
       strengthGoalNotes: goal?.strength_goal_notes ?? null,
     },
@@ -255,7 +254,12 @@ export async function updateUserProfile(userId: string, input: ProfileUpdateInpu
   }
 
   if (input.weightKg != null && Number.isFinite(input.weightKg) && input.weightKg > 0) {
-    await logBodyweight(userId, input.weightKg, true);
+    const today = await resolveAthleteLocalDate(userId);
+    const currentKg = await resolveLatestWeightKg(userId, today);
+    const weightChanged = currentKg == null || Math.abs(currentKg - input.weightKg) > 0.05;
+    if (weightChanged) {
+      await logBodyweight(userId, input.weightKg, true);
+    }
   }
 
   invalidateTodayBriefCache(userId);

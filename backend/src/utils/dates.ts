@@ -14,9 +14,16 @@ export function toTimestampString(value: unknown): string | null {
 
 /** Normalize pg DATE / ISO strings / Date objects to YYYY-MM-DD. */
 export function toIsoDateString(value: unknown): string {
+  return parseCalendarDate(value);
+}
+
+/** Calendar date only (birthdays, goal deadlines) — never shift by timezone. */
+export function parseCalendarDate(value: unknown): string {
   if (value == null) return '';
   if (typeof value === 'string') {
-    return value.includes('T') ? value.slice(0, 10) : value.slice(0, 10);
+    const trimmed = value.trim();
+    const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : trimmed.slice(0, 10);
   }
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     const y = value.getUTCFullYear();

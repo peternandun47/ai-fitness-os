@@ -693,6 +693,12 @@ export const CHAT_ACTION_SCHEMA = {
         description:
           'When athlete corrects only today\'s logged fiber (e.g. "fix fiber to 22g", "table shows wrong fiber") — set this number and leave apply_macro_day_total false. Null otherwise.',
       },
+      dedupe_meal_type: {
+        type: ['string', 'null'],
+        enum: ['breakfast', 'lunch', 'dinner', 'snack', null],
+        description:
+          'When athlete says a meal was logged twice/duplicated — set the meal slot to remove extras (keeps the most complete entry). Null otherwise.',
+      },
       log_manual_burn: {
         type: ['object', 'null'],
         description:
@@ -718,6 +724,7 @@ export const CHAT_ACTION_SCHEMA = {
       'clear_day_meals',
       'macro_day_totals',
       'update_day_fiber_g',
+      'dedupe_meal_type',
       'log_manual_burn',
     ],
     additionalProperties: false,

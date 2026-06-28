@@ -13,6 +13,8 @@ export async function buildPostFoodLogCoachMessage(
     totals?: FoodLogTotals;
     kind: FoodLogKind;
     userMessage?: string;
+    estimateAssumptions?: string[];
+    confidence?: number;
   }
 ): Promise<string> {
   if (opts.kind === 'clear') {
@@ -87,6 +89,16 @@ export async function buildPostFoodLogCoachMessage(
   const userRanges = opts.userMessage?.match(/(\d+)\s*[–-]\s*(\d+)/g);
   if (userRanges?.length && opts.kind === 'day_total') {
     lines.push(`I used the midpoint of the ranges you sent and saved that as today's total.`);
+  }
+
+  if (
+    opts.kind === 'meal' &&
+    opts.confidence != null &&
+    opts.confidence < 0.75 &&
+    opts.estimateAssumptions?.length
+  ) {
+    const note = opts.estimateAssumptions.slice(0, 2).join(' ');
+    lines.push(`Estimate note: ${note}. Reply with your kcal or macros if that's off.`);
   }
 
   return lines.join(' ');

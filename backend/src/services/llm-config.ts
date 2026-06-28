@@ -41,6 +41,11 @@ export function llmBriefModel(): string {
   return process.env.OPENAI_BRIEF_MODEL?.trim() || llmCoachModel();
 }
 
+/** Meal macro estimation from natural language (chat re-estimate pass). */
+export function llmMealEstimateModel(): string {
+  return process.env.MEAL_ESTIMATE_MODEL?.trim() || llmModel();
+}
+
 export function isBillingQuotaError(msg: string): boolean {
   const m = msg.toLowerCase();
   if (m.includes('rate limit') || m.includes('tokens per min') || m.includes('tpm') || m.includes('rpm')) {

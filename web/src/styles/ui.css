@@ -867,3 +867,166 @@
   .ui-page, .trn-page, .progress-ring-fill { animation: none !important; transition: none; }
   .tod-tri-grid > *, .tod-secondary-grid > * { animation: none !important; }
 }
+
+/* Voice input (Coach + Training composers) */
+.voice-input-btn {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 1px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background var(--duration-fast),
+    border-color var(--duration-fast),
+    color var(--duration-fast),
+    box-shadow var(--duration-fast);
+}
+
+.voice-input-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+
+.voice-input-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.voice-input-btn.is-listening {
+  color: var(--text-on-accent);
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.voice-input-btn.is-transcribing {
+  color: var(--text-on-accent);
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+  background: color-mix(in srgb, var(--accent) 82%, #000);
+  cursor: wait;
+}
+
+.voice-input-spinner,
+.voice-status-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: voice-input-spin 0.7s linear infinite;
+}
+
+@keyframes voice-input-spin {
+  to { transform: rotate(360deg); }
+}
+
+.voice-composer-status.is-listening,
+.coach-composer-status.is-listening,
+.trn-composer-status.is-listening {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  color: color-mix(in srgb, var(--accent) 75%, var(--text-secondary));
+  font-weight: 600;
+}
+
+.voice-composer-status.is-tappable {
+  width: 100%;
+  margin: 0.45rem 0 0;
+  padding: 0.35rem 0.5rem;
+  border: none;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.voice-composer-status.is-tappable:active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.voice-composer-status.is-transcribing,
+.coach-composer-status.is-transcribing,
+.trn-composer-status.is-transcribing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  color: color-mix(in srgb, var(--accent) 75%, var(--text-secondary));
+  font-weight: 600;
+}
+
+.coach-composer.is-transcribing,
+.trn-composer-box.is-transcribing {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border-subtle));
+  opacity: 0.92;
+}
+
+.voice-input-pulse {
+  position: absolute;
+  inset: -4px;
+  border-radius: 14px;
+  border: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  animation: voice-input-pulse 1.4s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes voice-input-pulse {
+  0% { transform: scale(0.95); opacity: 0.85; }
+  100% { transform: scale(1.18); opacity: 0; }
+}
+
+.voice-status-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+  margin-right: 0.45rem;
+  vertical-align: -1px;
+}
+
+.voice-status-bar {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: voice-status-bar 0.9s ease-in-out infinite;
+}
+
+.voice-status-bar:nth-child(1) { height: 6px; animation-delay: 0s; }
+.voice-status-bar:nth-child(2) { height: 10px; animation-delay: 0.12s; }
+.voice-status-bar:nth-child(3) { height: 7px; animation-delay: 0.24s; }
+.voice-status-bar:nth-child(4) { height: 11px; animation-delay: 0.18s; }
+
+@keyframes voice-status-bar {
+  0%, 100% { transform: scaleY(0.55); opacity: 0.55; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+@media (max-width: 768px) {
+  .voice-input-btn {
+    width: 44px;
+    height: 44px;
+    margin-bottom: 0;
+    border-radius: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-input-pulse { animation: none; display: none; }
+  .voice-status-bar { animation: none; opacity: 0.85; transform: none; }
+  .voice-input-spinner,
+  .voice-status-spinner { animation: none; opacity: 0.7; }
+}
+

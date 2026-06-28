@@ -45,6 +45,27 @@ export const DIARY_SCENARIOS: CoachEvalScenario[] = [
     ],
   },
   {
+    id: 'pan-fried-composite-dinner',
+    title: 'Pan-fried fish + fried sides',
+    description: 'Composite fried meal — kcal should reflect oil and multiple items, not lean fish only.',
+    category: 'diary',
+    mode: 'live',
+    resetDiary: true,
+    turns: [
+      {
+        user: 'Dinner: 200 grams pan fried fish, very lean, and 2 aloo tikki',
+        assert: {
+          actionsInclude: ['log_meal'],
+          judgeCriteria: [
+            'Meal saved to diary',
+            'Calorie estimate plausible for pan-fried fish plus two tikki (not steam-fish-only level ~400-500)',
+            'Acknowledges cooking fat or fried sides in reasoning or assumptions',
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: 'log-breakfast-meal',
     title: 'Log a simple breakfast',
     description: 'Meal log + brief acknowledgment.',

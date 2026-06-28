@@ -16,7 +16,7 @@ const TYPE_LABELS: Record<ProfileTimelineEvent['type'], string> = {
 
 const PLAN_TYPES = new Set<ProfileTimelineEvent['type']>(['target_change', 'phase', 'onboarding']);
 
-const EMPTY_RANGE = { start: '', end: '', today: '', months: 6, pastMonths: 2, futureMonths: 4 };
+const EMPTY_RANGE = { start: '', end: '', today: '', months: 3, pastMonths: 2, futureMonths: 1 };
 
 const EMPTY_TARGET = {
   weightKg: null,

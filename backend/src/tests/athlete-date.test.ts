@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addDaysIso, localDateInTimezone, toAthleteDateString } from '../utils/dates';
+import { addDaysIso, localDateInTimezone, parseCalendarDate, toAthleteDateString } from '../utils/dates';
 
 describe('athlete local dates', () => {
   it('localDateInTimezone uses IANA timezone, not UTC midnight', () => {
@@ -12,6 +12,12 @@ describe('athlete local dates', () => {
   it('addDaysIso shifts calendar dates safely', () => {
     expect(addDaysIso('2026-06-24', -1)).toBe('2026-06-23');
     expect(addDaysIso('2026-06-01', -1)).toBe('2026-05-31');
+  });
+
+  it('parseCalendarDate keeps pg DATE strings and UTC midnight Date objects stable', () => {
+    expect(parseCalendarDate('1990-05-15')).toBe('1990-05-15');
+    expect(parseCalendarDate('1990-05-15T00:00:00.000Z')).toBe('1990-05-15');
+    expect(parseCalendarDate(new Date('1990-05-15T00:00:00.000Z'))).toBe('1990-05-15');
   });
 
   it('toAthleteDateString maps pg DATE midnight UTC to local calendar day', () => {

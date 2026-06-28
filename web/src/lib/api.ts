@@ -118,6 +118,25 @@ export interface AuthMe {
 
 export const api = {
   health: () => request<{ status: string }>('/health'),
+  transcribeAudio: async (blob: Blob): Promise<{ text: string }> => {
+    const headers: Record<string, string> = {
+      'Content-Type': blob.type || 'audio/webm',
+    };
+    const uid = getUserId();
+    if (uid) headers['X-User-Id'] = uid;
+
+    const res = await fetch(`${API_BASE}/transcribe`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: blob,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || 'Transcription failed');
+    }
+    return res.json();
+  },
   demoAuth: () => request<{ userId: string; email: string; name: string }>('/auth/demo', { method: 'POST' }),
   createGuestSession: () =>
     request<{ userId: string; sessionToken?: string; isNew?: boolean }>('/auth/guest', { method: 'POST' }),

@@ -31,10 +31,10 @@ export interface ProfileTimelineTarget {
 }
 
 const TIMELINE_MONTHS_PAST = 2;
-const TIMELINE_MONTHS_FUTURE = 4;
+const TIMELINE_MONTHS_FUTURE = 1;
 /** Extend chart end to goal date when it falls within this many months ahead. */
-const TIMELINE_GOAL_DATE_CAP_MONTHS = 6;
-const TIMELINE_WEEK_LIMIT = 28;
+const TIMELINE_GOAL_DATE_CAP_MONTHS = 3;
+const TIMELINE_WEEK_LIMIT = 13;
 
 export interface ProfileTimelinePhaseBand {
   id: string;

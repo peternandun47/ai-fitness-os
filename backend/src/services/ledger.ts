@@ -11,7 +11,7 @@ import { parseDurationMinFromText } from '@ai-fitness-os/shared';
 import type { DayType, MealType } from '@ai-fitness-os/shared';
 import type { ParsedMacroEstimates } from '@ai-fitness-os/shared';
 import { resolveAthleteLocalDate } from '../utils/athlete-date';
-import { addDaysIso } from '../utils/dates';
+import { addDaysIso, toIsoDateString } from '../utils/dates';
 
 function macroMid(range: { min: number; max: number }): number {
   return Math.round((range.min + range.max) / 2);
@@ -160,6 +160,47 @@ export async function clearDayMeals(userId: string, date: string) {
     [dailyLog.id]
   );
   return { clearedCount: deleted.length, date };
+}
+
+/** Collapse duplicate meal logs for one slot — keeps the most complete entry. */
+export async function dedupeMealsByType(userId: string, date: string, mealType: MealType) {
+  const dailyLog = await getOrCreateDailyLog(userId, date);
+  const meals = await query<{ id: string; raw_input_text: string | null; calories_best: string }>(
+    `SELECT id, raw_input_text, calories_best
+     FROM meals
+     WHERE daily_log_id = $1 AND meal_type = $2
+     ORDER BY logged_at ASC`,
+    [dailyLog.id, mealType]
+  );
+
+  if (meals.length <= 1) {
+    const only = meals[0];
+    return {
+      removedCount: 0,
+      keptMealId: only?.id ?? null,
+      keptCalories: only ? Number(only.calories_best) : null,
+      mealType,
+    };
+  }
+
+  const keep = meals.reduce((best, row) => {
+    const bestLen = best.raw_input_text?.length ?? 0;
+    const rowLen = row.raw_input_text?.length ?? 0;
+    if (rowLen !== bestLen) return rowLen > bestLen ? row : best;
+    return row;
+  });
+
+  const removeIds = meals.filter((m) => m.id !== keep.id).map((m) => m.id);
+  if (removeIds.length) {
+    await query('DELETE FROM meals WHERE id = ANY($1::uuid[])', [removeIds]);
+  }
+
+  return {
+    removedCount: removeIds.length,
+    keptMealId: keep.id,
+    keptCalories: Number(keep.calories_best),
+    mealType,
+  };
 }
 
 /** Replace all meals for a day with one macro-estimate day total. */
@@ -492,6 +533,51 @@ export async function resolveLatestWeightKg(userId: string, asOfDate: string): P
     morning?.morning_weight_kg != null ? Number(morning.morning_weight_kg) : null,
     priorManual ? Number(priorManual.weight_kg) : null
   );
+}
+
+/** Manual / daily-log weight entry for profile display — same priority as resolveLatestWeightKg. */
+export async function resolveLatestWeightEntry(
+  userId: string,
+  asOfDate: string
+): Promise<{ weightKg: number; loggedAt: string } | null> {
+  const todayManual = await queryOne<{ weight_kg: string; logged_at: string }>(
+    `SELECT weight_kg, logged_at FROM bodyweight_logs
+     WHERE user_id = $1 AND logged_at::date = $2::date AND source = 'manual'
+     ORDER BY logged_at DESC LIMIT 1`,
+    [userId, asOfDate]
+  );
+  if (todayManual) {
+    return {
+      weightKg: Number(todayManual.weight_kg),
+      loggedAt: toIsoDateString(todayManual.logged_at),
+    };
+  }
+
+  const morning = await queryOne<{ morning_weight_kg: string | null; log_date: string }>(
+    `SELECT morning_weight_kg, log_date FROM daily_logs WHERE user_id = $1 AND log_date = $2`,
+    [userId, asOfDate]
+  );
+  if (morning?.morning_weight_kg != null) {
+    return {
+      weightKg: Number(morning.morning_weight_kg),
+      loggedAt: toIsoDateString(morning.log_date),
+    };
+  }
+
+  const priorManual = await queryOne<{ weight_kg: string; logged_at: string }>(
+    `SELECT weight_kg, logged_at FROM bodyweight_logs
+     WHERE user_id = $1 AND source = 'manual' AND logged_at::date <= $2::date
+     ORDER BY logged_at DESC LIMIT 1`,
+    [userId, asOfDate]
+  );
+  if (priorManual) {
+    return {
+      weightKg: Number(priorManual.weight_kg),
+      loggedAt: toIsoDateString(priorManual.logged_at),
+    };
+  }
+
+  return null;
 }
 
 export async function getTodayState(userId: string, date: string) {

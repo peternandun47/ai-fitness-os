@@ -1,3 +1,8 @@
+import { useCallback, type KeyboardEvent } from 'react';
+import { useComposerVoice } from '../../hooks/useComposerVoice';
+import { VoiceComposerStatus } from '../ui/VoiceComposerStatus';
+import { VoiceInputButton } from '../ui/VoiceInputButton';
+
 export function LogComposer({
   text,
   onChange,
@@ -9,40 +14,87 @@ export function LogComposer({
 }: {
   text: string;
   onChange: (v: string) => void;
-  onSubmit: () => void;
+  onSubmit: (spoken?: string) => void;
   logging: boolean;
   logResult: string | null;
   examples: string[];
   onExample: (ex: string) => void;
 }) {
+  const {
+    supported,
+    listening,
+    transcribing,
+    statusMessage,
+    handleVoiceToggle,
+    handleTypedChange,
+    stopIfListening,
+  } = useComposerVoice({
+    value: text,
+    onChange,
+    onSubmit: (spoken) => onSubmit(spoken),
+  });
+
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        stopIfListening();
+        onSubmit(text);
+      }
+    },
+    [onSubmit, stopIfListening, text]
+  );
+
+  const activePlaceholder = listening
+    ? 'Recording…'
+    : transcribing
+      ? 'Transcribing…'
+      : (examples[0] ?? 'Bench 3×8 @ 80kg, RPE 8…');
+
   return (
     <div className="trn-composer">
-      <div className="trn-composer-box">
+      <div
+        className={`trn-composer-box${listening ? ' is-listening' : ''}${transcribing ? ' is-transcribing' : ''}`}
+      >
         <textarea
-          className="trn-composer-input"
-          placeholder={examples[0] ?? 'Bench 3×8 @ 80kg, RPE 8…'}
+          className={`trn-composer-input${listening || transcribing ? ' is-dictating' : ''}`}
+          placeholder={activePlaceholder}
           value={text}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              onSubmit();
-            }
-          }}
+          onChange={(e) => handleTypedChange(e.target.value)}
+          onKeyDown={handleKeyDown}
           rows={2}
+          disabled={logging || transcribing}
+        />
+        <VoiceInputButton
+          className="trn-voice-btn"
+          listening={listening}
+          transcribing={transcribing}
+          supported={supported}
           disabled={logging}
+          onClick={handleVoiceToggle}
         />
         <button
           type="button"
           className="trn-composer-send"
-          onClick={onSubmit}
+          onClick={() => {
+            stopIfListening();
+            onSubmit(text);
+          }}
           disabled={logging || !text.trim()}
           aria-label="Log session"
         >
           {logging ? '…' : '↑'}
         </button>
       </div>
-      <p className="trn-composer-kbd">Ctrl+Enter to log</p>
+      <VoiceComposerStatus
+        listening={listening}
+        transcribing={transcribing}
+        message={statusMessage}
+        onStopListening={handleVoiceToggle}
+        hintClassName="trn-composer-kbd"
+        statusClassName="trn-composer-status"
+        hint={<>Ctrl+Enter to log{supported ? ' · Mic to dictate' : ''}</>}
+      />
       {logResult && (
         <p className={`trn-log-result${logResult.startsWith('Error') ? ' trn-log-result-error' : ''}`}>
           {logResult}

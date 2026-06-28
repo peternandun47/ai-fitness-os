@@ -2,7 +2,7 @@ import { parseLogMealPayload, type MealType } from '@ai-fitness-os/shared';
 import { MEAL_ESTIMATE_SCHEMA } from '@ai-fitness-os/shared';
 import OpenAI from 'openai';
 import { MEAL_ESTIMATE_SYSTEM_PROMPT } from '../prompts';
-import { isLlmConfigured, llmModel, logLlmError } from './llm-config';
+import { isLlmConfigured, llmMealEstimateModel, logLlmError } from './llm-config';
 import { jsonSchemaResponseFormat } from './llm-response-format';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'sk-test' });
@@ -42,7 +42,7 @@ export async function estimateMealFromText(
 
   try {
     const response = await openai.chat.completions.create({
-      model: llmModel(),
+      model: llmMealEstimateModel(),
       messages: [
         { role: 'system', content: MEAL_ESTIMATE_SYSTEM_PROMPT },
         { role: 'user', content: trimmed },

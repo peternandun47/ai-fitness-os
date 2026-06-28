@@ -8,6 +8,12 @@ import {
   inferCorrectionIntent,
   type CorrectionIntent,
 } from './chat-correction-intent';
+import {
+  duplicateMealContextPrefix,
+  inferDuplicateMealIntent,
+  inferMealLogFollowUp,
+  mealLogFollowUpContextPrefix,
+} from './meal-log-thread';
 import type { ContextSlice } from './chat-context-retrieval';
 import { applyMemoryUpdates, type MemoryUpdate } from './coach-memory';
 import { logStructuredDecision } from './coach-decision-history';
@@ -45,6 +51,7 @@ import {
   formatWeeklyReviewChatResponse,
   weeklyReviewChatActions,
 } from './weekly-review-chat';
+import type { ChatMessageRow } from './ui-context';
 
 export interface UnifiedChatOptions {
   requestType?: string;
@@ -85,10 +92,14 @@ async function prepareChatTurn(
 
   let triage: ChatTriageResult = { plan: 'coach', contextSlices: [], exerciseQuery: null, trainingDate: null };
   let correctionIntent: CorrectionIntent | null = null;
+  let mealLogFollowUp = null as ReturnType<typeof inferMealLogFollowUp>;
+  let duplicateMealIntent = null as ReturnType<typeof inferDuplicateMealIntent>;
   if (!profileCoach) {
     triage = await triageChatTurn(message, chatHistory, { anchorDate: date });
     correctionIntent = inferCorrectionIntent(message, chatHistory);
-    if (correctionIntent) {
+    mealLogFollowUp = inferMealLogFollowUp(message, chatHistory);
+    duplicateMealIntent = inferDuplicateMealIntent(message, chatHistory);
+    if (correctionIntent || mealLogFollowUp || duplicateMealIntent) {
       triage = {
         ...triage,
         plan: 'both',
@@ -100,6 +111,8 @@ async function prepareChatTurn(
   const contextPrefix = [
     opts?.contextPrefix,
     correctionIntent ? correctionContextPrefix(correctionIntent) : null,
+    mealLogFollowUp ? mealLogFollowUpContextPrefix(mealLogFollowUp) : null,
+    duplicateMealIntent ? duplicateMealContextPrefix(duplicateMealIntent) : null,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -120,6 +133,7 @@ async function prepareChatTurn(
     contextSlicesApplied: slicesApplied,
     correctionIntent,
     contextPrefix: contextPrefix || undefined,
+    duplicateMealIntent,
   };
 }
 
@@ -149,7 +163,8 @@ async function executeChatActions(
   message: string,
   raw: Record<string, unknown>,
   activityNotes: string[],
-  metadata: Record<string, unknown>
+  metadata: Record<string, unknown>,
+  chatHistory: ChatMessageRow[]
 ) {
   if (raw.approve_weekly_review) {
     try {
@@ -201,6 +216,7 @@ async function executeChatActions(
     const { logLines: foodLines, metadata: diaryMeta } = await executeFoodDiaryActions(userId, date, {
       ...foodDiary,
       userMessage: message,
+      chatHistory,
     });
     activityNotes.push(...foodLines);
     Object.assign(metadata, diaryMeta);
@@ -290,6 +306,40 @@ function resolveManualBurn(raw: Record<string, unknown>, message: string) {
   return parseManualBurnPayload(raw.log_manual_burn) ?? tryParseManualBurnFromMessage(message);
 }
 
+async function applyDuplicateMealFallback(
+  userId: string,
+  date: string,
+  message: string,
+  duplicateIntent: ReturnType<typeof inferDuplicateMealIntent>,
+  metadata: Record<string, unknown>,
+  activityNotes: string[],
+  chatHistory: ChatMessageRow[]
+) {
+  if (!duplicateIntent) return;
+
+  const actions = Array.isArray(metadata.actions) ? (metadata.actions as string[]) : [];
+  if (actions.includes('dedupe_meal')) return;
+
+  const { logLines, metadata: diaryMeta } = await executeFoodDiaryActions(userId, date, {
+    log_meal: null,
+    apply_macro_day_total: false,
+    clear_day_meals: false,
+    macro_day_totals: null,
+    update_day_fiber_g: null,
+    dedupe_meal_type: duplicateIntent.mealType,
+    userMessage: message,
+    chatHistory,
+  });
+
+  activityNotes.push(...logLines);
+  Object.assign(metadata, diaryMeta);
+  if (Array.isArray(diaryMeta.actions)) {
+    metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryMeta.actions])];
+  }
+  metadata.duplicateMealFallbackApplied = true;
+  invalidateAthleteContextCache(userId, date);
+}
+
 async function applyCorrectionFallback(
   userId: string,
   date: string,
@@ -311,6 +361,7 @@ async function applyCorrectionFallback(
     clear_day_meals: false,
     macro_day_totals: null,
     update_day_fiber_g: correctionIntent.fiberG,
+    dedupe_meal_type: null,
     userMessage: message,
   });
 
@@ -360,6 +411,8 @@ function coachReplyFromMetadata(
   const postActivity = postActivityCoachFromMetadata(metadata);
   const actions = Array.isArray(metadata.actions) ? (metadata.actions as string[]) : [];
   const fiberFix = actions.includes('update_day_fiber') && postFood;
+  const mealLogged = actions.includes('log_meal') && postFood;
+  const dedupeFixed = actions.includes('dedupe_meal') && postFood;
 
   if (plan === 'both') {
     const coachMsg = typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '';
@@ -367,7 +420,14 @@ function coachReplyFromMetadata(
     if (fiberFix) {
       return coachMsg ? `${postFood}\n\n${coachMsg}` : postFood;
     }
+    if (mealLogged || dedupeFixed) {
+      return postFood;
+    }
     if (coachMsg) return coachMsg;
+  }
+
+  if ((mealLogged || dedupeFixed) && postFood) {
+    return postFood;
   }
 
   return postActivity || postFood || (typeof raw.coach_message === 'string' ? raw.coach_message.trim() : '');
@@ -385,7 +445,7 @@ export async function processUnifiedChat(
 
   const profileCoach = Boolean(opts?.profileCoach || opts?.channel === 'profile');
   const prepared = await prepareChatTurn(userId, date, message, opts);
-  const { chatHistory, contextBlock, triage, contextSlicesApplied, correctionIntent, contextPrefix } =
+  const { chatHistory, contextBlock, triage, contextSlicesApplied, correctionIntent, contextPrefix, duplicateMealIntent } =
     prepared;
 
   let raw: Record<string, unknown> = {};
@@ -412,8 +472,9 @@ export async function processUnifiedChat(
       memoryUpdates.push(...mapMemoryUpdates(raw.memory_updates));
     } else if (triage.plan === 'actions') {
       raw = await callActionLlm(contextBlock, chatHistory, message, false, userId);
-      await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+      await executeChatActions(userId, date, message, raw, activityNotes, metadata, chatHistory);
       await applyCorrectionFallback(userId, date, message, correctionIntent, metadata, activityNotes);
+      await applyDuplicateMealFallback(userId, date, message, duplicateMealIntent, metadata, activityNotes, chatHistory);
       if (postActivityCoachFromMetadata(metadata) || postFoodCoachFromMetadata(metadata)) {
         memoryUpdates.push(
           ...mapMemoryUpdates(await extractMemoryFromUserTurn(message, prepared.memoryContext, contextBlock))
@@ -421,8 +482,9 @@ export async function processUnifiedChat(
       }
     } else if (triage.plan === 'both') {
       raw = await callActionLlm(contextBlock, chatHistory, message, true, userId);
-      await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+      await executeChatActions(userId, date, message, raw, activityNotes, metadata, chatHistory);
       await applyCorrectionFallback(userId, date, message, correctionIntent, metadata, activityNotes);
+      await applyDuplicateMealFallback(userId, date, message, duplicateMealIntent, metadata, activityNotes, chatHistory);
       const refreshed = await enrichCoachContextBlock(userId, date, message, {
         triage,
         metadata,
@@ -438,7 +500,7 @@ export async function processUnifiedChat(
     }
 
     if (triage.plan === 'coach' || profileCoach) {
-      await executeChatActions(userId, date, message, raw, activityNotes, metadata);
+      await executeChatActions(userId, date, message, raw, activityNotes, metadata, chatHistory);
     }
 
     if (memoryUpdates.length) {
@@ -487,6 +549,7 @@ export async function* processUnifiedChatStream(
     contextSlicesApplied,
     correctionIntent,
     contextPrefix,
+    duplicateMealIntent,
   } = prepared;
 
   const activityNotes: string[] = [];
@@ -513,8 +576,9 @@ export async function* processUnifiedChatStream(
 
     if (needsAction) {
       actionRaw = await callActionLlm(contextBlock, chatHistory, message, needsCoachStream, userId);
-      await executeChatActions(userId, date, message, actionRaw, activityNotes, metadata);
+      await executeChatActions(userId, date, message, actionRaw, activityNotes, metadata, chatHistory);
       await applyCorrectionFallback(userId, date, message, correctionIntent, metadata, activityNotes);
+      await applyDuplicateMealFallback(userId, date, message, duplicateMealIntent, metadata, activityNotes, chatHistory);
     }
 
     if (triage.plan === 'both') {

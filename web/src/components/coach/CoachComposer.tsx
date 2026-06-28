@@ -1,5 +1,8 @@
 import { useCallback, useState, type KeyboardEvent } from 'react';
 import { useAutosizeTextarea } from '../../hooks/useAutosizeTextarea';
+import { useComposerVoice } from '../../hooks/useComposerVoice';
+import { VoiceComposerStatus } from '../ui/VoiceComposerStatus';
+import { VoiceInputButton } from '../ui/VoiceInputButton';
 
 export function CoachComposer({
   value,
@@ -22,37 +25,64 @@ export function CoachComposer({
 
   useAutosizeTextarea(textarea, value);
 
+  const {
+    supported,
+    listening,
+    transcribing,
+    statusMessage,
+    handleVoiceToggle,
+    handleTypedChange,
+    stopIfListening,
+  } = useComposerVoice({ value, onChange, onSubmit: onSend });
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
+        stopIfListening();
         onSend(value);
       }
     },
-    [onSend, value]
+    [onSend, stopIfListening, value]
   );
 
-  const canSend = !disabled && !busy && value.trim().length > 0;
+  const textareaDisabled = Boolean(disabled) || busy || transcribing;
+  const voiceDisabled = Boolean(disabled) || busy || transcribing;
+  const canSend = !textareaDisabled && value.trim().length > 0;
+  const activePlaceholder = listening ? 'Recording…' : transcribing ? 'Transcribing…' : placeholder;
 
   return (
     <div className="coach-composer-shell">
-      <div className={`coach-composer${disabled ? ' is-disabled' : ''}`}>
+      <div
+        className={`coach-composer${textareaDisabled && !listening ? ' is-disabled' : ''}${listening ? ' is-listening' : ''}${transcribing ? ' is-transcribing' : ''}`}
+      >
         <textarea
           ref={setTextarea}
-          className="coach-input"
-          placeholder={placeholder}
+          className={`coach-input${listening || transcribing ? ' is-dictating' : ''}`}
+          placeholder={activePlaceholder}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => handleTypedChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          disabled={disabled}
+          disabled={textareaDisabled}
           rows={1}
           autoFocus={autoFocus}
           aria-label="Message"
         />
+        <VoiceInputButton
+          className="coach-voice-btn"
+          listening={listening}
+          transcribing={transcribing}
+          supported={supported}
+          disabled={voiceDisabled}
+          onClick={handleVoiceToggle}
+        />
         <button
           type="button"
           className="coach-send"
-          onClick={() => onSend(value)}
+          onClick={() => {
+            stopIfListening();
+            onSend(value);
+          }}
           disabled={!canSend}
           aria-label="Send message"
         >
@@ -71,7 +101,20 @@ export function CoachComposer({
           )}
         </button>
       </div>
-      <p className="coach-composer-hint">Enter to send · Shift+Enter for new line</p>
+      <VoiceComposerStatus
+        listening={listening}
+        transcribing={transcribing}
+        message={statusMessage}
+        onStopListening={handleVoiceToggle}
+        hintClassName="coach-composer-hint"
+        statusClassName="coach-composer-status"
+        hint={
+          <>
+            Enter to send · Shift+Enter for new line
+            {supported ? ' · Mic to dictate' : ''}
+          </>
+        }
+      />
     </div>
   );
 }

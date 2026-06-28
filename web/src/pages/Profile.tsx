@@ -19,8 +19,30 @@ function phaseLabel(value: string) {
   return PHASES.find((p) => p.value === value)?.label ?? value;
 }
 
-function formFingerprint(form: ReturnType<typeof snapshotToForm>): string {
-  return JSON.stringify(form);
+/** Profile save dirty state — weight is logged separately, not via Save changes. */
+function profileSaveFingerprint(form: ReturnType<typeof snapshotToForm>): string {
+  const { weightKg: _w, ...rest } = form;
+  return JSON.stringify(rest);
+}
+
+type ProfileForm = ReturnType<typeof snapshotToForm>;
+
+function savedFormFromFingerprint(fingerprint: string): ProfileForm | null {
+  try {
+    return JSON.parse(fingerprint) as ProfileForm;
+  } catch {
+    return null;
+  }
+}
+
+function fieldChanged(form: ProfileForm, saved: ProfileForm | null, key: keyof ProfileForm): boolean {
+  return saved == null || form[key] !== saved[key];
+}
+
+function normalizeDateInput(value: string | null | undefined): string {
+  if (!value) return '';
+  const match = value.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : '';
 }
 
 function formatWeightLoggedAt(iso: string | null): string | null {
@@ -34,12 +56,12 @@ function snapshotToForm(s: ProfileSnapshot) {
   return {
     name: s.user.name ?? '',
     sex: (s.user.sex as 'male' | 'female' | 'other') ?? 'male',
-    birthDate: s.user.birthDate?.slice(0, 10) ?? '',
+    birthDate: normalizeDateInput(s.user.birthDate),
     heightCm: s.user.heightCm != null ? String(s.user.heightCm) : '',
     weightKg: s.body.weightKg != null ? String(s.body.weightKg) : '',
     phaseType: s.goals.phaseType ?? 'recomp',
     targetWeightKg: s.goals.targetWeightKg != null ? String(s.goals.targetWeightKg) : '',
-    targetDate: s.goals.targetDate?.slice(0, 10) ?? '',
+    targetDate: normalizeDateInput(s.goals.targetDate),
     primaryGoalNotes: s.goals.primaryGoalNotes ?? '',
     strengthGoalNotes: s.goals.strengthGoalNotes ?? '',
     baseCalories: s.targets.baseCalories != null ? String(s.targets.baseCalories) : '',
@@ -51,7 +73,7 @@ function snapshotToForm(s: ProfileSnapshot) {
 
 export default function ProfilePage() {
   const [form, setForm] = useState(() => snapshotToForm(emptySnapshot()));
-  const [savedFingerprint, setSavedFingerprint] = useState(() => formFingerprint(snapshotToForm(emptySnapshot())));
+  const [savedFingerprint, setSavedFingerprint] = useState(() => profileSaveFingerprint(snapshotToForm(emptySnapshot())));
   const [injuries, setInjuries] = useState<Array<{ body_area: string; status: string; description: string }>>([]);
   const [timeline, setTimeline] = useState<ProfileTimelineResponse | null>(null);
   const [weightLoggedAt, setWeightLoggedAt] = useState<string | null>(null);
@@ -64,7 +86,10 @@ export default function ProfilePage() {
   const goalsRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
 
-  const dirty = useMemo(() => formFingerprint(form) !== savedFingerprint, [form, savedFingerprint]);
+  const dirty = useMemo(
+    () => profileSaveFingerprint(form) !== savedFingerprint,
+    [form, savedFingerprint]
+  );
 
   const loadProfile = useCallback(async () => {
     const [p, tl] = await Promise.all([api.getProfile(), api.getProfileTimeline()]);
@@ -72,7 +97,7 @@ export default function ProfilePage() {
     if (p.snapshot) {
       const next = snapshotToForm(p.snapshot);
       setForm(next);
-      setSavedFingerprint(formFingerprint(next));
+      setSavedFingerprint(profileSaveFingerprint(next));
       setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
       setInjuries(
         p.snapshot.injuries.map((i) => ({
@@ -115,34 +140,48 @@ export default function ProfilePage() {
   const save = async () => {
     setSaving(true);
     setMsg('');
+    const saved = savedFormFromFingerprint(savedFingerprint);
+    const preservedWeight = form.weightKg;
+    const preservedLoggedAt = weightLoggedAt;
     try {
-      const parsedWeight = form.weightKg ? parseFloat(form.weightKg) : undefined;
-      const payload: ProfileUpdatePayload = {
-        name: form.name.trim() || undefined,
-        sex: form.sex,
-        birthDate: form.birthDate || undefined,
-        heightCm: form.heightCm ? parseFloat(form.heightCm) : undefined,
-        weightKg:
-          parsedWeight != null && Number.isFinite(parsedWeight) && parsedWeight > 0
-            ? parsedWeight
-            : undefined,
-        phaseType: form.phaseType,
-        targetWeightKg: form.targetWeightKg ? parseFloat(form.targetWeightKg) : undefined,
-        targetDate: form.targetDate || null,
-        primaryGoalNotes: form.primaryGoalNotes.trim() || undefined,
-        strengthGoalNotes: form.strengthGoalNotes.trim() || undefined,
-        baseCalories: form.baseCalories ? parseInt(form.baseCalories, 10) : undefined,
-        baseProtein: form.baseProtein ? parseInt(form.baseProtein, 10) : undefined,
-        sports: form.sports
+      const payload: ProfileUpdatePayload = {};
+      if (fieldChanged(form, saved, 'name')) payload.name = form.name.trim() || undefined;
+      if (fieldChanged(form, saved, 'sex')) payload.sex = form.sex;
+      if (fieldChanged(form, saved, 'birthDate')) payload.birthDate = form.birthDate || undefined;
+      if (fieldChanged(form, saved, 'heightCm')) {
+        payload.heightCm = form.heightCm ? parseFloat(form.heightCm) : undefined;
+      }
+      if (fieldChanged(form, saved, 'phaseType')) payload.phaseType = form.phaseType;
+      if (fieldChanged(form, saved, 'targetWeightKg')) {
+        payload.targetWeightKg = form.targetWeightKg ? parseFloat(form.targetWeightKg) : undefined;
+      }
+      if (fieldChanged(form, saved, 'targetDate')) payload.targetDate = form.targetDate || null;
+      if (fieldChanged(form, saved, 'primaryGoalNotes')) {
+        payload.primaryGoalNotes = form.primaryGoalNotes.trim() || undefined;
+      }
+      if (fieldChanged(form, saved, 'strengthGoalNotes')) {
+        payload.strengthGoalNotes = form.strengthGoalNotes.trim() || undefined;
+      }
+      if (fieldChanged(form, saved, 'baseCalories')) {
+        payload.baseCalories = form.baseCalories ? parseInt(form.baseCalories, 10) : undefined;
+      }
+      if (fieldChanged(form, saved, 'baseProtein')) {
+        payload.baseProtein = form.baseProtein ? parseInt(form.baseProtein, 10) : undefined;
+      }
+      if (fieldChanged(form, saved, 'sports')) {
+        payload.sports = form.sports
           .split(',')
           .map((s) => s.trim())
-          .filter(Boolean),
-      };
+          .filter(Boolean);
+      }
       const res = await api.updateProfile(payload);
       const next = snapshotToForm(res.snapshot);
+      next.weightKg = preservedWeight;
+      if (payload.birthDate === undefined) next.birthDate = form.birthDate;
+      if (payload.targetDate === undefined) next.targetDate = form.targetDate;
       setForm(next);
-      setSavedFingerprint(formFingerprint(next));
-      setWeightLoggedAt(res.snapshot.body.weightLoggedAt);
+      setSavedFingerprint(profileSaveFingerprint(next));
+      setWeightLoggedAt(preservedLoggedAt);
       const tl = await api.getProfileTimeline();
       setTimeline(tl);
       setMsg('Profile saved.');
@@ -168,7 +207,7 @@ export default function ProfilePage() {
       if (p.snapshot) {
         const next = snapshotToForm(p.snapshot);
         setForm(next);
-        setSavedFingerprint(formFingerprint(next));
+        setSavedFingerprint(profileSaveFingerprint(next));
         setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
       }
       setMsg('Weight logged.');
@@ -266,7 +305,7 @@ export default function ProfilePage() {
                       step="0.1"
                       value={form.weightKg}
                       onChange={(e) => setField('weightKg', e.target.value)}
-                      hint="Logged weigh-ins feed Today and your timeline."
+                      hint="Use Log weight to record a weigh-in — not included in Save changes."
                     />
                     <Button
                       type="button"

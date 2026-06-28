@@ -45,10 +45,12 @@ export function TimelineScrubber({
   const [hover, setHover] = useState<HoverState | null>(null);
 
   const todayIso = range.today || range.end;
-  const trackWidth = Math.max(range.months * 140, 720);
-  const chartHeight = 140;
-  const padX = 24;
-  const padY = 20;
+  const trackWidth = Math.max(range.months * 200, 600);
+  const chartHeight = 200;
+  const padX = 16;
+  const padY = 16;
+  const phasesHeight = 36;
+  const phasesGap = 4;
 
   const spanMs = useMemo(() => dateMs(range.end) - dateMs(range.start), [range.end, range.start]);
 
@@ -89,15 +91,20 @@ export function TimelineScrubber({
         ? padY + (1 - (targetWeightKg - yMin) / yRange) * (chartHeight - padY * 2)
         : null;
 
+    const weightTicks = buildWeightTicks(yMin, yMax);
+
     return {
       historyPoints,
       projectionPoints,
       targetY,
+      yMin,
+      yMax,
+      weightTicks,
       historyLine: historyPoints.map((p) => `${p.x},${p.y}`).join(' '),
       projectionLine: projectionPoints.map((p) => `${p.x},${p.y}`).join(' '),
       todayX: xAt(todayIso),
     };
-  }, [weightSeries, weightProjection, targetWeightKg, todayIso, xAt]);
+  }, [weightSeries, weightProjection, targetWeightKg, todayIso, xAt, chartHeight, padY]);
 
   const monthTicks = useMemo(() => buildMonthTicks(range.start, range.end), [range.start, range.end]);
 
@@ -159,6 +166,15 @@ export function TimelineScrubber({
     };
   }, []);
 
+  const kgToY = useCallback(
+    (kg: number) => {
+      if (!chart) return padY;
+      const yRange = chart.yMax - chart.yMin || 1;
+      return padY + (1 - (kg - chart.yMin) / yRange) * (chartHeight - padY * 2);
+    },
+    [chart, chartHeight, padY]
+  );
+
   const scrubHint =
     range.futureMonths > 0
       ? `Drag or scroll · ${range.pastMonths} mo back · ${range.futureMonths} mo ahead to goal`
@@ -172,17 +188,37 @@ export function TimelineScrubber({
         <PhaseLegend bands={phaseBands} />
       </div>
 
-      <div className="ptl-scrub-viewport" ref={viewportRef}>
-        <div className="ptl-scrub-track" style={{ width: trackWidth }}>
-          {chart && (
-            <div
-              className="ptl-scrub-future"
-              style={{ left: chart.todayX, width: trackWidth - chart.todayX }}
-              aria-hidden
-            />
-          )}
+      <div className="ptl-scrub-main">
+        {chart && (
+          <div
+            className="ptl-scrub-y-axis"
+            style={{ height: chartHeight, marginTop: phasesHeight + phasesGap }}
+            aria-hidden
+          >
+            <span className="ptl-scrub-y-unit">kg</span>
+            {chart.weightTicks.map((kg) => (
+              <span
+                key={kg}
+                className="ptl-scrub-y-label"
+                style={{ top: kgToY(kg) }}
+              >
+                {formatWeightTick(kg)}
+              </span>
+            ))}
+          </div>
+        )}
 
-          <div className="ptl-scrub-phases" style={{ height: 36 }}>
+        <div className="ptl-scrub-viewport" ref={viewportRef}>
+          <div className="ptl-scrub-track" style={{ width: trackWidth }}>
+            {chart && (
+              <div
+                className="ptl-scrub-future"
+                style={{ left: chart.todayX, width: trackWidth - chart.todayX, top: phasesHeight + phasesGap }}
+                aria-hidden
+              />
+            )}
+
+            <div className="ptl-scrub-phases" style={{ height: phasesHeight }}>
             {phaseBands.map((band) => {
               const left = xAt(band.startDate);
               const right = xAt(band.endDate);
@@ -210,8 +246,22 @@ export function TimelineScrubber({
               height={chartHeight}
               className="ptl-scrub-chart"
               role="img"
-              aria-label="Weight trend with six month projection"
+              aria-label="Weight on vertical axis over time"
             >
+              {chart.weightTicks.map((kg) => {
+                const y = kgToY(kg);
+                return (
+                  <line
+                    key={kg}
+                    x1={padX}
+                    y1={y}
+                    x2={trackWidth - padX}
+                    y2={y}
+                    className="ptl-scrub-weight-grid"
+                  />
+                );
+              })}
+
               {monthTicks.map((tick) => (
                 <line
                   key={tick.iso}
@@ -324,6 +374,7 @@ export function TimelineScrubber({
           </div>
         </div>
       </div>
+      </div>
 
       <div className="ptl-scrub-legend ptl-scrub-legend-chart">
         <span className="ptl-scrub-legend-item ptl-scrub-legend-actual">Logged weight</span>
@@ -404,6 +455,34 @@ function ScrubTooltip({ hover }: { hover: HoverState }) {
       {content}
     </div>
   );
+}
+
+function buildWeightTicks(yMin: number, yMax: number, count = 4): number[] {
+  const range = yMax - yMin;
+  if (range <= 0) return [Math.round(yMin * 10) / 10];
+
+  const step = niceWeightStep(range / Math.max(count - 1, 1));
+  const start = Math.ceil(yMin / step) * step;
+  const ticks: number[] = [];
+  for (let v = start; v <= yMax + step * 0.001; v += step) {
+    ticks.push(Math.round(v * 10) / 10);
+  }
+  if (ticks.length === 0) {
+    return [Math.round(yMin * 10) / 10, Math.round(yMax * 10) / 10];
+  }
+  return ticks;
+}
+
+function niceWeightStep(raw: number): number {
+  if (raw <= 0) return 0.5;
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / pow;
+  const nice = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+  return nice * pow;
+}
+
+function formatWeightTick(kg: number): string {
+  return Math.abs(kg - Math.round(kg)) < 0.05 ? String(Math.round(kg)) : kg.toFixed(1);
 }
 
 function buildMonthTicks(startIso: string, endIso: string) {

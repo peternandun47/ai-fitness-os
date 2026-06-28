@@ -8,11 +8,20 @@ import {
 } from '@ai-fitness-os/shared';
 import {
   clearDayMeals,
+  dedupeMealsByType,
   logMealFromLlmEstimate,
   replaceDayMealsWithMacroEstimates,
   updateDayFiberG,
 } from './ledger';
 import { validateMealPayload, validateMacroDayTotals } from './food-llm-validate';
+import { resolveChatMealPayload } from './food-meal-resolve';
+import {
+  inferDuplicateMealIntent,
+  inferMealLogFollowUp,
+  isMealClarificationPending,
+  stubMealPayloadFromThread,
+} from './meal-log-thread';
+import type { ChatMessageRow } from './ui-context';
 import {
   buildPostFoodLogCoachMessage,
   foodDiaryActivityChip,
@@ -29,6 +38,7 @@ export interface FoodDiaryExecuteResult {
 
 export interface FoodDiaryExecuteInput extends ChatFoodDiaryTurn {
   userMessage: string;
+  chatHistory?: ChatMessageRow[];
 }
 
 /** Execute food diary writes from LLM structured fields only. */
@@ -39,6 +49,27 @@ export async function executeFoodDiaryActions(
 ): Promise<FoodDiaryExecuteResult> {
   const logLines: string[] = [];
   const metadata: Record<string, unknown> = { actions: [] as string[] };
+
+  if (input.dedupe_meal_type) {
+    try {
+      const result = await dedupeMealsByType(userId, date, input.dedupe_meal_type);
+      metadata.actions = [...(metadata.actions as string[]), 'dedupe_meal'];
+      metadata.dedupeRemovedCount = result.removedCount;
+      metadata.mealId = result.keptMealId;
+      if (result.removedCount > 0) {
+        logLines.push(`${input.dedupe_meal_type} deduped in diary`);
+      }
+      const label = input.dedupe_meal_type;
+      metadata.postFoodCoach =
+        result.removedCount > 0
+          ? `Removed ${result.removedCount} duplicate ${label} ${result.removedCount === 1 ? 'entry' : 'entries'} — kept your most complete log${result.keptCalories != null ? ` (~${Math.round(result.keptCalories)} kcal)` : ''}.`
+          : `I only see one ${label} in your diary today — nothing duplicate to remove. Tell me the kcal if you want the numbers fixed instead.`;
+      invalidateTodayBriefCache(userId);
+    } catch (e) {
+      logLines.push(`Couldn't fix duplicate meals: ${e instanceof Error ? e.message : e}`);
+    }
+    return { logLines, metadata };
+  }
 
   if (input.clear_day_meals) {
     try {
@@ -57,10 +88,41 @@ export async function executeFoodDiaryActions(
     return { logLines, metadata };
   }
 
-  const mealPayload = parseLogMealPayload(input.log_meal);
+  let mealPayload = parseLogMealPayload(input.log_meal);
+  if (!mealPayload) {
+    const followUp = input.chatHistory?.length
+      ? inferMealLogFollowUp(input.userMessage, input.chatHistory)
+      : null;
+    if (followUp) {
+      mealPayload = stubMealPayloadFromThread(followUp.threadText, followUp.mealType);
+    }
+  }
+
   if (mealPayload) {
     try {
-      const result = await logMealFromStructuredPayload(userId, date, mealPayload, 'chat');
+      const forceSave = Boolean(
+        input.chatHistory?.length && isMealClarificationPending(input.chatHistory)
+      );
+
+      let payload = mealPayload;
+      let estimateAssumptions: string[] = [];
+      let estimateConfidence: number | undefined;
+
+      try {
+        const resolved = await resolveChatMealPayload(input.userMessage, mealPayload, {
+          chatHistory: input.chatHistory,
+          forceSave,
+        });
+        payload = resolved.payload;
+        estimateAssumptions = resolved.assumptions;
+        estimateConfidence = resolved.confidence;
+      } catch {
+        metadata.mealEstimateFallback = true;
+      }
+
+      const result = await logMealFromStructuredPayload(userId, date, payload, 'chat', undefined, {
+        estimateAssumptions,
+      });
       logLines.push(foodDiaryActivityChip('meal'));
       metadata.actions = [...(metadata.actions as string[]), 'log_meal'];
       metadata.mealId = result.mealId;
@@ -70,6 +132,8 @@ export async function executeFoodDiaryActions(
         totals: result.totals,
         kind: 'meal',
         userMessage: input.userMessage,
+        estimateAssumptions,
+        confidence: estimateConfidence,
       });
       invalidateTodayBriefCache(userId);
     } catch (e) {
@@ -133,6 +197,15 @@ export async function executeFoodDiaryActions(
 
   const actionsSoFar = metadata.actions as string[];
   if (!actionsSoFar.length) {
+    const dupIntent = input.chatHistory?.length
+      ? inferDuplicateMealIntent(input.userMessage, input.chatHistory)
+      : inferDuplicateMealIntent(input.userMessage, []);
+    if (dupIntent) {
+      return executeFoodDiaryActions(userId, date, {
+        ...input,
+        dedupe_meal_type: dupIntent.mealType,
+      });
+    }
     if (/wipe|start fresh|clear.*(diary|log)|messed up today/i.test(input.userMessage)) {
       return executeFoodDiaryActions(userId, date, {
         ...input,
@@ -160,11 +233,13 @@ export async function logMealFromStructuredPayload(
   date: string,
   payload: LogMealPayload,
   source: 'chat' | 'voice' | 'manual' = 'chat',
-  fallbackMealType?: MealType
+  fallbackMealType?: MealType,
+  options?: { estimateAssumptions?: string[] }
 ) {
   const validation = await validateMealPayload(payload);
   const normalized = toNormalizedMealLog(validation.meal, fallbackMealType);
   const assumptions = [
+    ...(options?.estimateAssumptions ?? []),
     ...(validation.validatorNotes.length
       ? validation.validatorNotes.map((n) => `Validator: ${n}`)
       : []),
@@ -204,11 +279,19 @@ export function parseChatFoodDiaryTurn(raw: Record<string, unknown>): ChatFoodDi
   const fiber =
     fiberRaw != null && Number.isFinite(Number(fiberRaw)) ? Math.max(0, Math.round(Number(fiberRaw) * 10) / 10) : null;
 
+  const dedupeRaw = raw.dedupe_meal_type;
+  const dedupeType =
+    typeof dedupeRaw === 'string' &&
+    ['breakfast', 'lunch', 'dinner', 'snack'].includes(dedupeRaw.trim().toLowerCase())
+      ? (dedupeRaw.trim().toLowerCase() as MealType)
+      : null;
+
   return {
     log_meal: parseLogMealPayload(raw.log_meal),
     apply_macro_day_total: Boolean(raw.apply_macro_day_total),
     clear_day_meals: Boolean(raw.clear_day_meals),
     macro_day_totals: parseMacroDayTotalsPayload(raw.macro_day_totals),
     update_day_fiber_g: fiber,
+    dedupe_meal_type: dedupeType,
   };
 }

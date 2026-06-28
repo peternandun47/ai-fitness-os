@@ -13,7 +13,7 @@ export function TrainingCoachPanel({
 }: {
   text: string;
   onChange: (v: string) => void;
-  onSubmit: () => void;
+  onSubmit: (spoken?: string) => void;
   logging: boolean;
   logResult: string | null;
   examples: string[];

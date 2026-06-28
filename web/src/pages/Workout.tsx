@@ -70,11 +70,12 @@ export default function WorkoutPage() {
     });
   };
 
-  const log = async () => {
-    if (!text.trim()) return;
+  const log = async (spoken?: string) => {
+    const payload = (spoken ?? text).trim();
+    if (!payload) return;
     setLogging(true);
     try {
-      const res = await api.logWorkout(text);
+      const res = await api.logWorkout(payload);
       setLogResult(`Logged · fatigue ${res.session.fatigueScore}/10 · ${Math.round(res.session.totalVolumeKg)} kg`);
       setText('');
       await load();

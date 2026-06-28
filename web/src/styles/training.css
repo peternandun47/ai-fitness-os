@@ -3928,6 +3928,43 @@
   border-color: transparent;
 }
 
+.trn-composer-box.is-listening {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--glass-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.trn-composer-input.is-dictating {
+  color: color-mix(in srgb, var(--text-primary) 88%, var(--accent));
+}
+
+.trn-composer-input.is-dictating::placeholder {
+  color: color-mix(in srgb, var(--accent) 65%, var(--text-tertiary));
+}
+
+.trn-composer-status {
+  margin: 0.45rem 0 0;
+  font-size: var(--text-xs);
+  text-align: center;
+  color: var(--text-tertiary);
+}
+
+.trn-composer-status.is-listening {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  color: color-mix(in srgb, var(--accent) 75%, var(--text-secondary));
+  font-weight: 600;
+}
+
+.trn-composer-status.is-error {
+  color: color-mix(in srgb, #f87171 80%, var(--text-secondary));
+}
+
+.trn-voice-btn {
+  margin-bottom: 0;
+}
+
 .trn-composer-input {
   flex: 1;
   border: none;
@@ -4799,6 +4836,11 @@
 
   .trn-composer-kbd {
     display: none;
+  }
+
+  .trn-composer-status {
+    display: block;
+    font-size: 0.75rem;
   }
 
   .trn-composer-input {

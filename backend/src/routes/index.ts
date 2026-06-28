@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import express from 'express';
 import { parseLogMealPayload, type LogMealPayload } from '@ai-fitness-os/shared';
 import { v4 as uuidv4 } from 'uuid';
 import { query, queryOne } from '../db/client';
@@ -67,6 +68,7 @@ import {
 } from '../services/exercise-history';
 import type { DayType } from '@ai-fitness-os/shared';
 import { isLlmConfigured, llmModel } from '../services/llm-config';
+import { transcribeSpeechAudio } from '../services/speech-transcribe';
 import { productionAuthGuard, isProduction } from '../middleware/production-auth';
 import { sessionAuthMiddleware, type AuthenticatedRequest } from '../middleware/session-auth';
 import authRouter from './auth';
@@ -111,6 +113,30 @@ router.get('/health', (_req, res) => {
     },
   });
 });
+
+router.post(
+  '/transcribe',
+  express.raw({
+    type: ['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'application/octet-stream'],
+    limit: '6mb',
+  }),
+  async (req, res) => {
+    try {
+      await resolveUserId(req);
+      const buffer = req.body as Buffer;
+      const contentType = (req.headers['content-type'] as string) || 'audio/webm';
+      const text = await transcribeSpeechAudio(buffer, contentType);
+      res.json({ text });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (message.includes('API key')) {
+        res.status(503).json({ error: message });
+        return;
+      }
+      res.status(400).json({ error: message });
+    }
+  }
+);
 
 router.get('/today', async (req, res) => {
   try {

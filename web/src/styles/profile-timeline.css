@@ -786,7 +786,43 @@
 .ptl-scrub-legend--lean_bulk::before { background: color-mix(in srgb, var(--metric-strain) 55%, transparent); }
 .ptl-scrub-legend--maintain::before { background: color-mix(in srgb, var(--muted) 45%, transparent); }
 
+.ptl-scrub-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.ptl-scrub-y-axis {
+  position: relative;
+  flex: 0 0 2.5rem;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.ptl-scrub-y-unit {
+  position: absolute;
+  top: 0;
+  right: 0.35rem;
+  font-size: 0.58rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.ptl-scrub-y-label {
+  position: absolute;
+  right: 0.35rem;
+  transform: translateY(-50%);
+  font-size: 0.65rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  line-height: 1;
+}
+
 .ptl-scrub-viewport {
+  flex: 1;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
@@ -975,6 +1011,12 @@
 
 .ptl-scrub-axis-label.is-today-month {
   color: var(--accent-text);
+}
+
+.ptl-scrub-weight-grid {
+  stroke: color-mix(in srgb, var(--border) 55%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
 }
 
 .ptl-scrub-month-line {

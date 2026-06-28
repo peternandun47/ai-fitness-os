@@ -31,6 +31,8 @@ export interface ChatFoodDiaryTurn {
   clear_day_meals: boolean;
   macro_day_totals: MacroDayTotalsPayload | null;
   update_day_fiber_g: number | null;
+  /** Collapse duplicate logs for one meal slot (keeps best entry). */
+  dedupe_meal_type: MealType | null;
 }
 
 /** Normalized shape written to the meals table. */

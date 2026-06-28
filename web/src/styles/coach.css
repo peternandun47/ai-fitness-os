@@ -425,6 +425,21 @@
   opacity: 0.72;
 }
 
+.coach-composer.is-listening {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent),
+    0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.coach-input.is-dictating {
+  color: color-mix(in srgb, var(--text-primary) 88%, var(--accent));
+}
+
+.coach-input.is-dictating::placeholder {
+  color: color-mix(in srgb, var(--accent) 65%, var(--text-tertiary));
+}
+
 [data-theme="light"] .coach-composer {
   background: #fff;
   box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
@@ -507,6 +522,27 @@
   color: var(--text-tertiary);
   text-align: center;
   letter-spacing: 0.02em;
+}
+
+.coach-composer-status {
+  margin: 0.45rem 0 0;
+  padding: 0 0.25rem;
+  font-size: 0.6875rem;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+
+.coach-composer-status.is-listening {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  color: color-mix(in srgb, var(--accent) 75%, var(--text-secondary));
+  font-weight: 600;
+}
+
+.coach-composer-status.is-error {
+  color: color-mix(in srgb, #f87171 80%, var(--text-secondary));
 }
 
 /* Legacy quick/suggestion styles (nutrition etc.) */
@@ -660,6 +696,16 @@
 
   .coach-composer-hint {
     display: none;
+  }
+
+  .coach-composer-status {
+    display: block;
+    font-size: 0.75rem;
+  }
+
+  .coach-voice-btn {
+    width: 44px;
+    height: 44px;
   }
 
   .coach-quick-actions {
