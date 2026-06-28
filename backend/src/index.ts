@@ -43,7 +43,13 @@ if (hasWebBuild) {
       maxAge: '1y',
       immutable: true,
       setHeaders(res, filePath) {
-        if (filePath.endsWith('index.html')) {
+        const base = path.basename(filePath);
+        const noStore =
+          filePath.endsWith('index.html') ||
+          base === 'sw.js' ||
+          base.startsWith('workbox-') ||
+          base.endsWith('.webmanifest');
+        if (noStore) {
           res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         }
       },

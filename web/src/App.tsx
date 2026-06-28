@@ -17,9 +17,12 @@ import OnboardingPage from './pages/Onboarding';
 import PrivacyPage from './pages/Privacy';
 import LoginPage from './pages/Login';
 import AuthCallbackPage from './pages/AuthCallback';
+import { PwaShell } from './components/pwa/PwaShell';
 
 export default function App() {
   return (
+    <>
+    <PwaShell />
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
@@ -47,5 +50,6 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

@@ -18,6 +18,7 @@ import { Panel } from '../components/ui/Panel';
 import { StravaConnectButton } from '../components/strava/StravaConnectButton';
 import { StravaWordmark } from '../components/strava/StravaWordmark';
 import { WhoopPuck } from '../components/whoop/WhoopPuck';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 
 function formatWhen(iso: string | null) {
   if (!iso) return null;
@@ -39,6 +40,7 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [whoopDebug, setWhoopDebug] = useState<WhoopStrainDebugResponse | null>(null);
   const [authMe, setAuthMe] = useState<AuthMe | null>(null);
+  const { canInstall, isInstalled, install } = usePwaInstall();
 
   const refreshAuth = useCallback(async () => {
     try {
@@ -329,6 +331,26 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
+        </Panel>
+
+        <Panel title="Install app">
+          {isInstalled ? (
+            <p className="settings-card-desc">Apex is installed on this device.</p>
+          ) : canInstall ? (
+            <>
+              <p className="settings-card-desc">
+                Install Apex for a full-screen home-screen app on Android Chrome.
+              </p>
+              <Button className="ui-btn-block" onClick={() => void install()}>
+                Install Apex
+              </Button>
+            </>
+          ) : (
+            <p className="settings-card-desc">
+              Open Apex in Chrome on Android, then use the browser menu → <strong>Install app</strong> or{' '}
+              <strong>Add to Home screen</strong>.
+            </p>
+          )}
         </Panel>
 
         <Panel title="Privacy">
