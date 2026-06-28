@@ -1,6 +1,8 @@
 import { useCallback, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { RunningDashboardRun, RunningModalityStats, RunningWeekBucket } from '../../lib/api';
 import { stripYearFromChartLabel } from '../../lib/string-utils';
+import { SectionToggle } from '../ui/SectionToggle';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import {
   capitalizeWords,
   formatPace,
@@ -171,9 +173,58 @@ function ActivityGridCells({ activity, kind }: { activity?: RunningDashboardRun;
   );
 }
 
-function WeekActivityGrid({ runs, walks }: { runs: RunningDashboardRun[]; walks: RunningDashboardRun[] }) {
+function WeekActivityGrid({
+  runs,
+  walks,
+  section,
+  mobileToggle,
+}: {
+  runs: RunningDashboardRun[];
+  walks: RunningDashboardRun[];
+  section: 'run' | 'walk';
+  mobileToggle: boolean;
+}) {
   const sortedRuns = sortActivities(runs);
   const sortedWalks = sortActivities(walks);
+
+  if (mobileToggle) {
+    const items = section === 'run' ? sortedRuns : sortedWalks;
+    const kind = section;
+
+    if (items.length === 0) {
+      return <p className="run-weekly-none">No {section === 'run' ? 'runs' : 'walks'} this week.</p>;
+    }
+
+    return (
+      <>
+        <div className="run-weekly-grid-head run-weekly-grid-head-single" role="row">
+          <span className="run-weekly-cell run-weekly-cell-week" role="columnheader" />
+          <span className="run-weekly-cell run-weekly-col-day run-weekly-th run-weekly-th-run" role="columnheader">
+            Day
+          </span>
+          <span className="run-weekly-cell run-weekly-col-act run-weekly-th run-weekly-th-run" role="columnheader">
+            Activity
+          </span>
+          <span className="run-weekly-cell run-weekly-col-dist run-weekly-th run-weekly-th-run" role="columnheader">
+            Dist
+          </span>
+          <span className="run-weekly-cell run-weekly-col-time run-weekly-th run-weekly-th-run" role="columnheader">
+            Time
+          </span>
+          <span className="run-weekly-cell run-weekly-col-pace run-weekly-th run-weekly-th-run" role="columnheader">
+            Pace
+          </span>
+        </div>
+        {items.map((activity, i) => (
+          <div key={`${activity.date}-${activity.stravaId ?? activity.name}-${i}`} className="run-weekly-grid-row run-weekly-grid-row-single" role="row">
+            <span className="run-weekly-cell run-weekly-cell-week" role="cell" />
+            <ActivityGridCells activity={activity} kind={kind} />
+          </div>
+        ))}
+      </>
+    );
+  }
+
   const rowCount = Math.max(sortedRuns.length, sortedWalks.length);
 
   if (rowCount === 0) {
@@ -233,6 +284,8 @@ export function RunningWeeklyBreakdown({ weeks }: { weeks: RunningWeekBucket[] }
   const currentWeek = weekStartMonday(todayIso());
   const ordered = [...weeks].reverse();
   const [expandedWeek, setExpandedWeek] = useState<string | null>(currentWeek);
+  const mobileToggle = useMediaQuery('(max-width: 768px)');
+  const [section, setSection] = useState<'run' | 'walk'>('run');
 
   const toggleWeek = useCallback((weekStart: string, hasActivities: boolean) => {
     if (!hasActivities) return;
@@ -248,12 +301,25 @@ export function RunningWeeklyBreakdown({ weeks }: { weeks: RunningWeekBucket[] }
   };
 
   return (
-    <div className="run-weekly">
+    <div className={`run-weekly${mobileToggle ? ` run-weekly-section-${section}` : ''}`}>
       <header className="run-weekly-head">
         <span className="run-weekly-head-week">Week</span>
         <span className="run-weekly-head-run">Run</span>
         <span className="run-weekly-head-walk">Walk</span>
       </header>
+
+      {mobileToggle && (
+        <SectionToggle
+          className="run-weekly-section-toggle"
+          ariaLabel="Weekly breakdown section"
+          value={section}
+          onChange={setSection}
+          options={[
+            { value: 'run', label: 'Run' },
+            { value: 'walk', label: 'Walk' },
+          ]}
+        />
+      )}
 
       <div className="run-weekly-stack">
         {ordered.map((w) => {
@@ -292,12 +358,17 @@ export function RunningWeeklyBreakdown({ weeks }: { weeks: RunningWeekBucket[] }
                       </span>
                     </span>
                   </span>
-                  <ModalityToggleCells stats={w.run} kind="run" />
-                  <ModalityToggleCells stats={w.walk} kind="walk" />
+                  {(!mobileToggle || section === 'run') && <ModalityToggleCells stats={w.run} kind="run" />}
+                  {(!mobileToggle || section === 'walk') && <ModalityToggleCells stats={w.walk} kind="walk" />}
                 </div>
 
                 {isOpen && hasActivities && (
-                  <WeekActivityGrid runs={runs} walks={walks} />
+                  <WeekActivityGrid
+                    runs={runs}
+                    walks={walks}
+                    section={section}
+                    mobileToggle={mobileToggle}
+                  />
                 )}
               </div>
             </section>

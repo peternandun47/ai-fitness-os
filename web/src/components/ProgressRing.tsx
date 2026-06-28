@@ -44,6 +44,7 @@ export function ProgressRing({
   centerMode = 'remaining',
   detail,
   centerText,
+  diameter,
   className = '',
   hideLabel = false,
   variant = 'default',
@@ -68,12 +69,19 @@ export function ProgressRing({
   fillDurationMs?: number;
   fillDelayMs?: number;
   countUp?: boolean;
+  /** Override rendered ring diameter (hero dock uses fluid mobile sizing). */
+  diameter?: number;
 }) {
   const [filled, setFilled] = useState(false);
   const [animatedCenter, setAnimatedCenter] = useState(0);
   const currentN = asNumber(current);
   const targetN = asNumber(target);
-  const { px, stroke, fontSize } = SIZE_MAP[size];
+  const spec = SIZE_MAP[size];
+  const px = diameter ?? spec.px;
+  const scale = px / spec.px;
+  const stroke = spec.stroke * scale;
+  const fontSize =
+    diameter != null ? `${Math.max(0.72, scale * parseFloat(spec.fontSize))}rem` : spec.fontSize;
   const radius = (px - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const pct = targetN > 0 ? Math.min(100, (currentN / targetN) * 100) : 0;

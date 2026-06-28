@@ -577,140 +577,28 @@
 }
 
 @media (max-width: 768px) {
-  .coach-fab {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    position: fixed;
-    right: 1rem;
-    bottom: 1rem;
-    z-index: var(--z-fab);
-    padding: 0.7rem 1rem 0.7rem 0.85rem;
-    border-radius: 999px;
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-    background: linear-gradient(135deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 70%, #0a0d12) 100%);
-    color: var(--text-on-accent);
-    font-size: var(--text-sm);
-    font-weight: 650;
-    text-decoration: none;
-    box-shadow: var(--shadow-glow), 0 12px 32px rgba(0, 0, 0, 0.35);
-    transition:
-      transform var(--duration-fast) var(--ease-out),
-      box-shadow var(--duration-fast) var(--ease-out);
-  }
-
-  .coach-fab svg {
-    width: 1.15rem;
-    height: 1.15rem;
-    flex-shrink: 0;
-  }
-
-  .coach-fab:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-glow), 0 16px 40px rgba(0, 0, 0, 0.45);
-  }
-
-  .sidebar-collapse-btn {
-    display: none;
-  }
-
-  .app-shell-sidebar-collapsed {
-    --shell-sidebar-width: 0px;
-  }
-
-  .app-shell-sidebar-collapsed .sidebar-brand-text,
-  .app-shell-sidebar-collapsed .nav-link-label,
-  .app-shell-sidebar-collapsed .theme-toggle-label,
-  .app-shell-sidebar-collapsed .sidebar-nav-section-title {
-    display: block;
-  }
-
-  .app-shell-sidebar-collapsed .nav-tip {
-    display: none;
-  }
-
-  .sidebar-nav {
-    flex-direction: row;
-    flex-wrap: wrap;
-    width: 100%;
-    gap: 0.35rem;
-  }
-
-  .sidebar-nav-section {
-    display: contents;
-  }
-
-  .sidebar-nav-section-title {
-    display: none;
-  }
-
-  .nav-link-icon {
-    width: 2rem;
-    height: 2rem;
-    border-radius: 9px;
-  }
-
-  .nav-link-icon svg {
-    width: 1.1rem;
-    height: 1.1rem;
-  }
-
-  .nav-link {
-    gap: 0.45rem;
-    padding: 0.28rem 0.4rem;
-    font-size: 0.8125rem;
-  }
-
-  .sidebar-top {
-    margin-bottom: 0;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-    padding: 0;
-  }
-
-  .nav-link:hover {
-    transform: none;
-  }
-
-  .nav-link.active::before {
-    left: 0;
-    top: 0.3rem;
-    bottom: 0.3rem;
-  }
-
   .sidebar {
-    position: relative;
-    width: 100%;
-    flex-direction: row;
-    flex-wrap: wrap;
-    padding: 0.75rem;
-    box-shadow: none;
+    display: none;
   }
 
-  .sidebar-nav {
-    flex-direction: row;
-    flex-wrap: wrap;
+  .app-shell {
+    flex-direction: column;
     width: 100%;
-  }
-
-  .sidebar-header {
-    border: none;
-    margin: 0;
-    padding-bottom: 0.5rem;
-    width: 100%;
-  }
-
-  .sidebar-footer {
-    width: 100%;
-    border: none;
-    padding-top: 0.5rem;
+    min-height: 100dvh;
+    min-height: 100svh;
+    overflow-x: clip;
   }
 
   .main-content {
     margin-left: 0;
-    padding: 1.25rem 1.25rem 4.5rem;
+    width: 100%;
+    min-width: 0;
     max-width: none;
+    box-sizing: border-box;
+    flex: 1;
+    min-height: 0;
+    padding: 0.85rem 0.85rem calc(0.85rem + env(safe-area-inset-bottom, 0px));
+    overflow-x: clip;
   }
 
   .main-content::before {
@@ -719,28 +607,39 @@
   }
 
   .main-content:has(.coach-page) {
-    padding: 0.5rem 0.5rem 0.65rem;
-    height: 100dvh;
-    max-height: 100dvh;
+    padding: 0 0 calc(env(safe-area-inset-bottom, 0px));
+    height: calc(100dvh - var(--mobile-header-h));
+    height: calc(100svh - var(--mobile-header-h));
+    max-height: calc(100dvh - var(--mobile-header-h));
+    max-height: calc(100svh - var(--mobile-header-h));
+  }
+
+  .main-content:has(.tod-page) {
+    padding: max(0.45rem, env(safe-area-inset-top, 0px)) 0.65rem
+      calc(0.65rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .main-content:has(.trn-page),
+  .main-content:has(.run-page) {
+    padding: max(0.45rem, env(safe-area-inset-top, 0px)) 0.65rem
+      calc(0.65rem + env(safe-area-inset-bottom, 0px));
   }
 
   .coach-page {
     min-height: 0;
     height: 100%;
+    width: 100%;
+    max-width: 100%;
   }
 
   .coach-panel {
     min-height: 0;
     height: 100%;
-    border-radius: var(--radius-lg);
+    border-radius: 0;
   }
 
   .coach-msg {
     max-width: 100%;
-  }
-
-  .app-shell {
-    flex-direction: column;
   }
 
   .metric-grid {

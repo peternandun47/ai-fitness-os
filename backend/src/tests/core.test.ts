@@ -2691,6 +2691,16 @@ describe('energy balance', () => {
   });
 });
 
+describe('resolveLatestWeightKg priority', () => {
+  it('prefers today manual log, then morning weight, then prior manual', async () => {
+    const { pickLatestWeightKg } = await import('../services/ledger');
+    expect(pickLatestWeightKg(74.1, 74.5, 75.2)).toBe(74.1);
+    expect(pickLatestWeightKg(null, 74.5, 75.2)).toBe(74.5);
+    expect(pickLatestWeightKg(null, null, 75.2)).toBe(75.2);
+    expect(pickLatestWeightKg(null, null, null)).toBeNull();
+  });
+});
+
 describe('goal energy plan', () => {
   it('computes dated fat-loss deficit and burn target', () => {
     const plan = computeGoalEnergyPlan({

@@ -58,52 +58,6 @@ export function EnergyBalanceBar({
       )}
 
       <EnergyBalanceViz balance={balance} hasBurn={hasBurn} showCap={Boolean(showCap)} />
-      <EnergyBalanceLegend balance={balance} hasBurn={hasBurn} showCap={Boolean(showCap)} />
-    </div>
-  );
-}
-
-function EnergyBalanceLegend({
-  balance,
-  hasBurn,
-  showCap,
-}: {
-  balance: EnergyBalance;
-  hasBurn: boolean;
-  showCap: boolean;
-}) {
-  const showProjection = balance.hasBurnProjection;
-
-  return (
-    <div className="ebb-legend">
-      {hasBurn && (
-        <span className="ebb-legend-item">
-          <span className="ebb-swatch ebb-swatch-burned" /> WHOOP now
-        </span>
-      )}
-      {showProjection && balance.baselineBurnExtrapolatedKcal != null && (
-        <span className="ebb-legend-item">
-          <span className="ebb-swatch ebb-swatch-baseline" /> Baseline
-        </span>
-      )}
-      {showProjection && balance.baselineBurnProjectedKcal != null && (
-        <span className="ebb-legend-item">
-          <span className="ebb-swatch ebb-swatch-neat-tef" /> NEAT+TEF
-        </span>
-      )}
-      {showProjection && balance.caloriesBurnedProjected != null && (
-        <span className="ebb-legend-item">
-          <span className="ebb-swatch ebb-swatch-projected" /> Projected tonight
-        </span>
-      )}
-      <span className="ebb-legend-item">
-        <span className="ebb-swatch ebb-swatch-eaten" /> Eaten
-      </span>
-      {showCap && (
-        <span className="ebb-legend-item">
-          <span className="ebb-swatch ebb-swatch-cap" /> Eat target
-        </span>
-      )}
     </div>
   );
 }

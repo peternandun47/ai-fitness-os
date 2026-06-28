@@ -1,7 +1,7 @@
 import type { CalorieBurnSummary, EnergyBalance } from '../../lib/api';
 import { ProgressRing } from '../ProgressRing';
 import { HeroSurface, RingCell, RingDock } from '../ui/HeroSurface';
-import { useHeroRingSize } from '../ui/useRingSize';
+import { useHeroRingDimensions } from '../ui/useRingSize';
 import { CalorieBurnBreakdown } from './CalorieBurnBreakdown';
 import { EnergyBalanceBar } from './EnergyBalanceBar';
 
@@ -41,7 +41,7 @@ export function TodayHero({
   briefLoading?: boolean;
   syncing?: boolean;
 }) {
-  const ringSize = useHeroRingSize();
+  const { size: ringSize, diameter: ringDiameter } = useHeroRingDimensions();
   const recovery = readiness.whoopRecoveryPct ?? recoveryScore ?? null;
   const strain = strainToday ?? strainScore ?? null;
 
@@ -104,6 +104,7 @@ export function TodayHero({
       headline={headline}
       headlineClassName={briefLoading ? 'tod-hero-headline-loading' : undefined}
       belowHeadline={<EnergyBalanceBar balance={energyBalance} burn={calorieBurn} />}
+      collapsibleHeadline
     >
       <RingDock footer={<CalorieBurnBreakdown burn={calorieBurn} energyBalance={energyBalance} />}>
         {rings.map((ring, i) => (
@@ -115,6 +116,7 @@ export function TodayHero({
               unit={ring.unit}
               color={ring.color}
               size={ringSize}
+              diameter={ringDiameter}
               centerMode={ring.centerMode}
               centerText={ring.centerText}
               detail={ring.detail}

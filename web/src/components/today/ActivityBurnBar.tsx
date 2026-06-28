@@ -17,15 +17,23 @@ export function ActivityBurnBar({
   const scaleKcal = activityNeededKcal;
   const filledPct = Math.min(100, (activityLoggedKcal / scaleKcal) * 100);
   const remainderPct = Math.max(0, 100 - filledPct);
+  const summary = formatActivityPaceSummary(activityPace);
 
   const ariaLabel = `${activityLoggedKcal.toLocaleString()} kilocalories from activities of ${activityNeededKcal.toLocaleString()} needed for burn target`;
 
+  const hint =
+    activityRemainingKcal > 0
+      ? activityLoggedKcal > 0
+        ? `${Math.round(filledPct)}% logged · ${activityRemainingKcal.toLocaleString()} kcal to go`
+        : `${activityRemainingKcal.toLocaleString()} kcal toward burn target`
+      : 'Activity target met';
+
   return (
     <div className="cal-burn-composition">
-      <span className="cal-burn-composition-label">
-        Activity toward burn target ·{' '}
-        <strong>{formatActivityPaceSummary(activityPace)}</strong>
-      </span>
+      <div className="cal-burn-composition-head">
+        <span className="cal-burn-composition-label">Activity burn</span>
+        <span className="cal-burn-composition-summary">{summary}</span>
+      </div>
       <div
         className="cal-burn-stack cal-burn-stack-composition cal-burn-stack-activities cal-burn-stack-goal-deficit cal-burn-stack-interactive"
         role="img"
@@ -33,7 +41,7 @@ export function ActivityBurnBar({
         tabIndex={0}
       >
         <span className="cal-burn-tip cal-burn-tip-overview">
-          Activity calories logged toward your burn-target gap. NEAT+TEF is counted separately. Hover a colored segment for workout details.
+          Activity calories logged toward your burn-target gap. NEAT+TEF is counted separately. Tap a segment for workout details.
         </span>
         {withCalories.map((a, i) => {
           const pct = (a.caloriesKcal / scaleKcal) * 100;
@@ -64,25 +72,21 @@ export function ActivityBurnBar({
           />
         )}
       </div>
-      <div className="cal-burn-composition-scale">
-        <span>0</span>
-        <span>
-          {activityLoggedKcal > 0 ? (
-            <>
-              <strong className="cal-burn-composition-logged">{activityLoggedKcal.toLocaleString()}</strong>
-              <span className="cal-burn-composition-of"> / </span>
-            </>
-          ) : null}
-          {activityNeededKcal.toLocaleString()} activity target
+      <div className="cal-burn-composition-foot">
+        <span className="cal-burn-composition-scale">
+          <span>0</span>
+          <span>
+            {activityLoggedKcal > 0 ? (
+              <>
+                <strong className="cal-burn-composition-logged">{activityLoggedKcal.toLocaleString()}</strong>
+                <span className="cal-burn-composition-of"> / </span>
+              </>
+            ) : null}
+            {activityNeededKcal.toLocaleString()} target
+          </span>
         </span>
+        <span className="cal-burn-composition-hint">{hint}</span>
       </div>
-      <p className="cal-burn-composition-hint">
-        {activityRemainingKcal > 0
-          ? activityLoggedKcal > 0
-            ? `${Math.round(filledPct)}% logged · ${activityRemainingKcal.toLocaleString()} kcal to go · hover the bar for details`
-            : `No activity calories logged yet · ${activityRemainingKcal.toLocaleString()} kcal toward burn target`
-          : 'Activity target met · hover the bar for details'}
-      </p>
     </div>
   );
 }

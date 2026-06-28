@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { api, TodayResponse } from '../lib/api';
 import { TodayNutritionCard } from '../components/today/TodayNutritionCard';
 import { TodayReadinessCard } from '../components/today/TodayReadinessCard';
@@ -19,6 +19,7 @@ const WHOOP_MIN_AGE_SEC = 40;
 const STRAVA_MIN_AGE_SEC = 280;
 
 export default function TodayPage() {
+  const { openNav } = useOutletContext<{ openNav?: () => void }>();
   const [data, setData] = useState<TodayResponse | null>(null);
   const [error, setError] = useState('');
   const [briefLoading, setBriefLoading] = useState(false);
@@ -135,6 +136,7 @@ export default function TodayPage() {
         syncLabel={syncLabel}
         strainMax={strainMax}
         syncing={syncing}
+        onOpenNav={openNav}
       />
 
       <div className="tod-above-fold">

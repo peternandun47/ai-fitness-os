@@ -554,13 +554,6 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
     dayMap.set(date, existing);
   }
 
-  if (body.weight_kilogram != null) {
-    const today = new Date().toISOString().split('T')[0];
-    const latest = dayMap.get(today) ?? { date: today };
-    latest.bodyMassKg = Math.round(body.weight_kilogram * 10) / 10;
-    dayMap.set(today, latest);
-  }
-
   const days = Array.from(dayMap.values()).sort((a, b) => compareIsoDatesDesc(a.date, b.date));
   if (!days.length) {
     throw new Error('No WHOOP data found for the last 7 days');

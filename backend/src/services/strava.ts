@@ -409,13 +409,6 @@ export async function syncStravaData(userId: string): Promise<{ profileDraft: Pr
     dayMap.set(date, existing);
   }
 
-  if (athlete.weight != null) {
-    const today = new Date().toISOString().split('T')[0];
-    const latest = dayMap.get(today) ?? { date: today };
-    latest.bodyMassKg = Math.round(athlete.weight * 10) / 10;
-    dayMap.set(today, latest);
-  }
-
   const days = Array.from(dayMap.values()).sort((a, b) => compareIsoDatesDesc(a.date, b.date));
   if (!days.length) {
     await query(

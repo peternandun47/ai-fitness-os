@@ -39,7 +39,13 @@ export function CalorieBurnBreakdown({
 
   return (
     <div className="cal-burn cal-burn-simple">
-      {hasGoal && <GoalEnergyTargets balance={energyBalance} burn={burn} />}
+      {hasGoal && (
+        <GoalEnergyTargets
+          balance={energyBalance}
+          burn={burn}
+          omitBurnHint={activityPace != null}
+        />
+      )}
       {activityPace != null && (
         <ActivityBurnBar activities={burn.activities} activityPace={activityPace} />
       )}

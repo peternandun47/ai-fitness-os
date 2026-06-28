@@ -4,9 +4,11 @@ import { formatBurnTargetHint } from './activityPace';
 export function GoalEnergyTargets({
   balance,
   burn,
+  omitBurnHint = false,
 }: {
   balance: EnergyBalance;
   burn?: CalorieBurnSummary | null;
+  omitBurnHint?: boolean;
 }) {
   const goal = balance.goal;
   if (!goal) return null;
@@ -14,32 +16,39 @@ export function GoalEnergyTargets({
   const hasBurn = balance.caloriesBurned != null && balance.burnedPct != null;
   const showCap = goal.direction === 'lose' && goal.maxEatKcal != null;
   const burnHint = showCap && hasBurn ? formatBurnTargetHint(balance, burn) : null;
+  const paceLabel = goal.paceLabel ? `${goal.paceLabel} · from your goal` : 'from your goal';
+  const deficitValue =
+    goal.direction === 'lose'
+      ? `${goal.requiredEnergyDeltaKcal} kcal/day`
+      : `${Math.abs(goal.requiredEnergyDeltaKcal)} kcal/day`;
 
   return (
-    <div className={`ebb-goal-targets cal-burn-goal-targets${showCap ? ' ebb-goal-targets-cap' : ''}`}>
-      <div className="ebb-goal-stat">
+    <div
+      className={`cal-burn-targets ebb-goal-targets cal-burn-goal-targets${showCap ? ' ebb-goal-targets-cap' : ''}`}
+    >
+      <div className="ebb-goal-stat cal-burn-target-stat" title={paceLabel}>
         <span className="ebb-goal-stat-label">
           {goal.direction === 'lose' ? 'Deficit pace' : 'Surplus pace'}
         </span>
-        <strong>
-          {goal.direction === 'lose'
-            ? goal.requiredEnergyDeltaKcal
-            : Math.abs(goal.requiredEnergyDeltaKcal)}{' '}
-          kcal/day
-        </strong>
-        <span className="ebb-goal-stat-hint">{goal.paceLabel} · from your goal</span>
+        <strong>{deficitValue}</strong>
+        <span className="ebb-goal-stat-hint cal-burn-target-detail">{paceLabel}</span>
       </div>
 
       {showCap && (
-        <div className="ebb-goal-stat ebb-goal-stat-primary">
+        <div
+          className="ebb-goal-stat ebb-goal-stat-primary cal-burn-target-stat"
+          title={burnHint && !omitBurnHint ? burnHint : undefined}
+        >
           <span className="ebb-goal-stat-label">Today&apos;s burn target</span>
           <strong>{goal.burnTargetKcal.toLocaleString()} kcal</strong>
-          {burnHint && <span className="ebb-goal-stat-hint">{burnHint}</span>}
+          {burnHint && !omitBurnHint && (
+            <span className="ebb-goal-stat-hint cal-burn-target-detail">{burnHint}</span>
+          )}
         </div>
       )}
 
       {goal.direction === 'gain' && goal.maxEatKcal != null && !showCap && (
-        <div className="ebb-goal-stat">
+        <div className="ebb-goal-stat cal-burn-target-stat">
           <span className="ebb-goal-stat-label">Min eat today</span>
           <strong>{goal.maxEatKcal} kcal</strong>
         </div>

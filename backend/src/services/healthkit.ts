@@ -130,12 +130,27 @@ export async function upsertWearableMetrics(
 
   if (metrics.rawPayload && typeof metrics.rawPayload === 'object' && 'bodyMassKg' in metrics.rawPayload) {
     const bodyMass = (metrics.rawPayload as { bodyMassKg?: number }).bodyMassKg;
-    if (bodyMass != null) {
-      await query(
-        `INSERT INTO bodyweight_logs (user_id, logged_at, weight_kg, source)
-         VALUES ($1, $2, $3, $4)`,
-        [userId, metrics.metricDate, bodyMass, source]
+    const provider = (metrics.rawPayload as { provider?: string }).provider;
+    // WHOOP/Strava profile weight is not a daily log — never overwrite manual bodyweight history.
+    if (bodyMass != null && provider !== 'whoop' && provider !== 'strava') {
+      const existing = await queryOne<{ id: string }>(
+        `SELECT id FROM bodyweight_logs
+         WHERE user_id = $1 AND logged_at::date = $2::date AND source = $3
+         ORDER BY logged_at DESC LIMIT 1`,
+        [userId, metrics.metricDate, source]
       );
+      if (existing) {
+        await query(
+          `UPDATE bodyweight_logs SET weight_kg = $1, logged_at = $2 WHERE id = $3`,
+          [bodyMass, metrics.metricDate, existing.id]
+        );
+      } else {
+        await query(
+          `INSERT INTO bodyweight_logs (user_id, logged_at, weight_kg, source)
+           VALUES ($1, $2, $3, $4)`,
+          [userId, metrics.metricDate, bodyMass, source]
+        );
+      }
     }
   }
 }

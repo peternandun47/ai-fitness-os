@@ -9,6 +9,8 @@ import type {
   TrainingWeekDaySession,
 } from '../../lib/api';
 import { stripYearFromChartLabel } from '../../lib/string-utils';
+import { SectionToggle } from '../ui/SectionToggle';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { capitalizeWords, formatShortDate, formatWeekday, todayIso, weeklyDayToneClass, addDays } from './utils';
 
 function weekStartMonday(isoDate: string): string {
@@ -586,11 +588,15 @@ function WeekExerciseGrid({
   exercises,
   sessions,
   activities,
+  section,
+  mobileToggle,
 }: {
   weekStart: string;
   exercises: TrainingWeekDayExercise[];
   sessions: TrainingWeekDaySession[];
   activities: TrainingWeekActivity[];
+  section: 'strength' | 'activity';
+  mobileToggle: boolean;
 }) {
   const [expandedExercises, setExpandedExercises] = useState<Set<string>>(() => new Set());
 
@@ -612,10 +618,13 @@ function WeekExerciseGrid({
   }
 
   const dates = enumerateWeekDates(weekStart);
+  const showStrength = !mobileToggle || section === 'strength';
+  const showActivity = !mobileToggle || section === 'activity';
 
   return (
     <div className="trn-weekly-detail-root">
-      <div className="trn-weekly-detail-split">
+      <div className={`trn-weekly-detail-split${mobileToggle ? ' trn-weekly-detail-split-toggle' : ''}`}>
+        {showStrength && (
         <div className="trn-weekly-detail-strength">
           <div className="trn-weekly-strength-aligned" role="table">
             <div className="trn-weekly-strength-panel">
@@ -639,6 +648,8 @@ function WeekExerciseGrid({
             ))}
           </div>
         </div>
+        )}
+        {showActivity && (
         <div className="trn-weekly-detail-activity">
           <div className="trn-weekly-activity-aligned" role="table">
             <div className="trn-weekly-activity-panel">
@@ -661,6 +672,7 @@ function WeekExerciseGrid({
             ))}
           </div>
         </div>
+        )}
       </div>
     </div>
   );
@@ -705,6 +717,8 @@ export function TrainingWeeklyBreakdown({ weeks }: { weeks: TrainingWeekBucket[]
   const currentWeek = weekStartMonday(todayIso());
   const ordered = [...weeks].reverse();
   const [expandedWeek, setExpandedWeek] = useState<string | null>(currentWeek);
+  const mobileToggle = useMediaQuery('(max-width: 768px)');
+  const [section, setSection] = useState<'strength' | 'activity'>('strength');
 
   const toggleWeek = useCallback((weekStart: string, hasData: boolean) => {
     if (!hasData) return;
@@ -720,12 +734,25 @@ export function TrainingWeeklyBreakdown({ weeks }: { weeks: TrainingWeekBucket[]
   };
 
   return (
-    <div className="trn-weekly">
+    <div className={`trn-weekly${mobileToggle ? ` trn-weekly-section-${section}` : ''}`}>
       <header className="trn-weekly-head">
         <span className="trn-weekly-head-week">Week</span>
         <span className="trn-weekly-head-strength">Strength</span>
         <span className="trn-weekly-head-activity">Activity</span>
       </header>
+
+      {mobileToggle && (
+        <SectionToggle
+          className="trn-weekly-section-toggle"
+          ariaLabel="Weekly breakdown section"
+          value={section}
+          onChange={setSection}
+          options={[
+            { value: 'strength', label: 'Strength' },
+            { value: 'activity', label: 'Activity' },
+          ]}
+        />
+      )}
 
       <div className="trn-weekly-stack">
         {ordered.map((w) => {
@@ -771,8 +798,10 @@ export function TrainingWeeklyBreakdown({ weeks }: { weeks: TrainingWeekBucket[]
                       </span>
                     </span>
                   </span>
-                  <StrengthSummaryCells week={w} />
-                  <ActivitySummaryCells stats={activityStats} />
+                  {(!mobileToggle || section === 'strength') && <StrengthSummaryCells week={w} />}
+                  {(!mobileToggle || section === 'activity') && (
+                    <ActivitySummaryCells stats={activityStats} />
+                  )}
                 </div>
 
                 {isOpen && hasData && (
@@ -783,8 +812,12 @@ export function TrainingWeeklyBreakdown({ weeks }: { weeks: TrainingWeekBucket[]
                       exercises={w.dayExercises ?? []}
                       sessions={w.daySessions ?? []}
                       activities={weekActivities}
+                      section={section}
+                      mobileToggle={mobileToggle}
                     />
-                    <MuscleWeekGrid buckets={w.muscleBuckets} />
+                    {(!mobileToggle || section === 'strength') && (
+                      <MuscleWeekGrid buckets={w.muscleBuckets} />
+                    )}
                   </>
                 )}
               </div>

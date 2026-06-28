@@ -106,6 +106,8 @@
 
   --z-sidebar: 100;
   --z-fab: 200;
+  --mobile-header-h: 3.25rem;
+  --mobile-drawer-w: 17.5rem;
 }
 
 [data-theme="dark"] {

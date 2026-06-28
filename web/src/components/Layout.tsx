@@ -1,16 +1,9 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useEffect, useState, type ComponentType } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { getSidebarCollapsed, setSidebarCollapsed } from '../lib/sidebar';
 import { getStoredTheme, resolveTheme, setTheme, type Theme } from '../lib/theme';
+import { getMobilePageTitle, NAV_SECTIONS } from '../lib/nav';
 import {
-  IconToday,
-  IconChat,
-  IconFood,
-  IconWorkout,
-  IconRun,
-  IconProgress,
-  IconProfile,
-  IconSettings,
   IconMoon,
   IconSun,
   IconSidebarCollapse,
@@ -18,50 +11,17 @@ import {
 } from './Icons';
 import { BrandLogo } from './BrandLogo';
 import { SidebarAuth } from './auth/SidebarAuth';
+import { MobileHeader } from './MobileHeader';
+import { MobileSideNav } from './MobileSideNav';
 import { APP_NAME, APP_TAGLINE } from '../lib/brand';
-
-type NavItem = {
-  to: string;
-  label: string;
-  Icon: ComponentType;
-  primary?: boolean;
-};
-
-const NAV_SECTIONS: Array<{ id: string; title: string; items: NavItem[] }> = [
-  {
-    id: 'daily',
-    title: 'Daily',
-    items: [
-      { to: '/today', label: 'Today', Icon: IconToday },
-      { to: '/chat', label: 'Coach', Icon: IconChat, primary: true },
-    ],
-  },
-  {
-    id: 'track',
-    title: 'Track',
-    items: [
-      { to: '/food', label: 'Nutrition', Icon: IconFood },
-      { to: '/workout', label: 'Training', Icon: IconWorkout },
-      { to: '/running', label: 'Running', Icon: IconRun },
-      { to: '/progress', label: 'Progress', Icon: IconProgress },
-    ],
-  },
-  {
-    id: 'you',
-    title: 'You',
-    items: [
-      { to: '/profile', label: 'Profile', Icon: IconProfile },
-      { to: '/settings', label: 'Settings', Icon: IconSettings },
-    ],
-  },
-];
 
 export default function Layout() {
   const location = useLocation();
   const [resolvedDark, setResolvedDark] = useState(resolveTheme(getStoredTheme()) === 'dark');
   const [sidebarCollapsed, setSidebarCollapsedState] = useState(getSidebarCollapsed);
-  const showCoachFab = location.pathname !== '/chat';
+  const [navOpen, setNavOpen] = useState(false);
   const themeLabel = resolvedDark ? 'Light mode' : 'Dark mode';
+  const mobileTitle = getMobilePageTitle(location.pathname);
 
   useEffect(() => {
     const onThemeChange = () => setResolvedDark(resolveTheme(getStoredTheme()) === 'dark');
@@ -75,6 +35,10 @@ export default function Layout() {
     return () => window.removeEventListener('sidebar-change', onSidebarChange);
   }, []);
 
+  useEffect(() => {
+    setNavOpen(false);
+  }, [location.pathname]);
+
   const toggleTheme = () => {
     const next: Theme = resolvedDark ? 'light' : 'dark';
     setTheme(next);
@@ -86,6 +50,9 @@ export default function Layout() {
     setSidebarCollapsedState(next);
     setSidebarCollapsed(next);
   };
+
+  const closeNav = useCallback(() => setNavOpen(false), []);
+  const openNav = useCallback(() => setNavOpen(true), []);
 
   return (
     <div className={`app-shell${sidebarCollapsed ? ' app-shell-sidebar-collapsed' : ''}`}>
@@ -154,16 +121,18 @@ export default function Layout() {
         </div>
       </aside>
 
+      <MobileHeader title={mobileTitle} onOpenNav={openNav} hiddenOnToday />
+
       <main className="main-content">
-        <Outlet />
+        <Outlet context={{ openNav }} />
       </main>
 
-      {showCoachFab && (
-        <Link to="/chat" className="coach-fab" aria-label="Open coach">
-          <IconChat />
-          <span>Coach</span>
-        </Link>
-      )}
+      <MobileSideNav
+        open={navOpen}
+        onClose={closeNav}
+        resolvedDark={resolvedDark}
+        onToggleTheme={toggleTheme}
+      />
     </div>
   );
 }

@@ -4466,3 +4466,347 @@
   .trn-history-link { grid-template-columns: 44px 1fr auto; gap: 0.65rem; }
   .trn-history-bars { max-width: 100%; }
 }
+
+/* —— Mobile (aligned with app shell @768px) —— */
+@media (max-width: 768px) {
+  .trn-page {
+    gap: 0.55rem;
+    padding-bottom: 1.25rem;
+  }
+
+  .trn-header {
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0;
+  }
+
+  .trn-header-main {
+    gap: 0.4rem;
+  }
+
+  .trn-header-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .trn-header-title-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+  }
+
+  .trn-header-week {
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .trn-header-date {
+    align-self: flex-start;
+  }
+
+  .trn-header-chip {
+    font-size: 0.68rem;
+  }
+
+  .trn-header-meta {
+    font-size: 0.76rem;
+  }
+
+  .trn-header-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 0.35rem;
+    padding-bottom: 0.1rem;
+  }
+
+  .trn-header-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .trn-quick-action {
+    flex: 0 0 auto;
+    min-height: 2.35rem;
+    padding: 0.38rem 0.65rem;
+    font-size: 0.78rem;
+  }
+
+  .trn-hero-inner {
+    padding: 1rem 0.95rem;
+  }
+
+  .trn-wow-label {
+    font-size: 0.68rem;
+  }
+
+  .trn-coach-readiness,
+  .trn-coach-insight {
+    font-size: 0.84rem;
+  }
+
+  .trn-panel-tabs {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .trn-panel-tab {
+    font-size: 0.78rem;
+    padding: 0.45rem 0.7rem;
+  }
+
+  .trn-page .ui-panel-head {
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .trn-page .ui-panel-body {
+    padding: 0.85rem 0.9rem 1rem;
+  }
+
+  .trn-volume-bars-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -0.2rem;
+    padding: 0 0.2rem 0.15rem;
+    scrollbar-width: none;
+  }
+
+  .trn-volume-bars-wrap::-webkit-scrollbar {
+    display: none;
+  }
+
+  .trn-volume-bars {
+    min-width: 20rem;
+  }
+
+  .trn-volume-day {
+    font-size: 0.64rem;
+  }
+
+  .trn-volume-value {
+    font-size: 0.72rem;
+  }
+
+  .trn-weekly-head {
+    display: none;
+  }
+
+  .trn-weekly-section-strength {
+    --trn-weekly-grid:
+      minmax(2.65rem, 0.75fr) minmax(2.35rem, 0.9fr) minmax(0, 1.42fr) minmax(1.85rem, 0.55fr)
+      minmax(2.35rem, 0.74fr);
+    --trn-weekly-strength-grid:
+      minmax(2.85rem, 0.72fr) minmax(2.35rem, 0.82fr) minmax(0, 1.28fr) minmax(1.75rem, 0.52fr)
+      minmax(2.2rem, 0.62fr) minmax(2.35rem, 0.68fr);
+    --trn-weekly-activity-grid:
+      minmax(2rem, 0.48fr) minmax(0, 1.3fr) minmax(2.35rem, 0.78fr) minmax(2.2rem, 0.68fr);
+  }
+
+  .trn-weekly-section-activity {
+    --trn-weekly-grid:
+      minmax(2.65rem, 0.75fr) minmax(1.75rem, 0.38fr) minmax(0, 1.42fr) minmax(2.35rem, 0.84fr)
+      minmax(2.35rem, 0.74fr);
+    --trn-weekly-strength-grid:
+      minmax(2.85rem, 0.72fr) minmax(2.35rem, 0.82fr) minmax(0, 1.28fr) minmax(1.75rem, 0.52fr)
+      minmax(2.2rem, 0.62fr) minmax(2.35rem, 0.68fr);
+    --trn-weekly-activity-grid:
+      minmax(2rem, 0.48fr) minmax(0, 1.3fr) minmax(2.35rem, 0.78fr) minmax(2.2rem, 0.68fr);
+  }
+
+  .trn-weekly-section-strength .ui-section-toggle-btn.is-active {
+    color: var(--trn-accent-bright, #60a5fa);
+  }
+
+  .trn-weekly-section-activity .ui-section-toggle-btn.is-active {
+    color: #34d399;
+  }
+
+  .trn-weekly[class*='trn-weekly-section-'] .trn-weekly-block {
+    overflow-x: visible;
+  }
+
+  .trn-weekly[class*='trn-weekly-section-'] .trn-weekly-block::after {
+    display: none;
+  }
+
+  .trn-weekly {
+    --trn-weekly-week-w: minmax(3.1rem, 0.82fr);
+    --trn-weekly-vol-w: minmax(2.45rem, 0.88fr);
+    --trn-weekly-sess-w: minmax(0, 1.35fr);
+    --trn-weekly-sets-w: minmax(1.9rem, 0.58fr);
+    --trn-weekly-time-w: minmax(2.4rem, 0.72fr);
+    --trn-weekly-top-w: minmax(2.35rem, 0.68fr);
+    --trn-weekly-act-day-w: minmax(2rem, 0.42fr);
+    --trn-weekly-act-w: minmax(0, 1.32fr);
+    --trn-weekly-act-dist-w: minmax(2.4rem, 0.82fr);
+    --trn-weekly-act-time-w: minmax(2.4rem, 0.72fr);
+    --trn-weekly-col-gap: 0.28rem;
+    --trn-weekly-pad-x: 0.35rem;
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .trn-weekly[class*='trn-weekly-section-'] .trn-weekly-sheet {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .trn-weekly-cell {
+    padding: 0.42rem 0.2rem;
+    font-size: 0.78rem;
+  }
+
+  .trn-weekly-cell-week {
+    padding-left: 0.15rem;
+    padding-right: 0.1rem;
+  }
+
+  .trn-weekly-date {
+    font-size: 0.86rem;
+  }
+
+  .trn-weekly-vital-value {
+    font-size: 0.92rem;
+  }
+
+  .trn-weekly-vital-label {
+    font-size: 0.58rem;
+  }
+
+  .trn-weekly-toggle-vital {
+    min-height: 2.85rem;
+    padding-top: 0.3rem;
+    padding-bottom: 0.45rem;
+  }
+
+  .trn-weekly-exercise-name,
+  .trn-weekly-col-act {
+    min-width: 0;
+  }
+
+  .trn-weekly-exercise-link,
+  .trn-weekly-td-link {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+    font-size: 0.78rem;
+  }
+
+  .trn-weekly-exercise-metric,
+  .trn-weekly-activity-metric {
+    font-size: 0.76rem;
+  }
+
+  .trn-weekly-th {
+    font-size: 0.56rem;
+    padding-left: 0.15rem;
+    padding-right: 0.15rem;
+  }
+
+  .trn-weekly-sheet {
+    min-width: 0;
+    padding: 0.6rem var(--trn-weekly-pad-x);
+  }
+
+  .trn-weekly-detail-split-toggle {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .trn-weekly-detail-split-toggle .trn-weekly-detail-activity {
+    border-left: none;
+    padding-left: 0;
+    border-top: none;
+    padding-top: 0;
+  }
+
+  .trn-weekly-block::after {
+    display: none;
+  }
+
+  .trn-weekly-vital-label {
+    font-size: 0.58rem;
+  }
+
+  .trn-weekly[class*='trn-weekly-section-'] .trn-weekly-strength-aligned,
+  .trn-weekly[class*='trn-weekly-section-'] .trn-weekly-activity-aligned {
+    width: 100%;
+  }
+
+  .trn-weekly-section-activity .trn-weekly-col-day:empty {
+    padding: 0;
+    min-width: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .trn-weekly-strength-panel,
+  .trn-weekly-activity-panel {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .trn-muscle-compare-head,
+  .trn-muscle-compare-row {
+    grid-template-columns: minmax(4.5rem, 1.2fr) repeat(3, minmax(2.75rem, 1fr));
+    gap: 0.3rem;
+  }
+
+  .trn-muscle-progress-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .trn-row {
+    grid-template-columns: 2.75rem 1fr;
+    gap: 0.5rem;
+  }
+
+  .trn-row-summary {
+    padding: 0.7rem 0.75rem;
+    gap: 0.5rem;
+  }
+
+  .trn-row-name {
+    font-size: 0.92rem;
+  }
+
+  .trn-feed-panel-summary {
+    padding: 0.75rem 0.85rem;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .trn-bento-coach .macro-bar-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
+
+  .trn-composer-kbd {
+    display: none;
+  }
+
+  .trn-composer-input {
+    font-size: 16px;
+  }
+
+  .trn-composer-send {
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -1,5 +1,6 @@
 import { titleCaseWords, underscoreToSpace } from '@ai-fitness-os/shared';
 import { query, queryOne } from '../db/client';
+import { resolveLatestWeightKg } from './ledger';
 import { getUserTimezone, resolveAthleteLocalDate } from '../utils/athlete-date';
 import { localDateInTimezone, toIsoDateString } from '../utils/dates';
 
@@ -118,7 +119,7 @@ export async function buildProfileTimeline(
     ),
     query<{ weight_kg: string; logged_at: string; source: string }>(
       `SELECT weight_kg, logged_at, source FROM bodyweight_logs
-       WHERE user_id = $1 AND logged_at::date >= $2::date
+       WHERE user_id = $1 AND logged_at::date >= $2::date AND source = 'manual'
        ORDER BY logged_at DESC`,
       [userId, rangeStart]
     ),
@@ -296,7 +297,7 @@ export async function buildProfileTimeline(
 
   const dedupedInRange = deduped.filter((e) => e.date.slice(0, 10) >= rangeStart);
 
-  const currentWeightKg = weightsAsc.length > 0 ? weightsAsc[weightsAsc.length - 1].kg : null;
+  const currentWeightKg = await resolveLatestWeightKg(userId, today);
   const targetWeightKg = activeGoal?.target_weight_kg != null ? Number(activeGoal.target_weight_kg) : null;
   const phaseStart = activeGoal?.start_date ? toIsoDateString(activeGoal.start_date) : null;
   const startWeight = resolvePhaseStartWeight(weightsAsc, phaseStart);

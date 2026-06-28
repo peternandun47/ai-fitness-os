@@ -456,6 +456,44 @@ export async function logBodyweight(userId: string, weightKg: number, isFasted =
   await query('UPDATE daily_logs SET morning_weight_kg = $1 WHERE id = $2', [weightKg, dailyLog.id]);
 }
 
+/** Priority for current weight — exported for tests. */
+export function pickLatestWeightKg(
+  todayManual: number | null | undefined,
+  morningWeight: number | null | undefined,
+  priorManual: number | null | undefined
+): number | null {
+  if (todayManual != null) return todayManual;
+  if (morningWeight != null) return morningWeight;
+  if (priorManual != null) return priorManual;
+  return null;
+}
+
+/** Manual / daily-log weight for goals — carries forward until user logs again (ignores WHOOP profile spam). */
+export async function resolveLatestWeightKg(userId: string, asOfDate: string): Promise<number | null> {
+  const todayManual = await queryOne<{ weight_kg: number }>(
+    `SELECT weight_kg FROM bodyweight_logs
+     WHERE user_id = $1 AND logged_at::date = $2::date AND source = 'manual'
+     ORDER BY logged_at DESC LIMIT 1`,
+    [userId, asOfDate]
+  );
+  const morning = await queryOne<{ morning_weight_kg: number | null }>(
+    `SELECT morning_weight_kg FROM daily_logs WHERE user_id = $1 AND log_date = $2`,
+    [userId, asOfDate]
+  );
+  const priorManual = await queryOne<{ weight_kg: number }>(
+    `SELECT weight_kg FROM bodyweight_logs
+     WHERE user_id = $1 AND source = 'manual' AND logged_at::date <= $2::date
+     ORDER BY logged_at DESC LIMIT 1`,
+    [userId, asOfDate]
+  );
+
+  return pickLatestWeightKg(
+    todayManual ? Number(todayManual.weight_kg) : null,
+    morning?.morning_weight_kg != null ? Number(morning.morning_weight_kg) : null,
+    priorManual ? Number(priorManual.weight_kg) : null
+  );
+}
+
 export async function getTodayState(userId: string, date: string) {
   const dailyLog = await queryOne<{
     id: string;
@@ -507,9 +545,13 @@ export async function getTodayState(userId: string, date: string) {
   }>('SELECT base_calories_kcal, base_protein_g, leg_day_calorie_bump, sports FROM user_profile_constraints WHERE user_id = $1', [userId]);
 
   const weights = await query<{ weight_kg: number; logged_at: string }>(
-    `SELECT weight_kg, logged_at FROM bodyweight_logs WHERE user_id = $1 ORDER BY logged_at DESC LIMIT 14`,
+    `SELECT weight_kg, logged_at FROM bodyweight_logs
+     WHERE user_id = $1 AND source = 'manual'
+     ORDER BY logged_at DESC LIMIT 14`,
     [userId]
   );
+
+  const latestWeightKg = await resolveLatestWeightKg(userId, date);
 
   const yesterdayStr = addDaysIso(date, -1);
 
@@ -527,6 +569,7 @@ export async function getTodayState(userId: string, date: string) {
     injuries,
     profile,
     weights: weights.map((w) => ({ date: new Date(w.logged_at), kg: Number(w.weight_kg) })),
+    latestWeightKg,
     yesterdayWorkout,
   };
 }

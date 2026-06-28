@@ -615,7 +615,7 @@ export async function buildAthleteContext(
   }));
 
   const weightTrend = weightTrendKgPerWeek(state.weights);
-  const latestWeight = state.weights[0]?.kg ?? null;
+  const latestWeight = state.latestWeightKg ?? state.weights[0]?.kg ?? null;
   const topSoreness = Object.entries(state.soreness)
     .filter(([, v]) => v > 0)
     .sort((a, b) => b[1] - a[1])
