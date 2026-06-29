@@ -1,16 +1,18 @@
 # Apex
 
-**Train · Fuel · Recover.** AI coaching, nutrition, and wearable-aware training.
+**Train · Fuel · Recover.** Reach your apex with a coach on your live numbers.
 
-A chat-first fitness OS with a structured ledger and deterministic data layer. WHOOP, Strava, meals, lifts, and injuries feed one athlete snapshot. The LLM coaches on top of real numbers, not guessed macros.
+Apex connects WHOOP, Strava, meals, lifts, and injuries into one athlete snapshot. The ledger holds the math. The coach reads your day and helps you decide what to train, eat, and recover.
 
 ## What's new in v1.2
 
-**Login & sessions** — Google OAuth sign-in on web, persistent sessions, and onboarding gate so new athletes land in the right flow.
+**Auth & landing:** Google OAuth and magic-link email sign-in, persistent sessions, guest upgrade, and a public landing page with link previews (Open Graph) for sharing.
 
-**Training UI** — Weekly strength view rebuilt: logged lifts and WHOOP gym time merged cleanly, strength vs cardio split (time in Strength totals, not Activity), aligned column headers, and a wider exercise column for long lift names.
+**Profile & goals:** Weight logging separated from plan saves, calendar dates that stay put, and a 3-month progress timeline with a vertical weight axis.
 
-**Coach logging** — Natural-language food and workout logging through chat is much more reliable: structured diary actions, wearable session linking, and richer training-day context for the coach.
+**Training UI:** Weekly strength view rebuilt: logged lifts and WHOOP gym time merged cleanly, strength vs cardio split (time in Strength totals, not Activity), aligned column headers, and a wider exercise column for long lift names.
+
+**Coach logging:** Natural-language food and workout logging through chat is much more reliable: structured diary actions, wearable session linking, and richer training-day context for the coach.
 
 ## What you get
 
@@ -18,22 +20,23 @@ A chat-first fitness OS with a structured ledger and deterministic data layer. W
 
 | Area | Features |
 |------|----------|
-| **Auth** | Google OAuth, session bootstrap, onboarding gate |
+| **Landing** | Public home at `/`, product story, integrations strip, OG/Twitter preview image |
+| **Auth** | Google OAuth, magic-link email (Resend), guest sessions, onboarding gate |
 | **Today** | Recovery-aware brief, WHOOP readiness, energy balance, calorie burn breakdown, HR zones (Z1–3 vs Z4–5), training activity feed with expandable full detail |
 | **Coach chat** | Streaming replies, history bootstrap, context-aware triage, food/workout logging via natural language |
 | **Training** | Weekly strength breakdown (logged lifts + WHOOP time), day view with load hero, merged WHOOP + Strava + logged sessions, lift set detail, coach log panel, exercise history, history |
 | **Running** | Strava dashboard: volume, PRs, weekly breakdown, coach insights, 30/90/180-day ranges |
 | **Nutrition** | Day view with macros, meal history, LLM day insights |
-| **Profile** | Targets, weight timeline, profile coach chat with durable memory |
+| **Profile** | Targets, weight timeline (3-month scrubber), profile coach chat with durable memory |
 | **Settings** | WHOOP + Strava OAuth, sync controls, integration status |
 
-**Routes:** `/today` · `/chat` · `/food` · `/workout` · `/running` · `/profile` · `/settings` · `/progress`
+**Routes:** `/` · `/login` · `/today` · `/chat` · `/food` · `/workout` · `/running` · `/profile` · `/settings` · `/progress`
 
 ### Mobile app (Expo, companion MVP)
 
 Six tabs: Today, Chat, Food, Workout, Progress, Settings. Focused on logging and coach chat.
 
-- Uses demo auth (`POST /auth/session` on web uses a persistent anonymous user)
+- Uses demo auth (`POST /auth/guest` on web creates an anonymous session you can later link to email or Google)
 - No WHOOP/Strava UI, running dashboard, or enriched activity detail yet
 - See `mobile/.env.example` for `EXPO_PUBLIC_API_URL`
 
@@ -43,7 +46,8 @@ Postgres is the source of truth. The LLM routes, reasons, and writes diary actio
 
 - **Wearables:** WHOOP (recovery, strain, sleep, workouts, HR zones) and Strava (runs, rides, pace, distance) sync into the same snapshot
 - **Dedup:** WHOOP walks excluded from cardio totals when Strava is connected; Strava/WHOOP sessions matched to avoid double-counting; logged lifts absorb WHOOP gym duration without duplicate rows
-- **216+ tests** across backend workspaces (vitest)
+- **Weight:** Manual weigh-ins drive goals and Today; wearable profile weight is not written into your log
+- **225+ tests** across backend workspaces (vitest)
 
 ## Repo layout
 
@@ -81,9 +85,9 @@ copy backend\.env.example backend\.env
 
 Set at minimum in `backend/.env`:
 
-- `DATABASE_URL` — Postgres connection string
-- `OPENAI_API_KEY` — enables coach, triage, parsers
-- `OPENAI_MODEL`, `OPENAI_FAST_MODEL`, `OPENAI_COACH_MODEL` — see [Environment variables](#environment-variables)
+- `DATABASE_URL`: Postgres connection string
+- `OPENAI_API_KEY`: enables coach, triage, parsers
+- `OPENAI_MODEL`, `OPENAI_FAST_MODEL`, `OPENAI_COACH_MODEL`: see [Environment variables](#environment-variables)
 
 ```powershell
 # One-time DB setup
@@ -132,10 +136,15 @@ Templates: `backend/.env.example` (API) and `mobile/.env.example` (Expo). Do not
 |----------|-------|
 | `DATABASE_URL` | Reference from Railway Postgres plugin |
 | `NODE_ENV` | `production` |
-| `APP_URL` | Public HTTPS origin, e.g. `https://your-app.up.railway.app` |
+| `APP_URL` | Public HTTPS origin, e.g. `https://your-app.up.railway.app`. Used for OAuth redirects, CORS, and link preview meta tags |
+| `AUTH_TOKEN_SECRET` | `openssl rand -hex 32`. Signs session cookies and magic links |
 | `WHOOP_TOKEN_ENCRYPTION_KEY` | `openssl rand -hex 32`. Required in prod for WHOOP tokens |
 
 Also set WHOOP/Strava OAuth credentials with **production** redirect URIs pointing at your API host (`…/api/wearables/whoop/callback`, etc.).
+
+For Google sign-in on the web app, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on Railway (redirect: `https://your-app/api/auth/google/callback`).
+
+For magic-link email, set `RESEND_API_KEY` and `EMAIL_FROM` (see comments in `backend/.env.example`).
 
 ### Optional
 
@@ -173,12 +182,12 @@ Product definition: **[docs/PRODUCT_SCOPE.md](docs/PRODUCT_SCOPE.md)**.
 | `GET` | `/api/training/day` | Training day with enriched activity detail |
 | `GET` | `/api/running` | Running dashboard |
 
-Send `X-User-Id` in production (see `NODE_ENV` in `.env.example`). Web uses Google OAuth or `POST /api/auth/session` for dev sessions.
+Web auth uses HTTP-only session cookies (`POST /api/auth/guest`, Google OAuth, magic link). In production, authenticated routes also accept `X-User-Id` as a fallback for API clients.
 
 ## Version history
 
 | Version | Highlights |
 |---------|------------|
-| **1.2** | Google login, weekly training UI (WHOOP + logged merge), coach logging improvements |
+| **1.2** | Google + magic-link auth, landing page & link previews, profile/timeline polish, weekly training UI, coach logging improvements |
 | **1.1** | Strava narratives, onboarding gate, coach eval framework |
 | **1.0** | WHOOP/Strava sync, training dashboard, chat-first coach |

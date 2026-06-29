@@ -455,15 +455,45 @@
   color: var(--text-primary);
 }
 
+.landing-hero-eyebrow {
+  display: inline-flex;
+  margin: 0 0 0.85rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--accent-text);
+}
+
 .landing-hero-title-accent {
   background: linear-gradient(120deg, var(--accent-text) 0%, #5dffb0 45%, var(--metric-calories) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  filter: drop-shadow(0 0 22px color-mix(in srgb, var(--accent) 35%, transparent));
 }
 
-.landing-hero-eyebrow {
-  margin: 0 0 0.5rem;
+.landing-hero-lead {
+  margin: 0.75rem 0 0;
+  max-width: 26ch;
+  font-family: var(--font-display);
+  font-size: clamp(var(--text-md), 2vw, 1.2rem);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.landing-hero-sub {
+  margin: 1rem 0 0;
+  max-width: 44ch;
+  font-size: clamp(var(--text-sm), 1.8vw, var(--text-md));
+  line-height: 1.65;
+  color: var(--text-secondary);
 }
 
 .landing-hero-rotate-wrap {
@@ -509,20 +539,13 @@
 .landing-hero-stagger-2 { animation-delay: 0.2s; }
 .landing-hero-stagger-3 { animation-delay: 0.28s; }
 .landing-hero-stagger-4 { animation-delay: 0.36s; }
+.landing-hero-stagger-5 { animation-delay: 0.44s; }
 
 @keyframes landing-hero-in {
   to {
     opacity: 1;
     transform: translateY(0);
   }
-}
-
-.landing-hero-sub {
-  margin: 1.1rem 0 0;
-  font-size: clamp(var(--text-sm), 1.8vw, var(--text-md));
-  line-height: 1.6;
-  color: var(--text-secondary);
-  max-width: 36ch;
 }
 
 .landing-hero-ctas {
@@ -849,9 +872,10 @@
 .landing-bento-card {
   padding: 1.25rem 1.35rem;
   border-radius: var(--radius-lg);
-  background: var(--glass-bg);
+  background: color-mix(in srgb, var(--glass-bg) 88%, transparent);
   border: 1px solid var(--border-subtle);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -859,7 +883,10 @@
   overflow: hidden;
   --spot-x: 50%;
   --spot-y: 50%;
-  transition: border-color var(--duration-normal), transform var(--duration-normal), box-shadow var(--duration-normal);
+  transition:
+    border-color var(--duration-normal),
+    transform var(--duration-normal) var(--ease-out),
+    box-shadow var(--duration-normal);
 }
 
 .landing-bento-card::before {
@@ -1231,7 +1258,9 @@
 .landing-coach-band {
   max-width: none;
   padding: clamp(3rem, 8vw, 5rem) max(4vw, calc((100vw - 1200px) / 2));
-  background: linear-gradient(135deg, rgba(45, 212, 191, 0.08) 0%, var(--surface-1) 50%);
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(45, 212, 191, 0.12), transparent 62%),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 4%, transparent), var(--surface-1) 38%);
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -1246,12 +1275,15 @@
 }
 
 .landing-coach-kicker {
-  margin: -0.25rem 0 0;
+  margin: -0.15rem 0 0;
   font-family: var(--font-display);
-  font-size: clamp(1rem, 2vw, 1.15rem);
+  font-size: clamp(1.05rem, 2.2vw, 1.35rem);
   font-weight: 650;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
+  letter-spacing: -0.025em;
+  background: linear-gradient(90deg, var(--text-primary), color-mix(in srgb, var(--accent-text) 70%, var(--text-primary)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .landing-coach-quote-card {

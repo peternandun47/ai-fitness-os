@@ -25,7 +25,7 @@ const TESTIMONIALS: Testimonial[] = [
   {
     id: 'elena',
     quote:
-      'Today is the only screen I open before coffee. Recovery, protein gap, and what to do about it, all in one place.',
+      'Today is the only screen I open before coffee. Recovery, protein gap, and what to do about both, all in one place.',
     name: 'Elena R.',
     role: 'WHOOP member · office worker',
   },

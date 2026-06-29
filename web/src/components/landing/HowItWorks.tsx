@@ -14,7 +14,7 @@ const STEPS = [
   {
     n: '03',
     title: 'Coach adapts daily',
-    copy: 'Today shows rings, verdict, and a brief. Chat when you need a second opinion.',
+    copy: 'Today shows your rings, verdict, and brief. Chat when you want a second opinion.',
   },
 ];
 

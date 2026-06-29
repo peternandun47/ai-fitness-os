@@ -34,23 +34,23 @@ export function CoachHighlight({ onGetStarted, starting }: { onGetStarted: () =>
       ref={ref}
     >
       <div className="landing-coach-inner">
-        <p className="landing-eyebrow">Why even an AI coach</p>
-        <p className="landing-coach-kicker">Real-time data · real-time decisions</p>
+        <p className="landing-eyebrow">Built for decision days</p>
+        <p className="landing-coach-kicker">Fresh numbers. Clear calls.</p>
 
         <figure className="landing-coach-quote-card">
           <blockquote className="landing-coach-quote">
             &ldquo;You&apos;re 420 kcal and 82g protein from target with 78% recovery. Push upper today,
-            but cap RPE on compounds if quads still feel yesterday&apos;s run.&rdquo;
+            but ease off compounds if quads still feel yesterday&apos;s run.&rdquo;
           </blockquote>
         </figure>
 
         <div className="landing-coach-value">
           <p className="landing-coach-note">
-            Great coaches build trust over seasons. Apex keeps today&apos;s picture current so your call
-            matches <em>right now</em>, not last check-in.
+            Great coaches earn trust over seasons. Apex keeps today current so your call matches{' '}
+            <em>right now</em>, not your last check-in.
           </p>
           <p className="landing-coach-note-foot">
-            Complements judgment and rapport. Does not replace them.
+            Supports your judgment. Does not replace a real relationship.
           </p>
 
           <ul className="landing-coach-chips" aria-label="How Apex coaches">

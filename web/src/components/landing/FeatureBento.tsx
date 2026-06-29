@@ -34,7 +34,7 @@ export function FeatureBento() {
         <p className="landing-eyebrow">Three pillars</p>
         <h2 className="landing-section-title">Train · Fuel · Recover</h2>
         <p className="landing-section-sub">
-          Everything on Today is built around the decisions you make each morning, not vanity charts.
+          Today is built around the calls you make each morning, not charts you never open.
         </p>
       </header>
 
@@ -59,7 +59,7 @@ export function FeatureBento() {
           </div>
           <h3 className="landing-bento-title">Coach</h3>
           <p className="landing-bento-copy">
-            Ask anything. Context comes from your ledger, like macros, strain, soreness, and injuries. Not guesses.
+            Ask anything. It reads your ledger: macros, strain, soreness, injuries. No guessing.
           </p>
         </article>
       </div>

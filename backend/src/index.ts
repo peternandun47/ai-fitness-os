@@ -10,8 +10,10 @@ import { startWhoopPolling } from './services/whoop-poll';
 import { startStravaPolling } from './services/strava-poll';
 import { APP_NAME } from './config/brand';
 import { isLlmConfigured, llmModel } from './services/llm-config';
+import { sendSpaIndex } from './serve-spa';
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3001;
 const appUrl = process.env.APP_URL?.replace(/\/$/, '');
 
@@ -57,8 +59,7 @@ if (hasWebBuild) {
   );
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.sendFile(path.join(webDist, 'index.html'));
+    sendSpaIndex(req, res, webDist, appUrl);
   });
   console.log('Serving web UI from /web/dist');
 } else {

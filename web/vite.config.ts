@@ -1,18 +1,29 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const appBaseUrl = (env.VITE_APP_URL ?? env.APP_URL ?? 'http://localhost:5173').replace(/\/$/, '');
+
+  return {
   plugins: [
     react(),
+    {
+      name: 'apex-og-base-url',
+      transformIndexHtml(html, ctx) {
+        if (ctx.bundle) return html;
+        return html.replaceAll('__APP_BASE_URL__', appBaseUrl);
+      },
+    },
     VitePWA({
       registerType: 'prompt',
-      includeAssets: ['favicon.png', 'branding/apex-icon.png', 'branding/apex-icon-512.png'],
+      includeAssets: ['favicon.png', 'branding/apex-icon.png', 'branding/apex-icon-512.png', 'branding/og-image.png'],
       manifest: {
         name: 'Apex · Train · Fuel · Recover',
         short_name: 'Apex',
         description:
-          'Your fitness operating system. Connect WHOOP and Strava, log meals and training, and get a daily cockpit with an AI coach grounded in your data.',
+          'Reach your apex with a coach on your live numbers. Connect WHOOP and Strava, log meals and training, and get a daily plan built from your data.',
         theme_color: '#050608',
         background_color: '#090b10',
         display: 'standalone',
@@ -80,4 +91,5 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
   },
+};
 });
