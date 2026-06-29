@@ -4,6 +4,7 @@ import type { AuthenticatedRequest } from './session-auth';
 
 const PUBLIC_PATHS = new Set([
   '/health',
+  '/meta/link-preview',
   '/auth/guest',
   '/auth/session',
   '/auth/demo',

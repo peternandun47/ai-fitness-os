@@ -13,14 +13,24 @@ function loadIndexTemplate(webDist: string): string {
   return cachedTemplate;
 }
 
+/** Normalize configured public origin (APP_URL, Railway domain, or request host). */
 export function resolveAppBaseUrl(req: Request, configuredAppUrl?: string): string {
   const configured = configuredAppUrl?.replace(/\/$/, '');
   if (configured) return configured;
+
+  const railway = process.env.RAILWAY_PUBLIC_DOMAIN?.trim();
+  if (railway) {
+    const host = railway.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    return `https://${host}`;
+  }
+
   const host = req.get('host');
   if (!host) return 'http://localhost:5173';
   const proto = req.get('x-forwarded-proto')?.split(',')[0]?.trim() || req.protocol;
   return `${proto}://${host}`;
 }
+
+export const OG_IMAGE_PATH = '/branding/og-image.jpg';
 
 export function renderSpaIndex(req: Request, webDist: string, configuredAppUrl?: string): string {
   const base = resolveAppBaseUrl(req, configuredAppUrl);

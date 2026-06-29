@@ -53,6 +53,8 @@ if (hasWebBuild) {
           base.endsWith('.webmanifest');
         if (noStore) {
           res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        } else if (base === 'og-image.jpg' || base === 'og-image.png') {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
         }
       },
     })

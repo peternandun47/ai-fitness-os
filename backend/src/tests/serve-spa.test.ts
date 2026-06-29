@@ -18,4 +18,16 @@ describe('serve-spa', () => {
     } as never;
     expect(resolveAppBaseUrl(req)).toBe('https://apex.example.com');
   });
+
+  it('resolveAppBaseUrl falls back to RAILWAY_PUBLIC_DOMAIN', () => {
+    const prev = process.env.RAILWAY_PUBLIC_DOMAIN;
+    process.env.RAILWAY_PUBLIC_DOMAIN = 'my-app.up.railway.app';
+    try {
+      const req = { get: () => undefined, protocol: 'http' } as never;
+      expect(resolveAppBaseUrl(req)).toBe('https://my-app.up.railway.app');
+    } finally {
+      if (prev === undefined) delete process.env.RAILWAY_PUBLIC_DOMAIN;
+      else process.env.RAILWAY_PUBLIC_DOMAIN = prev;
+    }
+  });
 });

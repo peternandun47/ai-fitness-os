@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { resolveAppBaseUrl, OG_IMAGE_PATH } from '../serve-spa';
 import express from 'express';
 import { parseLogMealPayload, type LogMealPayload } from '@ai-fitness-os/shared';
 import { v4 as uuidv4 } from 'uuid';
@@ -111,6 +112,27 @@ router.get('/health', (_req, res) => {
       configured: llmConfigured,
       model: llmConfigured ? llmModel() : null,
     },
+  });
+});
+
+/** Debug link-preview meta (WhatsApp/Telegram crawlers read og:* tags on the HTML root). */
+router.get('/meta/link-preview', (req, res) => {
+  const configuredAppUrl = process.env.APP_URL?.replace(/\/$/, '');
+  const base = resolveAppBaseUrl(req, configuredAppUrl);
+  const imageUrl = `${base}${OG_IMAGE_PATH}`;
+  res.json({
+    ok: true,
+    baseUrl: base,
+    pageUrl: `${base}/`,
+    imageUrl,
+    imagePath: OG_IMAGE_PATH,
+    configuredAppUrl: configuredAppUrl ?? null,
+    railwayPublicDomain: process.env.RAILWAY_PUBLIC_DOMAIN ?? null,
+    tips: [
+      'Open imageUrl in a browser — must return 200 with Content-Type image/jpeg',
+      'View page source at pageUrl — og:image must be absolute https, not __APP_BASE_URL__',
+      'WhatsApp caches aggressively; add ?v=3 to the shared link or use Facebook Sharing Debugger',
+    ],
   });
 });
 
