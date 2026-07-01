@@ -16,6 +16,7 @@ export function GoalEnergyTargets({
   const hasBurn = balance.caloriesBurned != null && balance.burnedPct != null;
   const showCap = goal.direction === 'lose' && goal.maxEatKcal != null;
   const burnHint = showCap && hasBurn ? formatBurnTargetHint(balance, burn) : null;
+  const burnSurplus = goal.burnSurplusKcal;
   const paceLabel = goal.paceLabel ? `${goal.paceLabel} · from your goal` : 'from your goal';
   const deficitValue =
     goal.direction === 'lose'
@@ -36,11 +37,14 @@ export function GoalEnergyTargets({
 
       {showCap && (
         <div
-          className="ebb-goal-stat ebb-goal-stat-primary cal-burn-target-stat"
+          className={`ebb-goal-stat ebb-goal-stat-primary cal-burn-target-stat${burnSurplus != null && burnSurplus > 40 ? ' cal-burn-target-stat-met' : ''}`}
           title={burnHint && !omitBurnHint ? burnHint : undefined}
         >
           <span className="ebb-goal-stat-label">Today&apos;s burn target</span>
           <strong>{goal.burnTargetKcal.toLocaleString()} kcal</strong>
+          {burnSurplus != null && burnSurplus > 40 && (
+            <span className="cal-burn-target-surplus">+{burnSurplus.toLocaleString()} over</span>
+          )}
           {burnHint && !omitBurnHint && (
             <span className="ebb-goal-stat-hint cal-burn-target-detail">{burnHint}</span>
           )}

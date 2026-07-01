@@ -3,6 +3,10 @@ import { capitalizeWords } from '../training/utils';
 import type { ActivityPace } from './activityPace';
 import { formatActivityPaceSummary } from './activityPace';
 
+function sourceTags(sources: string[]): string {
+  return sources.map((s) => (s === 'whoop' ? 'WHOOP' : s === 'strava' ? 'Strava' : 'Logged')).join(' · ');
+}
+
 export function ActivityBurnBar({
   activities,
   activityPace,
@@ -11,22 +15,41 @@ export function ActivityBurnBar({
   activityPace: ActivityPace;
 }) {
   const withCalories = activities.filter((a) => a.caloriesKcal > 0);
-  const { activityLoggedKcal, activityNeededKcal, activityRemainingKcal } = activityPace;
-  if (activityNeededKcal <= 0) return null;
+  const { activityLoggedKcal, activityNeededKcal, activityRemainingKcal, burnTargetMet, burnOverKcal } =
+    activityPace;
+  if (activityNeededKcal <= 0 && activityLoggedKcal <= 0 && !burnTargetMet) return null;
 
-  const scaleKcal = activityNeededKcal;
-  const filledPct = Math.min(100, (activityLoggedKcal / scaleKcal) * 100);
-  const remainderPct = Math.max(0, 100 - filledPct);
+  const barFillPct = Math.min(100, (activityLoggedKcal / Math.max(activityNeededKcal, 1)) * 100);
   const summary = formatActivityPaceSummary(activityPace);
+  const activityOverKcal = activityLoggedKcal - activityNeededKcal;
+  const targetMet = burnTargetMet || activityOverKcal > 40;
+  const showRemainder = activityRemainingKcal > 0 && !targetMet;
+  const overTarget = activityOverKcal > 40;
 
-  const ariaLabel = `${activityLoggedKcal.toLocaleString()} kilocalories from activities of ${activityNeededKcal.toLocaleString()} needed for burn target`;
+  const barTotalKcal = showRemainder
+    ? activityLoggedKcal + activityRemainingKcal
+    : Math.max(activityLoggedKcal, activityNeededKcal, 1);
+  const targetMarkerPct =
+    showRemainder || !overTarget
+      ? 100
+      : Math.min(100, (activityNeededKcal / Math.max(activityLoggedKcal, 1)) * 100);
+
+  const ariaLabel = targetMet
+    ? `Burn target met with ${activityLoggedKcal.toLocaleString()} kilocalories from activities`
+    : `${activityLoggedKcal.toLocaleString()} kilocalories from activities of ${activityNeededKcal.toLocaleString()} needed for burn target`;
 
   const hint =
-    activityRemainingKcal > 0
-      ? activityLoggedKcal > 0
-        ? `${Math.round(filledPct)}% logged · ${activityRemainingKcal.toLocaleString()} kcal to go`
-        : `${activityRemainingKcal.toLocaleString()} kcal toward burn target`
-      : 'Activity target met';
+    activityOverKcal > 40
+      ? `Activity target met · ${activityOverKcal.toLocaleString()} kcal over`
+      : burnOverKcal != null && burnOverKcal > 40
+        ? `Burn target met · ${burnOverKcal.toLocaleString()} kcal above plan`
+        : burnTargetMet
+          ? 'Burn target met for today'
+          : activityRemainingKcal > 0
+            ? activityLoggedKcal > 0
+              ? `${Math.round(barFillPct)}% logged · ${activityRemainingKcal.toLocaleString()} kcal to go`
+              : `${activityRemainingKcal.toLocaleString()} kcal toward burn target`
+            : 'Activity target met';
 
   return (
     <div className="cal-burn-composition">
@@ -35,47 +58,55 @@ export function ActivityBurnBar({
         <span className="cal-burn-composition-summary">{summary}</span>
       </div>
       <div
-        className="cal-burn-stack cal-burn-stack-composition cal-burn-stack-activities cal-burn-stack-goal-deficit cal-burn-stack-interactive"
+        className={`cal-burn-stack cal-burn-stack-composition cal-burn-stack-activities cal-burn-stack-goal-deficit cal-burn-stack-interactive${targetMet ? ' cal-burn-stack-target-met' : ''}${overTarget ? ' cal-burn-stack-over-target' : ''}`}
         role="img"
         aria-label={ariaLabel}
-        tabIndex={0}
       >
-        <span className="cal-burn-tip cal-burn-tip-overview">
-          Activity calories logged toward your burn-target gap. NEAT+TEF is counted separately. Tap a segment for workout details.
-        </span>
-        {withCalories.map((a, i) => {
-          const pct = (a.caloriesKcal / scaleKcal) * 100;
-          const title = capitalizeWords(a.title);
-          const tip =
-            a.durationMin != null && a.durationMin > 0
-              ? `${title} · ${a.caloriesKcal} kcal · ${a.durationMin} min`
-              : `${title} · ${a.caloriesKcal} kcal`;
-
-          return (
-            <div
-              key={a.id}
-              className={`cal-burn-seg cal-burn-seg-activity cal-burn-tone-${i % 6}`}
-              style={{ width: `${pct}%` }}
-              tabIndex={0}
-              role="button"
-              aria-label={tip}
-            >
-              <span className="cal-burn-tip">{tip}</span>
+        <div
+          className="cal-burn-target-marker"
+          style={
+            targetMarkerPct >= 99.5
+              ? { left: 'auto', right: 0, transform: 'none' }
+              : { left: `${targetMarkerPct}%` }
+          }
+          aria-hidden
+        />
+        {withCalories.map((a, i) => (
+          <div
+            key={a.id}
+            className={`cal-burn-seg cal-burn-seg-activity cal-burn-tone-${i % 6}`}
+            style={{ flex: `${a.caloriesKcal} 1 0` }}
+            tabIndex={0}
+          >
+            <div className="cal-burn-tip">
+              <span className="cal-burn-tip-title">{capitalizeWords(a.title)}</span>
+              <span className="cal-burn-tip-detail">
+                {a.caloriesKcal.toLocaleString()} kcal
+                {a.durationMin != null && a.durationMin > 0 ? ` · ${a.durationMin} min` : ''}
+                {a.sources.length > 0 ? ` · ${sourceTags(a.sources)}` : ''}
+              </span>
             </div>
-          );
-        })}
-        {remainderPct > 0 && (
+          </div>
+        ))}
+        {showRemainder && (
           <div
             className="cal-burn-seg cal-burn-seg-goal-remainder"
-            style={{ width: `${remainderPct}%` }}
-            aria-hidden
-          />
+            style={{ flex: `${activityRemainingKcal} 1 0` }}
+            tabIndex={0}
+          >
+            <div className="cal-burn-tip">
+              <span className="cal-burn-tip-title">To activity target</span>
+              <span className="cal-burn-tip-detail">
+                {activityRemainingKcal.toLocaleString()} kcal remaining
+              </span>
+            </div>
+          </div>
         )}
       </div>
       <div className="cal-burn-composition-foot">
         <span className="cal-burn-composition-scale">
           <span>0</span>
-          <span>
+          <span className="cal-burn-composition-scale-end">
             {activityLoggedKcal > 0 ? (
               <>
                 <strong className="cal-burn-composition-logged">{activityLoggedKcal.toLocaleString()}</strong>
@@ -83,9 +114,14 @@ export function ActivityBurnBar({
               </>
             ) : null}
             {activityNeededKcal.toLocaleString()} target
+            <span className="cal-burn-composition-marker-label" aria-hidden>
+              ◆ target
+            </span>
           </span>
         </span>
-        <span className="cal-burn-composition-hint">{hint}</span>
+        <span className={`cal-burn-composition-hint${targetMet ? ' cal-burn-composition-hint-met' : ''}`}>
+          {hint}
+        </span>
       </div>
     </div>
   );

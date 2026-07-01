@@ -5,6 +5,8 @@ import { api, type ChatMessagePayload, type TodayResponse } from '../lib/api';
 import { ChatSkeleton } from '../components/ChatSkeleton';
 import { CoachMessage } from '../components/coach/CoachMessage';
 import { CoachComposer } from '../components/coach/CoachComposer';
+import { CoachQuickPrompts } from '../components/coach/CoachQuickPrompts';
+import { CoachWelcome } from '../components/coach/CoachWelcome';
 import { TypingIndicator } from '../components/coach/TypingIndicator';
 import { ContextBar } from '../components/ui/ContextBar';
 import { Alert } from '../components/ui/Alert';
@@ -12,6 +14,29 @@ import { Alert } from '../components/ui/Alert';
 interface Msg extends ChatMessagePayload {
   isNew?: boolean;
   streaming?: boolean;
+}
+
+const FALLBACK_PROMPTS = [
+  'What should I train today?',
+  'What should I eat for dinner?',
+  'Log lunch: chicken and rice',
+  'How is my recovery looking?',
+];
+
+function resolveCoachPrompts(today: TodayResponse | null, bootstrapSuggestions: string[]): string[] {
+  const fromToday = today?.chatSuggestions?.filter(Boolean) ?? [];
+  const fromBoot = bootstrapSuggestions.filter(Boolean);
+  const merged = [...fromToday, ...fromBoot, ...FALLBACK_PROMPTS];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of merged) {
+    const key = item.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item.trim());
+    if (out.length >= 4) break;
+  }
+  return out;
 }
 
 function parseChatMetadata(metadata: Record<string, unknown> | undefined): Partial<Msg> {
@@ -40,6 +65,8 @@ export default function ChatPage() {
   const [todayLoading, setTodayLoading] = useState(true);
   const [error, setError] = useState('');
   const [streamingId, setStreamingId] = useState<string | null>(null);
+  const [greeting, setGreeting] = useState<string | null>(null);
+  const [bootstrapSuggestions, setBootstrapSuggestions] = useState<string[]>([]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -66,6 +93,8 @@ export default function ChatPage() {
         if (boot.greeting) {
           loaded.unshift({ id: 'greeting', role: 'assistant', content: boot.greeting });
         }
+        setGreeting(boot.greeting);
+        setBootstrapSuggestions(boot.suggestions ?? []);
         setMessages(loaded);
         setBootLoading(false);
       })
@@ -163,6 +192,14 @@ export default function ChatPage() {
   };
 
   const composerBusy = loading || streamingId != null;
+  const coachPrompts = resolveCoachPrompts(today, bootstrapSuggestions);
+  const hasUserMessages = messages.some((m) => m.role === 'user');
+  const showWelcome = !hasUserMessages && !composerBusy;
+  const visibleMessages = showWelcome ? messages.filter((m) => m.id !== 'greeting') : messages;
+
+  const handlePrompt = (text: string) => {
+    void send(text);
+  };
 
   if (bootLoading) return <ChatSkeleton />;
   if (error) return <Alert tone="error">{error}</Alert>;
@@ -170,6 +207,13 @@ export default function ChatPage() {
   return (
     <div className="coach-page coach-page-ambient">
       <div className="coach-panel">
+        <div className="coach-panel-head">
+          <div className="coach-panel-head-copy">
+            <span className="coach-panel-eyebrow">Coach</span>
+            <span className="coach-panel-status">Live on your numbers</span>
+          </div>
+        </div>
+
         {today ? (
           <ContextBar today={today} />
         ) : todayLoading ? (
@@ -179,7 +223,11 @@ export default function ChatPage() {
         ) : null}
 
         <div className="coach-messages" ref={messagesRef}>
-          {messages.map((m) => (
+          {showWelcome && (
+            <CoachWelcome greeting={greeting} prompts={coachPrompts} onPrompt={handlePrompt} />
+          )}
+
+          {visibleMessages.map((m) => (
             <CoachMessage
               key={m.id}
               role={m.role}
@@ -187,7 +235,7 @@ export default function ChatPage() {
               isNew={m.isNew}
               isStreaming={m.streaming}
             >
-              {m.role === 'assistant' && (
+              {m.role === 'assistant' && m.id !== 'greeting' && (
                 <>
                   {m.weeklyReviewText && !m.streaming && (
                     <div className="coach-activity-panel coach-activity-panel-enter">
@@ -228,7 +276,9 @@ export default function ChatPage() {
 
           {loading && !streamingId && (
             <div className="coach-msg coach-msg-assistant coach-msg-enter">
-              <div className="coach-avatar" aria-hidden>AF</div>
+              <div className="coach-avatar" aria-hidden>
+                <img src="/branding/apex-icon.png" alt="" width={34} height={34} />
+              </div>
               <div className="coach-msg-body">
                 <div className="coach-msg-label sr-only">Coach</div>
                 <TypingIndicator />
@@ -240,6 +290,13 @@ export default function ChatPage() {
         </div>
 
         <div className="coach-footer">
+          {hasUserMessages && (
+            <CoachQuickPrompts
+              prompts={coachPrompts}
+              onPrompt={handlePrompt}
+              disabled={composerBusy}
+            />
+          )}
           <CoachComposer
             value={input}
             onChange={setInput}

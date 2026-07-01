@@ -27,10 +27,12 @@ export function EnergyBalanceBar({
   const goal = balance.goal;
   const showCap = goal?.direction === 'lose' && goal.maxEatKcal != null;
   const staleCycleNote = isWhoopStaleCycleNote(burn?.note) ? burn!.note : null;
+  const burnSurplus = goal?.burnSurplusKcal;
+  const highBurnDay = burnSurplus != null && burnSurplus > 40;
 
   return (
     <div
-      className={`ebb ebb-tone-${balance.tone} ebb-band-${bandClass}${balance.lowBurnDay ? ' ebb-low-burn' : ''}`}
+      className={`ebb ebb-tone-${balance.tone} ebb-band-${bandClass}${balance.lowBurnDay ? ' ebb-low-burn' : ''}${highBurnDay ? ' ebb-high-burn' : ''}`}
     >
       {goal && (
         <div className="ebb-goal-row">
@@ -57,6 +59,14 @@ export function EnergyBalanceBar({
         </p>
       )}
 
+      {highBurnDay && goal && !balance.lowBurnDay && (
+        <p className="ebb-high-burn-note">
+          Burn target met: projected ~{(balance.caloriesBurnedProjected ?? balance.caloriesBurned)?.toLocaleString()} kcal
+          vs {goal.burnTargetKcal.toLocaleString()} kcal plan
+          {burnSurplus != null ? ` (+${burnSurplus.toLocaleString()} above target)` : ''}.
+        </p>
+      )}
+
       <EnergyBalanceViz balance={balance} hasBurn={hasBurn} showCap={Boolean(showCap)} />
     </div>
   );
@@ -78,6 +88,8 @@ function EnergyBalanceViz({
   const scale = balance.scaleMax;
 
   const pct = (n: number) => (scale > 0 ? Math.min(100, (n / scale) * 100) : 0);
+  const clampWidth = (leftPct: number, widthPct: number) =>
+    Math.max(0, Math.min(widthPct, 100 - leftPct));
   const eatenPct = balance.eatenPct;
   const burnPct = balance.burnedPct ?? 0;
   const burnProjectedPct = balance.burnedProjectedPct;
@@ -102,7 +114,7 @@ function EnergyBalanceViz({
   const overCap = showCap && cap != null && eaten > cap;
   const withinCap = showCap && cap != null ? Math.min(eaten, cap) : eaten;
   const withinPct = pct(withinCap);
-  const overWidthPct = overCap && cap != null ? eatenPct - capPct : 0;
+  const overWidthPct = overCap && cap != null ? Math.max(0, eatenPct - capPct) : 0;
 
   const burnLayers = (
     <>
@@ -113,13 +125,19 @@ function EnergyBalanceViz({
       {baselineRestExtPct != null && baselineRestExtPct > 0 && (
         <div
           className="ebb-viz-baseline-rest"
-          style={{ left: `${burnPct}%`, width: `${baselineRestExtPct}%` }}
+          style={{
+            left: `${burnPct}%`,
+            width: `${clampWidth(burnPct, baselineRestExtPct)}%`,
+          }}
         />
       )}
       {neatTefBumpPct != null && neatTefBumpPct > 0 && baselineExtrapolatedPct != null && (
         <div
           className="ebb-viz-baseline-neat-tef"
-          style={{ left: `${baselineExtrapolatedPct}%`, width: `${neatTefBumpPct}%` }}
+          style={{
+            left: `${baselineExtrapolatedPct}%`,
+            width: `${clampWidth(baselineExtrapolatedPct, neatTefBumpPct)}%`,
+          }}
         />
       )}
       {showProjection &&
@@ -128,7 +146,10 @@ function EnergyBalanceViz({
         activityProjectedPct > 0 && (
           <div
             className="ebb-viz-burn-activity"
-            style={{ left: `${baselineProjectedPct}%`, width: `${activityProjectedPct}%` }}
+            style={{
+              left: `${baselineProjectedPct}%`,
+              width: `${clampWidth(baselineProjectedPct, activityProjectedPct)}%`,
+            }}
           />
         )}
       {baselineExtrapolatedPct != null && (
@@ -346,6 +367,7 @@ const MAX_BELOW_ROWS = 4;
 
 type MarkerKind =
   | 'cap'
+  | 'burn-target'
   | 'burn'
   | 'baseline-extrapolated'
   | 'baseline-projected'
@@ -480,9 +502,25 @@ function buildBurnMarkers(
   showCap: boolean
 ): PlacedMarker[] {
   const markers: MarkerSpec[] = [];
+  const goal = balance.goal;
 
   if (showCap && cap != null) {
     markers.push({ pct: capPct, kind: 'cap', label: `${cap}`, sub: 'eat target', priority: 1 });
+  }
+
+  if (
+    showCap &&
+    goal?.burnTargetKcal != null &&
+    balance.burnTargetPct != null &&
+    balance.burnTargetPct > 0
+  ) {
+    markers.push({
+      pct: balance.burnTargetPct,
+      kind: 'burn-target',
+      label: `${goal.burnTargetKcal}`,
+      sub: 'burn target',
+      priority: 2,
+    });
   }
 
   if (burn != null) {
@@ -491,7 +529,7 @@ function buildBurnMarkers(
       kind: 'burn',
       label: `${burn}`,
       sub: showCap ? 'WHOOP now' : 'WHOOP',
-      priority: 2,
+      priority: 3,
     });
   }
 
@@ -502,7 +540,7 @@ function buildBurnMarkers(
     kind: overCap ? 'eaten-over' : 'eaten',
     label: `${eaten}`,
     sub: 'eaten',
-    priority: 6,
+    priority: 7,
   });
 
   return layoutMarkers(markers);

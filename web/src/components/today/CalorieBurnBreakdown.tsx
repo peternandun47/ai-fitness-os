@@ -13,6 +13,7 @@ export function CalorieBurnBreakdown({
   const hasWhoop = burn.whoopConnected;
   const hasActivities = burn.activities.length > 0;
   const activityPace = computeActivityPace(energyBalance, burn);
+  const burnSurplus = energyBalance.goal?.burnSurplusKcal;
   const whoopNow = burn.whoopTotalKcal;
   const hasGoal = energyBalance.goal != null;
 
@@ -39,6 +40,11 @@ export function CalorieBurnBreakdown({
 
   return (
     <div className="cal-burn cal-burn-simple">
+      {burnSurplus != null && burnSurplus > 40 && (
+        <p className="cal-burn-surplus-banner">
+          Burn target met · {burnSurplus.toLocaleString()} kcal above plan
+        </p>
+      )}
       {hasGoal && (
         <GoalEnergyTargets
           balance={energyBalance}

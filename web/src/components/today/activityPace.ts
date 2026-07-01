@@ -7,6 +7,10 @@ export interface ActivityPace {
   activityRemainingKcal: number;
   neatTefProjectedKcal: number;
   burnTargetKcal: number;
+  /** NEAT+TEF / total burn already hit today's burn target. */
+  burnTargetMet?: boolean;
+  /** Projected or actual burn above burn target. */
+  burnOverKcal?: number | null;
 }
 
 export type ActivityPaceBurnSource =
@@ -51,6 +55,23 @@ function burnSoFarKcal(balance: EnergyBalance, burn?: ActivityPaceBurnSource): n
   return kcal != null && kcal > 0 ? kcal : null;
 }
 
+function resolveBurnOverKcal(
+  balance: EnergyBalance,
+  burnTarget: number,
+  burnSoFar: number | null,
+  neatTef: number | null
+): number | null {
+  const fromGoal = balance.goal?.burnSurplusKcal;
+  if (fromGoal != null && fromGoal > 40) return fromGoal;
+
+  const projected =
+    balance.caloriesBurnedProjected ?? burnSoFar ?? neatTef ?? null;
+  if (projected != null && projected > burnTarget + 40) {
+    return Math.round(projected - burnTarget);
+  }
+  return null;
+}
+
 export function computeActivityPace(
   balance: EnergyBalance,
   burn?: ActivityPaceBurnSource
@@ -63,7 +84,20 @@ export function computeActivityPace(
   const burnSoFar = burnSoFarKcal(balance, burn);
 
   if (!hasBurnProjectionData(balance, burn)) {
-    if (burnSoFar == null || burnTarget <= burnSoFar) return null;
+    const burnOver = resolveBurnOverKcal(balance, burnTarget, burnSoFar, null);
+    if (burnSoFar != null && burnTarget <= burnSoFar) {
+      if (activityLogged <= 0 && burnOver == null) return null;
+      return {
+        activityNeededKcal: activityLogged > 0 ? activityLogged : burnTarget,
+        activityLoggedKcal: activityLogged,
+        activityRemainingKcal: 0,
+        neatTefProjectedKcal: Math.max(0, burnSoFar - activityLogged),
+        burnTargetKcal: burnTarget,
+        burnTargetMet: true,
+        burnOverKcal: burnOver ?? Math.max(0, burnSoFar - burnTarget),
+      };
+    }
+    if (burnSoFar == null) return null;
     const activityNeeded = burnTarget - burnSoFar;
     return {
       activityNeededKcal: activityNeeded,
@@ -71,6 +105,7 @@ export function computeActivityPace(
       activityRemainingKcal: Math.max(0, activityNeeded - activityLogged),
       neatTefProjectedKcal: Math.max(0, burnSoFar - activityLogged),
       burnTargetKcal: burnTarget,
+      burnOverKcal: resolveBurnOverKcal(balance, burnTarget, burnSoFar, null),
     };
   }
 
@@ -80,11 +115,39 @@ export function computeActivityPace(
   let activityNeeded = Math.max(0, burnTarget - neatTef);
 
   if (activityNeeded <= 0) {
-    if (burnSoFar == null || burnTarget <= burnSoFar) return null;
-    activityNeeded = burnTarget - burnSoFar;
+    const burnOver = resolveBurnOverKcal(balance, burnTarget, burnSoFar, neatTef);
+    if (burnSoFar != null && burnTarget <= burnSoFar) {
+      if (activityLogged <= 0 && burnOver == null) return null;
+      return {
+        activityNeededKcal: activityLogged > 0 ? activityLogged : burnTarget,
+        activityLoggedKcal: activityLogged,
+        activityRemainingKcal: 0,
+        neatTefProjectedKcal: neatTef,
+        burnTargetKcal: burnTarget,
+        burnTargetMet: true,
+        burnOverKcal: burnOver ?? Math.max(0, (burnSoFar ?? neatTef) - burnTarget),
+      };
+    }
+    if (burnSoFar == null) return null;
+    activityNeeded = Math.max(0, burnTarget - burnSoFar);
+  }
+
+  if (activityNeeded <= 0) {
+    const burnOver = resolveBurnOverKcal(balance, burnTarget, burnSoFar, neatTef);
+    if (activityLogged <= 0 && burnOver == null) return null;
+    return {
+      activityNeededKcal: activityLogged > 0 ? activityLogged : burnTarget,
+      activityLoggedKcal: activityLogged,
+      activityRemainingKcal: 0,
+      neatTefProjectedKcal: neatTef,
+      burnTargetKcal: burnTarget,
+      burnTargetMet: true,
+      burnOverKcal: burnOver,
+    };
   }
 
   const activityRemaining = Math.max(0, activityNeeded - activityLogged);
+  const activityOver = activityLogged - activityNeeded;
 
   return {
     activityNeededKcal: activityNeeded,
@@ -92,11 +155,38 @@ export function computeActivityPace(
     activityRemainingKcal: activityRemaining,
     neatTefProjectedKcal: neatTef,
     burnTargetKcal: burnTarget,
+    burnTargetMet: activityOver > 40,
+    burnOverKcal:
+      activityOver > 40
+        ? activityOver
+        : resolveBurnOverKcal(balance, burnTarget, burnSoFar, neatTef),
   };
 }
 
 export function formatActivityPaceSummary(pace: ActivityPace): string {
-  const { activityLoggedKcal, activityNeededKcal, activityRemainingKcal } = pace;
+  const { activityLoggedKcal, activityNeededKcal, activityRemainingKcal, burnOverKcal, burnTargetMet } =
+    pace;
+  const activityOver = activityLoggedKcal - activityNeededKcal;
+
+  if (burnTargetMet) {
+    if (activityOver > 40) {
+      return `${activityLoggedKcal.toLocaleString()} / ${activityNeededKcal.toLocaleString()} activity (${activityOver.toLocaleString()} over)`;
+    }
+    if (activityLoggedKcal > 0 && burnOverKcal != null && burnOverKcal > 40) {
+      return `Target met · ${activityLoggedKcal.toLocaleString()} activity (+${burnOverKcal.toLocaleString()} burn)`;
+    }
+    if (burnOverKcal != null && burnOverKcal > 40) {
+      return `Burn target met · ${burnOverKcal.toLocaleString()} kcal above plan`;
+    }
+    if (activityLoggedKcal > 0) {
+      return `${activityLoggedKcal.toLocaleString()} kcal activity · target met`;
+    }
+    return 'Burn target met';
+  }
+
+  if (activityOver > 40) {
+    return `${activityLoggedKcal.toLocaleString()} / ${activityNeededKcal.toLocaleString()} activity (${activityOver.toLocaleString()} over)`;
+  }
   if (activityRemainingKcal > 40) {
     return `${activityLoggedKcal.toLocaleString()} / ${activityNeededKcal.toLocaleString()} activity (${activityRemainingKcal.toLocaleString()} to go)`;
   }

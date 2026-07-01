@@ -1,26 +1,52 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, WeeklyReviewResponse } from '../lib/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  api,
+  type ProfileTimelineResponse,
+  type WeeklyReviewResponse,
+} from '../lib/api';
+import { ProfileTimeline } from '../components/ProfileTimeline';
+import { ProgressInsightsPanel } from '../components/progress/ProgressInsightsPanel';
+import { ProgressSummaryHero } from '../components/progress/ProgressSummaryHero';
+import { ProgressWeekReview } from '../components/progress/ProgressWeekReview';
+import { ProgressWeightCard } from '../components/progress/ProgressWeightCard';
 import { Alert } from '../components/ui/Alert';
-import { Button } from '../components/ui/Button';
-import { AiInsightCta } from '../components/ui/AiInsightCta';
-import { PageHeader } from '../components/ui/PageHeader';
-import { Panel } from '../components/ui/Panel';
+import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+
+function metricNum(metrics: WeeklyReviewResponse['metrics'], key: string): number | null {
+  const v = metrics[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
 
 export default function ProgressPage() {
   const [review, setReview] = useState<WeeklyReviewResponse | null>(null);
+  const [timeline, setTimeline] = useState<ProfileTimelineResponse | null>(null);
+  const [currentWeightKg, setCurrentWeightKg] = useState<number | null>(null);
+  const [weightLoggedAt, setWeightLoggedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [narrativeLoading, setNarrativeLoading] = useState(false);
+  const [loggingWeight, setLoggingWeight] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [error, setError] = useState('');
   const [weight, setWeight] = useState('');
   const [msg, setMsg] = useState('');
 
-  const load = useCallback(async (opts?: { narratives?: boolean }) => {
+  const loadReview = useCallback(async (opts?: { narratives?: boolean }) => {
     return api.getWeeklyReview(opts);
   }, []);
 
-  const refresh = useCallback(async () => {
-    setReview(await load());
-  }, [load]);
+  const loadContext = useCallback(async () => {
+    const [reviewData, timelineData, profileData] = await Promise.all([
+      loadReview(),
+      api.getProfileTimeline(),
+      api.getProfile(),
+    ]);
+    setReview(reviewData);
+    setTimeline(timelineData);
+    if (profileData.snapshot) {
+      setCurrentWeightKg(profileData.snapshot.body.weightKg);
+      setWeightLoggedAt(profileData.snapshot.body.weightLoggedAt);
+    }
+  }, [loadReview]);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,8 +55,7 @@ export default function ProgressPage() {
       setLoading(true);
       setError('');
       try {
-        const fast = await load();
-        if (!cancelled) setReview(fast);
+        await loadContext();
       } catch (e) {
         if (!cancelled) setError(String(e));
       } finally {
@@ -41,12 +66,12 @@ export default function ProgressPage() {
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [loadContext]);
 
   const loadAiNarrative = async () => {
     setNarrativeLoading(true);
     try {
-      setReview(await load({ narratives: true }));
+      setReview(await loadReview({ narratives: true }));
     } catch {
       // Keep rules-based review.
     } finally {
@@ -56,144 +81,162 @@ export default function ProgressPage() {
 
   const logWeight = async () => {
     const w = parseFloat(weight);
-    if (isNaN(w)) return;
-    await api.logBodyweight(w);
-    setWeight('');
-    setMsg('Weight logged.');
-    await refresh();
+    if (!Number.isFinite(w) || w <= 0) {
+      setMsg('Enter a valid weight in kg.');
+      return;
+    }
+    setLoggingWeight(true);
+    setMsg('');
+    try {
+      await api.logBodyweight(w);
+      setWeight('');
+      const [timelineData, profileData, reviewData] = await Promise.all([
+        api.getProfileTimeline(),
+        api.getProfile(),
+        loadReview(),
+      ]);
+      setTimeline(timelineData);
+      setReview(reviewData);
+      if (profileData.snapshot) {
+        setCurrentWeightKg(profileData.snapshot.body.weightKg);
+        setWeightLoggedAt(profileData.snapshot.body.weightLoggedAt);
+      }
+      setMsg('Weight logged.');
+    } catch (e) {
+      setMsg(String(e));
+    } finally {
+      setLoggingWeight(false);
+    }
   };
 
   const approve = async () => {
     if (!review) return;
-    await api.approveWeeklyReview(review.metrics.weekStartDate as string, review.narrative.proposedCalorieChange);
-    setMsg('Targets updated for next week.');
+    setApproving(true);
+    setMsg('');
+    try {
+      await api.approveWeeklyReview(
+        review.metrics.weekStartDate as string,
+        review.narrative.proposedCalorieChange
+      );
+      setTimeline(await api.getProfileTimeline());
+      setMsg('Targets updated for next week.');
+    } catch (e) {
+      setMsg(String(e));
+    } finally {
+      setApproving(false);
+    }
   };
+
+  const recentLogs = useMemo(() => {
+    if (!timeline?.weightSeries?.length) return [];
+    return [...timeline.weightSeries].reverse().slice(0, 5);
+  }, [timeline]);
+
+  const headerChips = useMemo(() => {
+    const chips = [];
+    if (timeline?.summary.weeksTracked) {
+      chips.push(
+        <MetaChip key="weeks">{timeline.summary.weeksTracked} weeks tracked</MetaChip>
+      );
+    }
+    if (timeline?.summary.weightDays) {
+      chips.push(
+        <MetaChip key="weigh-ins">{timeline.summary.weightDays} weigh-ins</MetaChip>
+      );
+    }
+    return chips;
+  }, [timeline]);
+
+  const metrics = review?.metrics;
 
   if (error && !review) return <Alert tone="error">{error}</Alert>;
 
+  if (loading && !review) {
+    return (
+      <div className="ui-page progress-page">
+        <div className="progress-page-ambient" aria-hidden />
+        <PageHeader eyebrow="Progress" title="Loading…" />
+        <div className="progress-hero-grid progress-hero-grid-loading" aria-hidden>
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="ui-skeleton progress-stat-card" />
+          ))}
+        </div>
+        <div className="progress-layout">
+          <div className="ui-skeleton progress-skeleton-panel" />
+          <div className="ui-skeleton progress-skeleton-panel" />
+        </div>
+        <div className="ui-skeleton progress-timeline-skeleton" aria-hidden />
+      </div>
+    );
+  }
+
   return (
-    <div className="ui-page ui-page-utility progress-page">
+    <div className="ui-page progress-page">
+      <div className="progress-page-ambient" aria-hidden />
+
       <PageHeader
         eyebrow="Progress"
-        title="Weekly review"
-        subtitle="Trends and target adjustments from your ledger."
+        title="Weekly check-in"
+        subtitle="Weight trends, nutrition adherence, and coach adjustments from your ledger."
+        chips={headerChips}
+        actions={
+          <div className="progress-header-actions">
+            <HeaderLink to="/profile">Edit profile</HeaderLink>
+            <HeaderLink to="/chat">Ask coach</HeaderLink>
+          </div>
+        }
       />
 
-      {loading && !review ? (
-        <div className="progress-skeleton" aria-hidden>
-          <div className="progress-skeleton-hero" />
-          <div className="progress-skeleton-panel" />
-          <div className="progress-skeleton-panel" />
-        </div>
-      ) : (
-        <>
-          {review && (
-            <section className="progress-hero">
-              <div className="progress-hero-copy">
-                <span className="progress-hero-eyebrow">This week</span>
-                <p className="progress-hero-headline">{review.narrative.summary}</p>
-                {review.narrative.source !== 'llm' && (
-                  <AiInsightCta
-                    loading={narrativeLoading}
-                    onClick={() => void loadAiNarrative()}
-                    label="Get AI weekly review"
-                  />
-                )}
-              </div>
-              <div className="progress-hero-metrics">
-                {typeof review.metrics.whoopRecoveryAvg === 'number' && (
-                  <div className="ui-hero-metric ui-hero-metric--recovery">
-                    <span className="ui-hero-metric-label">Recovery avg</span>
-                    <div className="ui-hero-metric-value-row">
-                      <span className="ui-hero-metric-value ui-metric">{review.metrics.whoopRecoveryAvg}</span>
-                      <span className="ui-hero-metric-unit">%</span>
-                    </div>
-                  </div>
-                )}
-                {typeof review.metrics.whoopStrainAvg === 'number' && (
-                  <div className="ui-hero-metric ui-hero-metric--strain">
-                    <span className="ui-hero-metric-label">Strain avg</span>
-                    <div className="ui-hero-metric-value-row">
-                      <span className="ui-hero-metric-value ui-metric">{review.metrics.whoopStrainAvg}</span>
-                    </div>
-                  </div>
-                )}
-                {typeof review.metrics.whoopSleepHoursAvg === 'number' && (
-                  <div className="ui-hero-metric">
-                    <span className="ui-hero-metric-label">Sleep avg</span>
-                    <div className="ui-hero-metric-value-row">
-                      <span className="ui-hero-metric-value ui-metric">{review.metrics.whoopSleepHoursAvg}</span>
-                      <span className="ui-hero-metric-unit">h</span>
-                    </div>
-                  </div>
-                )}
-                {typeof review.metrics.whoopHardSessionDays === 'number' && review.metrics.whoopHardSessionDays > 0 && (
-                  <div className="ui-hero-metric ui-hero-metric--strain">
-                    <span className="ui-hero-metric-label">High-strain days</span>
-                    <div className="ui-hero-metric-value-row">
-                      <span className="ui-hero-metric-value ui-metric">{review.metrics.whoopHardSessionDays}</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
+      <ProgressSummaryHero
+        currentWeightKg={currentWeightKg ?? timeline?.currentWeightKg ?? null}
+        weightLoggedAt={weightLoggedAt}
+        weightDeltaKg={metrics ? metricNum(metrics, 'weightDeltaKg') : null}
+        proteinHitRate={metrics ? metricNum(metrics, 'proteinHitRate') : null}
+        proteinHitDays={metrics ? metricNum(metrics, 'proteinHitDays') : null}
+        weeklyCalorieAvg={metrics ? metricNum(metrics, 'weeklyCalorieAvg') : null}
+        calorieTargetAvg={metrics ? metricNum(metrics, 'calorieTargetAvg') : null}
+        toTargetKg={timeline?.summary.toTargetKg ?? null}
+        progressPct={timeline?.summary.progressPct ?? null}
+      />
 
-          <Panel title="Bodyweight">
-            <div className="progress-weight-row">
-              <input
-                className="ui-input input"
-                type="number"
-                step="0.1"
-                placeholder="kg"
-                value={weight}
-                onChange={(e) => setWeight(e.target.value)}
-              />
-              <Button variant="primary" onClick={logWeight}>
-                Save
-              </Button>
-            </div>
-          </Panel>
-
-          {review && (
-            <Panel title="Insights" accent="coach">
-              {review.narrative.source === 'llm' && (
-                <span className="progress-insight-ai-badge">AI coach</span>
-              )}
-              {(review.narrative.wins.length > 0 || review.narrative.leaks.length > 0) && (
-                <div className="progress-wins-leaks">
-                  {review.narrative.wins.length > 0 && (
-                    <div className="progress-insight progress-insight--win">
-                      <span className="progress-insight-label">Wins</span>
-                      <p>{review.narrative.wins.join(' · ')}</p>
-                    </div>
-                  )}
-                  {review.narrative.leaks.length > 0 && (
-                    <div className="progress-insight progress-insight--leak">
-                      <span className="progress-insight-label">Leaks</span>
-                      <p>{review.narrative.leaks.join(' · ')}</p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="progress-adjustment">
-                <span className="progress-insight-label">Adjustment</span>
-                <p>{review.narrative.adjustment}</p>
-              </div>
-
-              {review.narrative.proposedCalorieChange !== 0 && (
-                <Button variant="primary" className="ui-btn-block" style={{ marginTop: '1rem' }} onClick={approve}>
-                  Apply {review.narrative.proposedCalorieChange > 0 ? '+' : ''}
-                  {review.narrative.proposedCalorieChange} kcal
-                </Button>
-              )}
-            </Panel>
-          )}
-        </>
+      {msg && (
+        <Alert tone={msg.includes('logged') || msg.includes('updated') ? 'success' : 'error'}>
+          {msg}
+        </Alert>
       )}
 
-      {msg && <Alert tone="success">{msg}</Alert>}
+      <div className="progress-layout">
+        <div className="progress-main-column">
+          {review && (
+            <ProgressWeekReview
+              review={review}
+              narrativeLoading={narrativeLoading}
+              onLoadAi={() => void loadAiNarrative()}
+            />
+          )}
+          {review && (
+            <ProgressInsightsPanel review={review} onApprove={() => void approve()} approving={approving} />
+          )}
+        </div>
+
+        <aside className="progress-side-column">
+          <section className="progress-side-panel">
+            <ProgressWeightCard
+              weight={weight}
+              onWeightChange={setWeight}
+              onLog={() => void logWeight()}
+              logging={loggingWeight}
+              recentLogs={recentLogs}
+            />
+          </section>
+        </aside>
+      </div>
+
+      {timeline && (
+        <div className="progress-timeline-wrap">
+          <ProfileTimeline data={timeline} headerAction={{ to: '/profile', label: 'Edit profile' }} />
+        </div>
+      )}
     </div>
   );
 }

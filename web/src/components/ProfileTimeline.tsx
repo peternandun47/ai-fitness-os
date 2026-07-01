@@ -29,7 +29,13 @@ const EMPTY_TARGET = {
   history: [],
 };
 
-export function ProfileTimeline({ data }: { data: ProfileTimelineResponse }) {
+export function ProfileTimeline({
+  data,
+  headerAction = { to: '/profile', label: 'Edit profile' },
+}: {
+  data: ProfileTimelineResponse;
+  headerAction?: { to: string; label: string } | null;
+}) {
   const {
     events,
     weightSeries,
@@ -83,7 +89,11 @@ export function ProfileTimeline({ data }: { data: ProfileTimelineResponse }) {
             </p>
           )}
         </div>
-        <Link to="/progress" className="ptl-header-link">Weekly review</Link>
+        {headerAction && (
+          <Link to={headerAction.to} className="ptl-header-link">
+            {headerAction.label}
+          </Link>
+        )}
       </header>
 
       <div className="ptl-dashboard">

@@ -337,6 +337,20 @@
   background: radial-gradient(circle, rgba(45, 212, 191, 0.08) 0%, transparent 68%);
 }
 
+.coach-page-ambient::after {
+  content: '';
+  position: fixed;
+  bottom: 8%;
+  left: -6rem;
+  width: min(36vw, 340px);
+  height: min(36vw, 340px);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: -1;
+  filter: blur(72px);
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.06) 0%, transparent 70%);
+}
+
 @media (max-width: 768px) {
   .ui-hero-surface {
     min-height: 0;
@@ -727,6 +741,12 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
   line-height: 1.25;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cal-burn-stack-target-met .cal-burn-seg-goal-remainder {
+  display: none;
 }
 
 .cal-burn-composition-label strong {
@@ -810,11 +830,16 @@
 }
 
 .cal-burn-stack-activities .cal-burn-seg-activity {
-  cursor: pointer;
+  cursor: help;
 }
 
 .cal-burn-stack-composition {
   height: 10px;
+  overflow: hidden;
+}
+
+.cal-burn-stack-composition .cal-burn-seg-activity {
+  min-width: 3px;
 }
 
 .cal-burn-activity-list {
@@ -827,11 +852,20 @@
 }
 
 .cal-burn-activity-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
   align-items: baseline;
   gap: 0.45rem;
   font-size: 0.72rem;
   color: var(--text-secondary);
+}
+
+.cal-burn-activity-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  align-self: center;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .cal-burn-activity-name {
@@ -1046,7 +1080,47 @@
 
 .cal-burn-stack-interactive {
   position: relative;
-  cursor: help;
+  cursor: default;
+}
+
+.cal-burn-target-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.2);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.cal-burn-stack-over-target .cal-burn-target-marker {
+  background: var(--success);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--success) 55%, transparent);
+}
+
+[data-theme='light'] .cal-burn-target-marker {
+  background: rgba(15, 23, 42, 0.35);
+  box-shadow: none;
+}
+
+[data-theme='light'] .cal-burn-stack-over-target .cal-burn-target-marker {
+  background: var(--success);
+}
+
+.cal-burn-composition-scale-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.cal-burn-composition-marker-label {
+  font-size: 0.58rem;
+  font-weight: 650;
+  color: color-mix(in srgb, var(--success) 75%, var(--text-tertiary));
+  letter-spacing: 0.02em;
 }
 
 .cal-burn-stack-interactive:focus-visible {
@@ -1058,22 +1132,42 @@
   left: 50%;
   bottom: calc(100% + 10px);
   transform: translateX(-50%) translateY(6px);
-  max-width: min(280px, 92vw);
+  max-width: min(320px, 92vw);
+  max-height: min(240px, 50vh);
+  overflow-y: auto;
   white-space: normal;
-  text-align: center;
+  text-align: left;
+  padding: 0.55rem 0.65rem;
 }
 
-.cal-burn-stack-interactive:hover > .cal-burn-tip-overview,
-.cal-burn-stack-interactive:focus-visible > .cal-burn-tip-overview {
-  opacity: 1;
-  visibility: visible;
-  transform: translateX(-50%) translateY(0);
+.cal-burn-tip-overview-title {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
 }
 
-.cal-burn-stack-interactive:has(.cal-burn-seg:hover) > .cal-burn-tip-overview,
-.cal-burn-stack-interactive:has(.cal-burn-seg:focus-visible) > .cal-burn-tip-overview {
-  opacity: 0;
-  visibility: hidden;
+.cal-burn-tip-overview-empty {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.cal-burn-tip-overview-foot {
+  margin: 0.45rem 0 0;
+  padding-top: 0.4rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme='light'] .cal-burn-tip-overview-foot {
+  border-top-color: rgba(15, 23, 42, 0.08);
 }
 
 [data-theme="light"] .cal-burn-stack {
@@ -1084,9 +1178,9 @@
 
 .cal-burn-seg {
   position: relative;
-  min-width: 7px;
+  min-width: 3px;
   height: 100%;
-  flex: none;
+  flex: 1 1 0;
   cursor: default;
   border-radius: 999px;
   transition:
@@ -1113,7 +1207,7 @@
 
 .cal-burn-seg-activity {
   outline: none;
-  cursor: pointer;
+  cursor: help;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     0 0 12px var(--cal-burn-glow, rgba(45, 212, 191, 0.35));
@@ -1217,7 +1311,29 @@
     opacity var(--duration-fast) var(--ease-out),
     transform var(--duration-fast) var(--ease-out),
     visibility var(--duration-fast);
-  z-index: 5;
+  z-index: 6;
+}
+
+.cal-burn-tip-title {
+  display: block;
+  font-weight: 650;
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.cal-burn-tip-detail {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+[data-theme='light'] .cal-burn-tip-title {
+  color: var(--text-primary);
+}
+
+[data-theme='light'] .cal-burn-tip-detail {
+  color: var(--text-secondary);
 }
 
 [data-theme="light"] .cal-burn-tip {
@@ -1229,11 +1345,16 @@
     0 0 20px var(--cal-burn-glow-soft, rgba(45, 212, 191, 0.12));
 }
 
-.cal-burn-seg:hover .cal-burn-tip:not(.cal-burn-tip-overview),
-.cal-burn-seg:focus-visible .cal-burn-tip:not(.cal-burn-tip-overview) {
+.cal-burn-seg:hover .cal-burn-tip,
+.cal-burn-seg:focus-visible .cal-burn-tip {
   opacity: 1;
   visibility: visible;
   transform: translateX(-50%) translateY(0);
+}
+
+.cal-burn-seg-goal-remainder:hover,
+.cal-burn-seg-goal-remainder:focus-visible {
+  filter: brightness(1.06);
 }
 
 .cal-burn-stack-foot {
@@ -1461,6 +1582,52 @@
   font-size: var(--hero-body);
   line-height: 1.45;
   color: var(--text-secondary);
+}
+
+.ebb-high-burn-note {
+  margin: 0 0 10px;
+  font-size: var(--hero-body);
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--success) 75%, var(--text-secondary));
+}
+
+.ebb-high-burn .ebb-viz-burn,
+.ebb-high-burn .ebb-viz-burn-activity {
+  box-shadow: 0 0 12px color-mix(in srgb, var(--success) 35%, transparent);
+}
+
+.cal-burn-surplus-banner {
+  margin: 0 0 0.55rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  font-size: var(--hero-caption);
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--success) 28%, transparent);
+}
+
+.cal-burn-target-stat-met {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border-subtle));
+  background: color-mix(in srgb, var(--success) 10%, var(--surface-2));
+}
+
+.cal-burn-target-surplus {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: var(--hero-caption);
+  font-weight: 650;
+  color: var(--success);
+}
+
+.cal-burn-composition-hint-met {
+  color: color-mix(in srgb, var(--success) 80%, var(--text-tertiary));
+  font-weight: 650;
+}
+
+.cal-burn-stack-target-met {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--success) 25%, transparent);
 }
 
 .ebb-goal-stat {
@@ -1782,6 +1949,12 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ebb-cap) 25%, transparent);
 }
 
+.ebb-viz-pin-burn-target {
+  background: var(--success);
+  width: 2px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--success) 45%, transparent);
+}
+
 .ebb-viz-pin-burn {
   background: var(--ebb-burn);
   width: 2px;
@@ -1899,6 +2072,7 @@
 }
 
 .ebb-viz-tag-cap .ebb-viz-tag-val { color: var(--ebb-cap); }
+.ebb-viz-tag-burn-target .ebb-viz-tag-val { color: var(--success); }
 .ebb-viz-tag-burn .ebb-viz-tag-val { color: var(--ebb-burn); }
 .ebb-viz-tag-burn-projected .ebb-viz-tag-val { color: var(--ebb-burn); }
 .ebb-viz-tag-baseline-extrapolated .ebb-viz-tag-val {

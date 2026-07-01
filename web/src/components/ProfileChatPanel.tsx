@@ -133,7 +133,9 @@ export function ProfileChatPanel({ onMemoryUpdate }: { onMemoryUpdate?: () => vo
         ))}
         {loading && !streamingId && (
           <div className="coach-msg coach-msg-assistant coach-msg-enter">
-            <div className="coach-avatar" aria-hidden>AF</div>
+            <div className="coach-avatar" aria-hidden>
+              <img src="/branding/apex-icon.png" alt="" width={34} height={34} />
+            </div>
             <div className="coach-msg-body">
               <div className="coach-msg-label sr-only">Coach</div>
               <TypingIndicator />
