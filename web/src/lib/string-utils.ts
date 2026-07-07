@@ -43,38 +43,6 @@ export function stripYearFromChartLabel(label: string): string {
   return label;
 }
 
-export function formatCoachHtml(text: string): string {
-  let out = '';
-  let i = 0;
-  while (i < text.length) {
-    if (text.startsWith('**', i)) {
-      const end = text.indexOf('**', i + 2);
-      if (end > i + 2) {
-        out += `<strong>${text.slice(i + 2, end)}</strong>`;
-        i = end + 2;
-        continue;
-      }
-    }
-    if (text.startsWith('• ', i)) {
-      out += '<span class="chat-bullet">•</span> ';
-      i += 2;
-      continue;
-    }
-    if (text.startsWith('\n\n', i)) {
-      out += '<br /><br />';
-      i += 2;
-      continue;
-    }
-    if (text[i] === '\n') {
-      out += '<br />';
-      i += 1;
-      continue;
-    }
-    out += text[i++];
-  }
-  return out;
-}
-
 export function isLogConfirmation(content: string): boolean {
   const t = content.trim().toLowerCase();
   return (

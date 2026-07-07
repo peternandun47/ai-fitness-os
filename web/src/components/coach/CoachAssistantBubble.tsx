@@ -1,5 +1,10 @@
 import { useTypewriter } from '../../hooks/useTypewriter';
-import { formatCoachContent, isErrorMessage, isLogConfirmation } from '../../lib/coach-format';
+import {
+  formatCoachContent,
+  formatCoachContentPlain,
+  isErrorMessage,
+  isLogConfirmation,
+} from '../../lib/coach-format';
 
 export function CoachAssistantBubble({
   content,
@@ -15,6 +20,8 @@ export function CoachAssistantBubble({
   onTick?: () => void;
 }) {
   const { visible, isTyping } = useTypewriter(content, animate, onComplete, onTick);
+  const usePlain = isStreaming || isTyping;
+  const html = usePlain ? formatCoachContentPlain(visible) : formatCoachContent(visible);
 
   const className = [
     'coach-bubble',
@@ -29,7 +36,7 @@ export function CoachAssistantBubble({
 
   return (
     <div className={className}>
-      <span dangerouslySetInnerHTML={{ __html: formatCoachContent(visible) }} />
+      <div className="coach-markdown" dangerouslySetInnerHTML={{ __html: html }} />
       {(isTyping || isStreaming) && <span className="coach-typewriter-cursor" aria-hidden />}
     </div>
   );

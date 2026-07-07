@@ -228,7 +228,18 @@ function formatWhoopBrief(input: RecommendationInput, whoopDetail: WhoopDayDetai
       .filter((d) => d.recoveryScore != null)
       .map((d) => `${d.metricDate}: ${Math.round(Number(d.recoveryScore))}%`)
       .slice(0, 7);
-    if (recoveries.length) lines.push(`Recovery trend: ${recoveries.join(', ')}`);
+    if (recoveries.length) lines.push(`Recovery trend (7d): ${recoveries.join(', ')}`);
+
+    const sleepTrend = whoopWeek
+      .filter((d) => d.sleepScore != null || d.sleepMin != null)
+      .map((d) => {
+        const score = d.sleepScore != null ? `${Math.round(Number(d.sleepScore))}%` : 'n/a';
+        const hrs =
+          d.sleepMin != null ? `${Math.round((Number(d.sleepMin) / 60) * 10) / 10}h` : 'n/a';
+        return `${d.metricDate}: score ${score}, ${hrs}`;
+      })
+      .slice(0, 7);
+    if (sleepTrend.length) lines.push(`Sleep trend (7d): ${sleepTrend.join('; ')}`);
   }
 
   if (input.cardio?.connected && input.stravaConnected) {

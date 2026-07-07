@@ -127,7 +127,18 @@ export async function triageChatPlan(
 
 const STREAM_COACH_APPEND = `
 
-Reply in plain prose only — this is coach_message shown live to the athlete. No JSON, no markdown headers. Never say "reflecting below" or echo a diary log line. Coach on what the numbers mean.`;
+This is coach_message shown live to the athlete. Write a complete coaching reply — not a dashboard headline.
+
+DEPTH:
+- Analysis questions ("what do you think about my sleep?", recovery, nutrition, training plans) need a thorough answer: roughly 150-350 words unless they explicitly asked for a one-liner.
+- Interpret the numbers, compare to their week/baseline when context includes trends, tie to today's training and goals, and give one concrete lever when something is off.
+- Do not stop after restating metrics or end with generic motivation ("keep it up") without specifics.
+
+FORMAT:
+- Write like a coach talking through the data: short paragraphs (blank line between), insights woven into prose.
+- Do not use bullet points, numbered lists, or checklists unless they explicitly asked for multiple options.
+- Tables only when they asked for a breakdown table or pasted macros to compare.
+- No JSON. No report-style ## section headers.`;
 
 /** Stream coach reply as plain text (strong model, full context). */
 export async function* streamCoachText(
@@ -146,6 +157,7 @@ export async function* streamCoachText(
     model: llmCoachModel(),
     messages: apiMessages,
     stream: true,
+    max_tokens: 2048,
   });
 
   for await (const chunk of stream) {
@@ -263,6 +275,7 @@ export async function callCoachLlm(
     model: llmCoachModel(),
     messages: apiMessages,
     response_format: jsonSchemaResponseFormat(OPEN_CHAT_OUTPUT_SCHEMA, 'chat-coach'),
+    max_tokens: 2048,
   });
   return JSON.parse(response.choices[0]?.message?.content || '{}');
 }

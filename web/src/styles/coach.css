@@ -389,6 +389,111 @@
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
 }
 
+.coach-panel-chat-only .coach-messages {
+  padding-top: 1.25rem;
+}
+
+.coach-markdown {
+  display: flow-root;
+}
+
+.coach-markdown > :first-child {
+  margin-top: 0;
+}
+
+.coach-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.coach-markdown p {
+  margin: 0 0 0.75rem;
+}
+
+.coach-markdown p:last-child {
+  margin-bottom: 0;
+}
+
+.coach-markdown ul,
+.coach-markdown ol {
+  margin: 0.35rem 0 0.85rem;
+  padding-left: 1.35rem;
+}
+
+.coach-markdown li {
+  margin: 0.25rem 0;
+}
+
+.coach-markdown li > ul,
+.coach-markdown li > ol {
+  margin-top: 0.25rem;
+  margin-bottom: 0.35rem;
+}
+
+.coach-markdown strong {
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.coach-markdown table {
+  width: 100%;
+  margin: 0.65rem 0 0.85rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.coach-markdown th,
+.coach-markdown td {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+
+.coach-markdown th {
+  font-weight: 650;
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  color: var(--text-secondary);
+}
+
+.coach-markdown tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--surface-1) 55%, transparent);
+}
+
+.coach-markdown blockquote {
+  margin: 0.5rem 0 0.85rem;
+  padding: 0.35rem 0 0.35rem 0.85rem;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
+  color: var(--text-secondary);
+}
+
+.coach-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--surface-3) 80%, transparent);
+}
+
+.coach-markdown pre {
+  margin: 0.5rem 0 0.85rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  background: color-mix(in srgb, var(--surface-3) 80%, transparent);
+}
+
+.coach-markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.coach-markdown hr {
+  margin: 0.85rem 0;
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+}
+
 .coach-bubble-streaming {
   border-color: color-mix(in srgb, var(--accent) 22%, var(--border-subtle));
 }
