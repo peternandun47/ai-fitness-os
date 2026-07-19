@@ -42,7 +42,11 @@ export function LandingAuthActions({ onGetStarted, starting }: LandingAuthAction
 
   return (
     <>
-      <Link to="/login" className="landing-nav-link landing-nav-link-action">
+      <Link
+        to="/login"
+        className="landing-nav-link landing-nav-link-action"
+        state={{ from: '/today' }}
+      >
         Sign in
       </Link>
       <Button variant="primary" className="landing-nav-cta" onClick={onGetStarted} disabled={starting}>

@@ -2,14 +2,14 @@ import { query, queryOne } from '../db/client';
 import { mealInputForStorage } from './meal-display';
 import { estimateMealFromText } from './food-llm-estimate';
 import { validateMealPayload } from './food-llm-validate';
-import { toNormalizedMealLog } from '@ai-fitness-os/shared';
+import { toNormalizedMealLog } from '@apex/shared';
 import { parseWorkoutText, prepareWorkoutSession, compareProgression, compareExerciseProgression, parseWorkoutStructured, type ParsedWorkoutSession, type WorkoutPrepareResult } from './workout-parser';
 import { getPreviousWorkoutSession } from './workout-progression';
 import { parseSorenessText } from './soreness-parser';
 import { linkLoggedWorkoutToWearables, type StravaSessionLink, type WhoopWorkoutLink } from './activity-wearable-sync';
-import { parseDurationMinFromText } from '@ai-fitness-os/shared';
-import type { DayType, MealType } from '@ai-fitness-os/shared';
-import type { ParsedMacroEstimates } from '@ai-fitness-os/shared';
+import { parseDurationMinFromText } from '@apex/shared';
+import type { DayType, MealType } from '@apex/shared';
+import type { ParsedMacroEstimates } from '@apex/shared';
 import { resolveAthleteLocalDate } from '../utils/athlete-date';
 import { addDaysIso, toIsoDateString } from '../utils/dates';
 

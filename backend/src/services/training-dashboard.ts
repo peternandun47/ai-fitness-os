@@ -1,5 +1,5 @@
-import type { CardioSession, DayType } from '@ai-fitness-os/shared';
-import { parseMergedCardioId, parseMinutesFromMeta, underscoreToSpace } from '@ai-fitness-os/shared';
+import type { CardioSession, DayType } from '@apex/shared';
+import { parseMergedCardioId, parseMinutesFromMeta, underscoreToSpace } from '@apex/shared';
 import { query } from '../db/client';
 import { getTodayState } from './ledger';
 import { buildTodayActivities, type TodayActivity } from './today-activities';

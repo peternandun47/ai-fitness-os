@@ -22,7 +22,7 @@ import {
   logWorkoutFromStructured,
   logSoreness,
 } from './ledger';
-import { parseManualBurnPayload, tryParseManualBurnFromMessage } from '@ai-fitness-os/shared';
+import { parseManualBurnPayload, tryParseManualBurnFromMessage } from '@apex/shared';
 import {
   callActionLlm,
   callCoachLlm,
@@ -152,7 +152,7 @@ async function processChatFallback(
   const detail = err instanceof Error ? err.message : String(err ?? 'unknown error');
   return {
     response:
-      `Coach couldn't reach OpenAI (${detail.slice(0, 160)}). If you just changed schemas, run \`npm run build --workspace=@ai-fitness-os/shared\` and restart the backend.`,
+      `Coach couldn't reach OpenAI (${detail.slice(0, 160)}). If you just changed schemas, run \`npm run build --workspace=@apex/shared\` and restart the backend.`,
     metadata: { mode: 'fallback', reason: 'llm_error', error: detail },
   };
 }

@@ -5,8 +5,8 @@ import type {
   HrZonesLoadSummary,
   PhaseType,
   SorenessMap,
-} from '@ai-fitness-os/shared';
-import { underscoreToSpace } from '@ai-fitness-os/shared';
+} from '@apex/shared';
+import { underscoreToSpace } from '@apex/shared';
 import { query, queryOne } from '../db/client';
 import { weightTrendKgPerWeek } from './calculations';
 import { formatCardioSessionForLlm } from './cardio-context';
@@ -34,7 +34,7 @@ import {
   getCachedAthleteContext,
   setCachedAthleteContext,
 } from './athlete-context-cache';
-import type { WeeklyMetrics } from '@ai-fitness-os/shared';
+import type { WeeklyMetrics } from '@apex/shared';
 
 export interface AthleteContextProfile {
   phase: PhaseType | null;

@@ -1,4 +1,4 @@
-# AI Fitness OS — Architecture
+# Apex Architecture
 
 ## What this app is
 

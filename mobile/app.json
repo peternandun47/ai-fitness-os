@@ -1,14 +1,14 @@
 {
   "expo": {
     "name": "Apex",
-    "slug": "ai-fitness-os",
+    "slug": "apex",
     "version": "0.1.0",
     "orientation": "portrait",
-    "scheme": "aifitnessos",
+    "scheme": "apex",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.aifitnessos.app",
+      "bundleIdentifier": "com.apex.app",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Used for voice food and workout logging.",
         "NSSpeechRecognitionUsageDescription": "Used to transcribe your meal and workout logs.",

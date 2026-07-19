@@ -1,5 +1,5 @@
-import type { DayType, PhaseType, CardioSession } from '@ai-fitness-os/shared';
-import { underscoreToSpace } from '@ai-fitness-os/shared';
+import type { DayType, PhaseType, CardioSession } from '@apex/shared';
+import { underscoreToSpace } from '@apex/shared';
 import { query, queryOne } from '../db/client';
 import { getTodayState } from './ledger';
 import { buildAthleteContext } from './athlete-context';

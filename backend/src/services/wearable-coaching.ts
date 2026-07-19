@@ -1,4 +1,4 @@
-import type { RecoveryBand, WearableDailyMetrics, DayType, CardioSnapshot } from '@ai-fitness-os/shared';
+import type { RecoveryBand, WearableDailyMetrics, DayType, CardioSnapshot } from '@apex/shared';
 import { query, queryOne } from '../db/client';
 import { toIsoDateString } from '../utils/dates';
 import { computeRecoveryBand, hrvVsBaseline, sevenDayAverage } from './calculations';

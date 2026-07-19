@@ -1,5 +1,5 @@
-import type { WearableDailyMetrics } from '@ai-fitness-os/shared';
-import { parseTimezoneOffsetMinutes } from '@ai-fitness-os/shared';
+import type { WearableDailyMetrics } from '@apex/shared';
+import { parseTimezoneOffsetMinutes } from '@apex/shared';
 import type { WhoopWorkoutDetail } from './whoop-detail';
 
 /** Calendar date in the member's WHOOP timezone (YYYY-MM-DD). */

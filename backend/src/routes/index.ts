@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { resolveAppBaseUrl, OG_IMAGE_PATH } from '../serve-spa';
 import express from 'express';
-import { parseLogMealPayload, type LogMealPayload } from '@ai-fitness-os/shared';
+import { parseLogMealPayload, type LogMealPayload } from '@apex/shared';
 import { v4 as uuidv4 } from 'uuid';
 import { query, queryOne } from '../db/client';
 import { logMealFromText, logWorkoutFromText, logBodyweight, getTodayState, completeOnboarding } from '../services/ledger';
@@ -67,7 +67,7 @@ import {
   summarizeExerciseProgression,
   suggestNextPrescription,
 } from '../services/exercise-history';
-import type { DayType } from '@ai-fitness-os/shared';
+import type { DayType } from '@apex/shared';
 import { isLlmConfigured, llmModel } from '../services/llm-config';
 import { transcribeSpeechAudio } from '../services/speech-transcribe';
 import { productionAuthGuard, isProduction } from '../middleware/production-auth';
@@ -107,7 +107,7 @@ router.get('/health', (_req, res) => {
   const llmConfigured = isLlmConfigured();
   res.json({
     status: 'ok',
-    service: 'ai-fitness-os',
+    service: 'apex',
     llm: {
       configured: llmConfigured,
       model: llmConfigured ? llmModel() : null,
@@ -514,7 +514,7 @@ router.post('/food/log', async (req, res) => {
         });
       }
       const result = await logStructuredFoodWithCoachSync(userId, payload, {
-        mealType: mealType as import('@ai-fitness-os/shared').MealType | undefined,
+        mealType: mealType as import('@apex/shared').MealType | undefined,
         channel: 'form',
       });
       return res.json(result);
@@ -525,7 +525,7 @@ router.post('/food/log', async (req, res) => {
     }
 
     const result = await logFoodWithCoachSync(userId, text, {
-      mealType: mealType as import('@ai-fitness-os/shared').MealType | undefined,
+      mealType: mealType as import('@apex/shared').MealType | undefined,
       channel: 'form',
     });
     res.json(result);

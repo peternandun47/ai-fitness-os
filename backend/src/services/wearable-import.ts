@@ -1,4 +1,4 @@
-import type { WearableDailyMetrics } from '@ai-fitness-os/shared';
+import type { WearableDailyMetrics } from '@apex/shared';
 import { mifflinStJeorTdee, proteinTarget } from './calculations';
 import { upsertWearableMetrics, type NormalizedWearableMetrics } from './healthkit';
 import { query } from '../db/client';

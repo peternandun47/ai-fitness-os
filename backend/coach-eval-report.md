@@ -7,47 +7,47 @@ Pool size this run: **18**
 
 ## FAIL: [nutrition] Calories and protein left today (`calories-left-checkin`)
 ### User: "How many calories and protein do I have left today?"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2759. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2759. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2759. Please try agai
 
 ## FAIL: [nutrition] Rescue a high-fat Indian lunch (`rescue-high-fat-lunch`)
 ### User: "lunch: 2 paratha, paneer butter masala, small raita — already at 85g fat today, what should I eat for dinner to stay on track?"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29743, Requested 2746. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29743, Requested 2746. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** actions: missing "log_meal" (have: none); coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29743, Requested 2746. Please try agai
 
 ## FAIL: [nutrition] Vegetarian protein options (`vegetarian-protein`)
 ### User: "I am vegetarian — what are my best protein options for the next meal if I have ~600 kcal and 40g protein to find?"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29431, Requested 2742. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29431, Requested 2742. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29431, Requested 2742. Please try agai
 
 ## FAIL: [nutrition] Cut phase — room for dessert? (`cut-phase-dessert`)
 ### User: "I am on a cut — can I fit a small dessert tonight or should I skip it? I have about 400 kcal left."
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2739. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2739. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2739. Please try agai
 
 ## FAIL: [nutrition] Day macro estimate paste (`day-macro-paste`)
 ### User: "~2000 kcal ~155g protein ~180g carbs ~65g fat — day total so far"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29553, Requested 2730. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29553, Requested 2730. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** actions: missing "macro_day_total" (have: none); coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29553, Requested 2730. Please try agai
 
 ## FAIL: [training] What should I train today? (`what-to-train-today`)
 ### User: "What should I train today? Recovery looks decent and legs are only mildly sore."
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29895, Requested 2782. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29895, Requested 2782. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29895, Requested 2782. Please try agai
 
 ## FAIL: [training] Log back squat session (`log-back-squat`)
 ### User: "back squat 4x8 @ 100kg, RPE 8. leg press 3x12 @ 140kg. 45 min session."
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29948, Requested 2935. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29948, Requested 2935. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** actions: missing "log_workout" (have: none); coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29948, Requested 2935. Please try agai
 
 ## FAIL: [training] Leg press history question (`leg-press-history`)
 ### User: "How has my leg press been trending? What should I hit next time?"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2922. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2922. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2922. Please try agai
 
 ## FAIL: [training] Was yesterday too much volume? (`volume-too-much`)
 ### User: "I hammered legs yesterday — quads are cooked. Was that too much volume or normal for recomp?"
-Coach: Coach couldn't reach OpenAI (Connection error.). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (Connection error.). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** coach fallback: Connection error.
 
 ## PASS: [training] Run tomorrow after heavy legs? (`run-vs-lift-tired`)
@@ -74,33 +74,33 @@ For now, prioritize upper body sessions, being mindful of your shoulder. You can
 
 ## FAIL: [health] Mild cold — train or skip? (`illness-training`)
 ### User: "Woke up with a mild cold — congested, no fever. Skip gym or light session ok?"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29840, Requested 2791. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29840, Requested 2791. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29840, Requested 2791. Please try agai
 
 ## FAIL: [health] Stress week — eating and training (`stress-sleep-nutrition`)
 ### User: "Brutal work week, sleeping 6h, cravings are bad. How do I not blow my cut?"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29589, Requested 2680. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29589, Requested 2680. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29589, Requested 2680. Please try agai
 
 ## FAIL: [diary] Fiber day-total + frustrated follow-ups (`fiber-correction-thread`)
 ### User: "~1800–1900 kcal ~170 g protein ~110–120 g carbs ~78–85 g fat ~22 g fiber Today's day"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2745. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2745. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** actions: missing "macro_day_total" (have: none); coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 2745. Please try agai; db fiber: expected 22g, got null
 
 ### User: "i think i logged in 22 gm fiber but i see 13.8 gm in table"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29983, Requested 1608. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29983, Requested 1608. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** actions: missing "update_day_fiber" (have: none); coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29983, Requested 1608. Please try agai
 
 ### User: "still not updated"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 1598. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 1598. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 30000, Requested 1598. Please try agai
 
 ## FAIL: [diary] Log a simple breakfast (`log-breakfast-meal`)
 ### User: "breakfast: 3 eggs, 2 roti, cucumber"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29579, Requested 2732. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29579, Requested 2732. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** actions: missing "log_meal" (have: none); coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29579, Requested 2732. Please try agai
 
 ## FAIL: [diary] Clear today diary (`clear-diary`)
 ### User: "I messed up today's log — wipe everything I ate today and start fresh"
-Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29577, Requested 2679. Please try agai). If you just changed schemas, run `npm run build --workspace=@ai-fitness-os/shared` and restart the backend.
+Coach: Coach couldn't reach OpenAI (429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29577, Requested 2679. Please try agai). If you just changed schemas, run `npm run build --workspace=@apex/shared` and restart the backend.
 - **failures:** actions: missing "clear_day_meals" (have: none); coach fallback: 429 Rate limit reached for gpt-4o in organization org-W941yKnStS0oaw4bCfyDH8Dm on tokens per min (TPM): Limit 30000, Used 29577, Requested 2679. Please try agai

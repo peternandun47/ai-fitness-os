@@ -1,4 +1,4 @@
-import type { WeeklyMetrics } from '@ai-fitness-os/shared';
+import type { WeeklyMetrics } from '@apex/shared';
 import { query, queryOne } from '../db/client';
 import {
   sevenDayAverage,

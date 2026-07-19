@@ -1,4 +1,4 @@
-import type { DayType, PlannedTargets, RecoveryBand, CardioSnapshot } from '@ai-fitness-os/shared';
+import type { DayType, PlannedTargets, RecoveryBand, CardioSnapshot } from '@apex/shared';
 import { applyTargets, sumMealMacros } from './calculations';
 
 export interface RecommendationInput {
@@ -42,7 +42,7 @@ export interface RecommendationInput {
   stravaConnected?: boolean;
   whoopActiveCalories?: number | null;
   cardio?: CardioSnapshot | null;
-  whoopWeek?: import('@ai-fitness-os/shared').WearableDailyMetrics[];
+  whoopWeek?: import('@apex/shared').WearableDailyMetrics[];
 }
 
 /** UI badge only — LLM judges training from snapshot facts. */

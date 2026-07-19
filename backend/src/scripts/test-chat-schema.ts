@@ -1,6 +1,6 @@
 import '../load-env';
 import OpenAI from 'openai';
-import { CHAT_AGENT_SCHEMA } from '@ai-fitness-os/shared';
+import { CHAT_AGENT_SCHEMA } from '@apex/shared';
 import { jsonSchemaResponseFormat } from '../services/llm-response-format';
 
 async function main() {

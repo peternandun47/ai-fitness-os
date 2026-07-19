@@ -1,4 +1,4 @@
-import { LOG_MEAL_PAYLOAD_EXAMPLE } from '@ai-fitness-os/shared';
+import { LOG_MEAL_PAYLOAD_EXAMPLE } from '@apex/shared';
 
 export const CHAT_ACTION_SYSTEM_PROMPT = `You extract structured diary actions from athlete messages. You do NOT write long coaching — post-save coaching is generated after the write.
 

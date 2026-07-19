@@ -1,4 +1,4 @@
-import type { CardioSession } from '@ai-fitness-os/shared';
+import type { CardioSession } from '@apex/shared';
 import { compareIsoDatesDesc } from '../utils/dates';
 import { queryOne } from '../db/client';
 import { getStravaConnectionStatus, fetchStravaAthleteRunStats, listStravaRunsCached } from './strava';

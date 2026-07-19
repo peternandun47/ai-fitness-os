@@ -1,5 +1,5 @@
 import { query, queryOne } from '../db/client';
-import { spacesToUnderscore } from '@ai-fitness-os/shared';
+import { spacesToUnderscore } from '@apex/shared';
 import {
   compareProgression,
   formatProgressionNote,

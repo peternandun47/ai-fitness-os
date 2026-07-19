@@ -1,4 +1,4 @@
-import type { DailyNutritionStatus, MacroRange } from '@ai-fitness-os/shared';
+import type { DailyNutritionStatus, MacroRange } from '@apex/shared';
 
 export function mifflinStJeorTdee(
   sex: 'male' | 'female' | 'other',

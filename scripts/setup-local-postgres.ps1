@@ -1,4 +1,4 @@
-# Setup local PostgreSQL for AI Fitness OS
+# Setup local PostgreSQL for Apex
 # Usage:
 #   $env:POSTGRES_ADMIN_PASSWORD = "your_postgres_password"
 #   .\scripts\setup-local-postgres.ps1
@@ -55,36 +55,36 @@ END
 
 Write-Host "Checking if database exists..."
 $dbCheck = Invoke-Psql -User $PostgresUser -Password $PostgresPassword -Database postgres -ExtraArgs @(
-  "-tAc", "SELECT 1 FROM pg_database WHERE datname = 'ai_fitness_os'"
+  "-tAc", "SELECT 1 FROM pg_database WHERE datname = 'apex'"
 )
 $dbExists = if ($null -eq $dbCheck) { "" } else { ("$dbCheck").Trim() }
 
 if ($dbExists -ne "1") {
-  Write-Host "Creating database ai_fitness_os..."
+  Write-Host "Creating database apex..."
   Invoke-Psql -User $PostgresUser -Password $PostgresPassword -Database postgres -ExtraArgs @(
-    "-c", "CREATE DATABASE ai_fitness_os OWNER fitness;"
+    "-c", "CREATE DATABASE apex OWNER fitness;"
   ) | Out-Null
 } else {
-  Write-Host "Database ai_fitness_os already exists."
+  Write-Host "Database apex already exists."
 }
 
 Invoke-Psql -User $PostgresUser -Password $PostgresPassword -Database postgres -ExtraArgs @(
-  "-c", "GRANT ALL PRIVILEGES ON DATABASE ai_fitness_os TO fitness;"
+  "-c", "GRANT ALL PRIVILEGES ON DATABASE apex TO fitness;"
 ) | Out-Null
 
 Write-Host "Granting schema privileges..."
-Invoke-Psql -User $PostgresUser -Password $PostgresPassword -Database ai_fitness_os -ExtraArgs @(
+Invoke-Psql -User $PostgresUser -Password $PostgresPassword -Database apex -ExtraArgs @(
   "-c", "GRANT ALL ON SCHEMA public TO fitness;"
 ) | Out-Null
-Invoke-Psql -User $PostgresUser -Password $PostgresPassword -Database ai_fitness_os -ExtraArgs @(
+Invoke-Psql -User $PostgresUser -Password $PostgresPassword -Database apex -ExtraArgs @(
   "-c", "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO fitness;"
 ) | Out-Null
-Invoke-Psql -User $PostgresUser -Password $PostgresPassword -Database ai_fitness_os -ExtraArgs @(
+Invoke-Psql -User $PostgresUser -Password $PostgresPassword -Database apex -ExtraArgs @(
   "-c", "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO fitness;"
 ) | Out-Null
 
 Write-Host "Verifying fitness user connection..."
-Invoke-Psql -User fitness -Password fitness -Database ai_fitness_os -ExtraArgs @(
+Invoke-Psql -User fitness -Password fitness -Database apex -ExtraArgs @(
   "-c", "SELECT 'connected' AS status;"
 ) | Out-Null
 Write-Host "Connection OK."
@@ -107,5 +107,5 @@ if ($LASTEXITCODE -ne 0) { throw "Seed failed." }
 
 Write-Host ""
 Write-Host "Done! Local PostgreSQL is ready."
-Write-Host "  DATABASE_URL=postgresql://fitness:fitness@localhost:5432/ai_fitness_os"
+Write-Host "  DATABASE_URL=postgresql://fitness:fitness@localhost:5432/apex"
 Write-Host "  Start API: npm run dev"

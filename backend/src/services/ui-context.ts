@@ -3,7 +3,7 @@ import {
   spacesToUnderscore,
   stringIncludesAny,
   underscoreToSpace,
-} from '@ai-fitness-os/shared';
+} from '@apex/shared';
 import { query } from '../db/client';
 import { getTodayState } from './ledger';
 import { buildRecommendationInputFromState } from './wearable-coaching';

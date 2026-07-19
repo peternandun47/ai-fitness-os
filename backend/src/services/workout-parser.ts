@@ -1,5 +1,5 @@
-import type { WorkoutParseResult, WorkoutParseExercise } from '@ai-fitness-os/shared';
-import { WORKOUT_PARSER_SCHEMA, parseWorkoutLogPayload, workoutPayloadToParseResult } from '@ai-fitness-os/shared';
+import type { WorkoutParseResult, WorkoutParseExercise } from '@apex/shared';
+import { WORKOUT_PARSER_SCHEMA, parseWorkoutLogPayload, workoutPayloadToParseResult } from '@apex/shared';
 import OpenAI from 'openai';
 import { computeFatigueScore, muscleVolumeMap, workoutVolume } from './calculations';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from '../prompts/workout-parser';

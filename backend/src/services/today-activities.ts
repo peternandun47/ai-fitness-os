@@ -1,5 +1,5 @@
-import type { CardioSession } from '@ai-fitness-os/shared';
-import { parseMergedCardioId, underscoreToSpace } from '@ai-fitness-os/shared';
+import type { CardioSession } from '@apex/shared';
+import { parseMergedCardioId, underscoreToSpace } from '@apex/shared';
 
 import { formatCardioSummary } from './cardio-context';
 import { type WhoopWorkoutDetail } from './whoop-detail';

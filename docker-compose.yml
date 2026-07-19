@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_USER: fitness
       POSTGRES_PASSWORD: fitness
-      POSTGRES_DB: ai_fitness_os
+      POSTGRES_DB: apex
     ports:
       - "5432:5432"
     volumes:

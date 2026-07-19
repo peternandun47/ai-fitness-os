@@ -1,4 +1,4 @@
-import { hyphenToUnderscore } from '@ai-fitness-os/shared';
+import { hyphenToUnderscore } from '@apex/shared';
 export const KCAL_PER_KG = 7700;
 
 export type GoalEnergyDirection = 'lose' | 'gain';

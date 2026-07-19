@@ -1,4 +1,4 @@
-import { EXERCISE_CANONICAL, resolveExerciseQuery } from '@ai-fitness-os/shared';
+import { EXERCISE_CANONICAL, resolveExerciseQuery } from '@apex/shared';
 import { query } from '../db/client';
 
 export interface ExerciseSetRecord {

@@ -1,5 +1,5 @@
-import type { CoachRecommendation } from '@ai-fitness-os/shared';
-import { removeWhitespace, stripUnknownNumberTokens } from '@ai-fitness-os/shared';
+import type { CoachRecommendation } from '@apex/shared';
+import { removeWhitespace, stripUnknownNumberTokens } from '@apex/shared';
 
 export interface CoachValidationContext {
   citeableNumbers: Record<string, string | number | null>;

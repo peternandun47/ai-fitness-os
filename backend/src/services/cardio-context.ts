@@ -1,5 +1,5 @@
-import type { CardioSession, CardioSnapshot } from '@ai-fitness-os/shared';
-import { removeWhitespace, underscoreToSpace } from '@ai-fitness-os/shared';
+import type { CardioSession, CardioSnapshot } from '@apex/shared';
+import { removeWhitespace, underscoreToSpace } from '@apex/shared';
 import { query, queryOne } from '../db/client';
 import { compareIsoDatesDesc, toIsoDateString } from '../utils/dates';
 

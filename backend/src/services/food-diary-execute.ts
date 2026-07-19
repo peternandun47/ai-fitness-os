@@ -5,7 +5,7 @@ import {
   macroEstimatesFromDayTotals,
   type ChatFoodDiaryTurn,
   type LogMealPayload,
-} from '@ai-fitness-os/shared';
+} from '@apex/shared';
 import {
   clearDayMeals,
   dedupeMealsByType,
@@ -29,7 +29,7 @@ import {
 import { invalidateTodayBriefCache } from './today-insights-llm';
 import { parseFiberGFromText } from './chat-correction-intent';
 import { looksLikeDayTotalMessage, parseDayTotalsFromMessage } from './day-total-parse';
-import type { MealType } from '@ai-fitness-os/shared';
+import type { MealType } from '@apex/shared';
 
 export interface FoodDiaryExecuteResult {
   logLines: string[];

@@ -1,4 +1,4 @@
--- AI Fitness OS — Initial Schema
+-- Apex initial schema
 -- Enable extensions
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";

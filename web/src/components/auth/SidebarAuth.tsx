@@ -46,7 +46,7 @@ export function SidebarAuth({ collapsed }: { collapsed: boolean }) {
 
   return (
     <div className="sidebar-auth">
-      <Link to="/login" className="sidebar-auth-btn sidebar-auth-btn-link">
+      <Link to="/login" className="sidebar-auth-btn sidebar-auth-btn-link" state={{ from: '/today' }}>
         <span className="nav-link-icon sidebar-auth-icon" aria-hidden>
           <IconLogIn />
         </span>

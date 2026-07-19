@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDayTotalsFromMessage } from '../services/day-total-parse';
-import { tryParseManualBurnFromMessage } from '@ai-fitness-os/shared';
+import { tryParseManualBurnFromMessage } from '@apex/shared';
 
 describe('day-total-parse', () => {
   it('parses day macro paste', () => {

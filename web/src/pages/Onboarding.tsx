@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   api, ensureAuth, isOnboardingComplete,
-  type WearableProvider, type WearableProviderId, type ProfileDraft,
+  type AuthMe, type WearableProvider, type WearableProviderId, type ProfileDraft,
 } from '../lib/api';
 import { invalidateOnboardingGate } from '../lib/auth-gate';
 import { APP_NAME, APP_TAGLINE } from '../lib/brand';
@@ -52,16 +52,19 @@ export default function OnboardingPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [alreadyComplete, setAlreadyComplete] = useState(false);
+  const [authMe, setAuthMe] = useState<AuthMe | null>(null);
 
   useEffect(() => {
     ensureAuth().then(async () => {
-      const [providersRes, complete, existing] = await Promise.all([
+      const [providersRes, complete, existing, me] = await Promise.all([
         api.getWearableProviders(),
         isOnboardingComplete(),
         api.getProfile().catch(() => null),
+        api.getAuthMe().catch(() => null),
       ]);
       setProviders(providersRes.providers);
       setAlreadyComplete(complete);
+      setAuthMe(me);
       if (existing?.user?.name) setName(existing.user.name);
       if (existing?.user?.sex === 'male' || existing?.user?.sex === 'female' || existing?.user?.sex === 'other') {
         setSex(existing.user.sex);
@@ -242,11 +245,42 @@ export default function OnboardingPage() {
 
       {step === 0 && (
         <>
-          <p className="eyebrow">Setup</p>
+          <p className="eyebrow">Welcome</p>
           <h1 className="ui-title">Welcome to {APP_NAME}</h1>
-          <p className="ui-subtitle">
-            {APP_TAGLINE}. Connect a wearable or enter basics manually. We&apos;ll tune macros, recovery, and training caps to you.
-          </p>
+          {authMe?.emailVerified ? (
+            <p className="ui-subtitle">
+              Signed in as {authMe.loginEmail}. Continue to finish setup, or go back to the app if you are done.
+            </p>
+          ) : (
+            <>
+              <p className="ui-subtitle">
+                {APP_TAGLINE}. On a new device? Sign in to restore your earlier account. Or set up a new profile here.
+              </p>
+              <div className="setup-path-grid">
+                <button
+                  type="button"
+                  className="setup-path-card"
+                  onClick={() => navigate('/login', { state: { from: '/today' } })}
+                >
+                  <span className="setup-path-title">Sign in to existing account</span>
+                  <span className="setup-path-desc">
+                    Google or email magic link. Restores your profile, logs, and wearables on this device.
+                  </span>
+                  <span className="setup-path-tag">Returning user</span>
+                </button>
+                <button
+                  type="button"
+                  className="setup-path-card"
+                  onClick={() => setStep(1)}
+                >
+                  <span className="setup-path-title">Set up a new profile</span>
+                  <span className="setup-path-desc">
+                    Connect a wearable or enter basics manually. New guest account on this device.
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
         </>
       )}
 
@@ -423,15 +457,21 @@ export default function OnboardingPage() {
         {step > 0 && (
           <Button onClick={back}>Back</Button>
         )}
-        {step < STEPS - 1 ? (
+        {step === 0 && authMe?.emailVerified ? (
+          <Button variant="primary" onClick={next} disabled={!canContinue()}>
+            Continue setup
+          </Button>
+        ) : null}
+        {step > 0 && step < STEPS - 1 ? (
           <Button variant="primary" onClick={next} disabled={!canContinue()}>
             Continue
           </Button>
-        ) : (
+        ) : null}
+        {step === STEPS - 1 ? (
           <Button variant="primary" onClick={finish} disabled={loading}>
             {loading ? 'Setting up…' : 'Enter'}
           </Button>
-        )}
+        ) : null}
       </div>
       </div>
     </div>

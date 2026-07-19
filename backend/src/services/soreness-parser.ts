@@ -1,6 +1,6 @@
-import type { SorenessLogPayload } from '@ai-fitness-os/shared';
-import { parseSorenessLogPayload } from '@ai-fitness-os/shared';
-import { SORENESS_PARSER_SCHEMA } from '@ai-fitness-os/shared';
+import type { SorenessLogPayload } from '@apex/shared';
+import { parseSorenessLogPayload } from '@apex/shared';
+import { SORENESS_PARSER_SCHEMA } from '@apex/shared';
 import OpenAI from 'openai';
 import { SORENESS_PARSER_SYSTEM_PROMPT } from '../prompts';
 import { isLlmConfigured, llmModel, logLlmError } from './llm-config';

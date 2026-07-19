@@ -1,6 +1,6 @@
-import type { TodayCoachBrief, TodayInsightSection } from '@ai-fitness-os/shared';
-import { TODAY_INSIGHTS_SCHEMA } from '@ai-fitness-os/shared';
-import { underscoreToSpace } from '@ai-fitness-os/shared';
+import type { TodayCoachBrief, TodayInsightSection } from '@apex/shared';
+import { TODAY_INSIGHTS_SCHEMA } from '@apex/shared';
+import { underscoreToSpace } from '@apex/shared';
 import OpenAI from 'openai';
 import { isLlmConfigured, llmBriefModel, logLlmError } from './llm-config';
 import { jsonSchemaResponseFormat } from './llm-response-format';
@@ -11,7 +11,7 @@ import {
   formatAthleteContextForToday,
   type AthleteContext,
 } from './athlete-context';
-import type { CardioSession } from '@ai-fitness-os/shared';
+import type { CardioSession } from '@apex/shared';
 import { buildTodayBriefFingerprint, todayBriefCacheKey, todayBriefCachePrefix } from './today-brief-cache';
 import { invalidateAthleteContextCache } from './athlete-context-cache';
 import { macroTargetsFromCalories, buildMacroProgress } from './nutrition-macro-status';

@@ -1,4 +1,4 @@
-import type { LogMealPayload, MealType } from '@ai-fitness-os/shared';
+import type { LogMealPayload, MealType } from '@apex/shared';
 import { estimateMealFromText, type MealEstimate } from './food-llm-estimate';
 import { composeMealLogThreadText } from './meal-log-thread';
 import type { ChatMessageRow } from './ui-context';

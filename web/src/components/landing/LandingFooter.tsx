@@ -33,7 +33,7 @@ export function LandingFooter({ onGetStarted }: { onGetStarted: () => void }) {
             </>
           ) : (
             <>
-              <Link to="/login">Sign in</Link>
+              <Link to="/login" state={{ from: '/today' }}>Sign in</Link>
               <button type="button" className="landing-footer-cta" onClick={onGetStarted}>
                 Enter app
               </button>

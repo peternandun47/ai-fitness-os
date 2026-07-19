@@ -92,12 +92,16 @@ export default function AuthCallbackPage() {
           <>
             <h1 className="login-title">Sign-in failed</h1>
             {error ? <Alert tone="error">{error}</Alert> : null}
-            <Button className="ui-btn-block" onClick={() => navigate('/login')}>
+            <Button className="ui-btn-block" onClick={() => navigate('/login', { state: { from: '/today' } })}>
               Try again
             </Button>
             <p className="login-footer">
+              <Link to="/onboarding" className="ui-inline-link">
+                Set up a new profile
+              </Link>
+              {' · '}
               <Link to="/" className="ui-inline-link">
-                ← Back to home
+                Home
               </Link>
             </p>
           </>

@@ -1,4 +1,4 @@
-import { titleCaseWords, underscoreToSpace } from '@ai-fitness-os/shared';
+import { titleCaseWords, underscoreToSpace } from '@apex/shared';
 import { query, queryOne } from '../db/client';
 import { resolveLatestWeightKg } from './ledger';
 import { getUserTimezone, resolveAthleteLocalDate } from '../utils/athlete-date';

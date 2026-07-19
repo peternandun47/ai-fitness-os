@@ -1,5 +1,5 @@
-import type { CoachRecommendation } from '@ai-fitness-os/shared';
-import { WEEKLY_REVIEW_SCHEMA } from '@ai-fitness-os/shared';
+import type { CoachRecommendation } from '@apex/shared';
+import { WEEKLY_REVIEW_SCHEMA } from '@apex/shared';
 import OpenAI from 'openai';
 import { WEEKLY_REVIEW_COACH_PROMPT } from '../prompts';
 import { buildAthleteContext, formatAthleteContextForWeekly } from './athlete-context';

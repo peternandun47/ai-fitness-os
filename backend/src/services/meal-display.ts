@@ -4,7 +4,7 @@ import {
   squishWhitespace,
   stripMarkdownBold,
   stripMarkdownHeaders,
-} from '@ai-fitness-os/shared';
+} from '@apex/shared';
 
 export function summarizeMealItems(displayNames: string[]): string {
   const unique = [...new Set(displayNames.map((n) => n.trim()).filter(Boolean))];

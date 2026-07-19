@@ -1,5 +1,5 @@
 -- Run as PostgreSQL superuser (postgres)
--- Creates app user + database for AI Fitness OS
+-- Creates app user + database for Apex
 
 DO $$
 BEGIN
@@ -9,7 +9,7 @@ BEGIN
 END
 $$;
 
-SELECT 'CREATE DATABASE ai_fitness_os OWNER fitness'
-WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'ai_fitness_os')\gexec
+SELECT 'CREATE DATABASE apex OWNER fitness'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'apex')\gexec
 
-GRANT ALL PRIVILEGES ON DATABASE ai_fitness_os TO fitness;
+GRANT ALL PRIVILEGES ON DATABASE apex TO fitness;

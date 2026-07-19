@@ -2,8 +2,8 @@ import {
   parseLogMealPayload,
   type LogMealPayload,
   type MacroDayTotalsPayload,
-} from '@ai-fitness-os/shared';
-import { MEAL_VALIDATE_SCHEMA } from '@ai-fitness-os/shared';
+} from '@apex/shared';
+import { MEAL_VALIDATE_SCHEMA } from '@apex/shared';
 import OpenAI from 'openai';
 import { MEAL_VALIDATE_SYSTEM_PROMPT } from '../prompts';
 import { isLlmConfigured, llmModel, logLlmError } from './llm-config';

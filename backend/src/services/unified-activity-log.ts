@@ -1,5 +1,5 @@
-import type { LogMealPayload, MealType } from '@ai-fitness-os/shared';
-import { underscoreToSpace } from '@ai-fitness-os/shared';
+import type { LogMealPayload, MealType } from '@apex/shared';
+import { underscoreToSpace } from '@apex/shared';
 import { query } from '../db/client';
 import {
   logMealFromText,

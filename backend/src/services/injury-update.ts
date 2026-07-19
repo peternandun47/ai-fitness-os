@@ -1,5 +1,5 @@
-import { parseInjuryUpdatePayload, type InjuryUpdatePayload } from '@ai-fitness-os/shared';
-import { underscoreToSpace } from '@ai-fitness-os/shared';
+import { parseInjuryUpdatePayload, type InjuryUpdatePayload } from '@apex/shared';
+import { underscoreToSpace } from '@apex/shared';
 import { query, queryOne } from '../db/client';
 import { invalidateTodayBriefCache } from './today-insights-llm';
 

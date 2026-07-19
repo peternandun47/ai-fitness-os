@@ -1,4 +1,4 @@
-import type { CardioSession, CardioSnapshot, WearableDailyMetrics } from '@ai-fitness-os/shared';
+import type { CardioSession, CardioSnapshot, WearableDailyMetrics } from '@apex/shared';
 import { query } from '../db/client';
 import type { ImportedWorkoutRow } from './cardio-context';
 import {

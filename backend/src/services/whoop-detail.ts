@@ -1,4 +1,4 @@
-import { parseLocalTimeFragment, underscoreToSpace } from '@ai-fitness-os/shared';
+import { parseLocalTimeFragment, underscoreToSpace } from '@apex/shared';
 import { query, queryOne } from '../db/client';
 import { toIsoDateString } from '../utils/dates';
 import type { WearableImportPayload } from './wearable-import';

@@ -13,7 +13,7 @@ export function jsonSchemaResponseFormat(
 ): OpenAI.Chat.ChatCompletionCreateParams['response_format'] {
   if (!definition?.name || !definition.schema) {
     throw new Error(
-      `[llm:${label}] JSON schema missing — run "npm run build --workspace=@ai-fitness-os/shared" and restart the API`
+      `[llm:${label}] JSON schema missing — run "npm run build --workspace=@apex/shared" and restart the API`
     );
   }
   return {

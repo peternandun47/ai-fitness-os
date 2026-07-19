@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveExerciseQuery } from '@ai-fitness-os/shared';
+import { resolveExerciseQuery } from '@apex/shared';
 import {
   estimate1Rm,
   extractExerciseQueryFromMessage,

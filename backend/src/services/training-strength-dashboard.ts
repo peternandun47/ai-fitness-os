@@ -4,9 +4,9 @@ import {
   MUSCLE_DISPLAY_BUCKETS,
   muscleToDisplayBucket,
   type MuscleDisplayBucket,
-} from '@ai-fitness-os/shared';
-import { parseMergedCardioId, parseMinutesFromMeta } from '@ai-fitness-os/shared';
-import type { CardioSession } from '@ai-fitness-os/shared';
+} from '@apex/shared';
+import { parseMergedCardioId, parseMinutesFromMeta } from '@apex/shared';
+import type { CardioSession } from '@apex/shared';
 import { buildTodayActivities, type TodayActivity } from './today-activities';
 import { buildHistoryDay, isExcludedFromTrainingWeeklyActivity, loadHistoryBatch } from './training-dashboard';
 import { formatExerciseDisplayName } from './exercise-display';

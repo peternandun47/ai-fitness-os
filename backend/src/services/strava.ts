@@ -9,7 +9,7 @@ import {
 import { upsertWearableMetrics } from './healthkit';
 import { compareIsoDatesDesc } from '../utils/dates';
 import { invalidateTodayBriefCache } from './today-insights-llm';
-import type { CardioSession } from '@ai-fitness-os/shared';
+import type { CardioSession } from '@apex/shared';
 import { isRunSport, toCardioSession } from './cardio-context';
 
 const STRAVA_API = 'https://www.strava.com/api/v3';

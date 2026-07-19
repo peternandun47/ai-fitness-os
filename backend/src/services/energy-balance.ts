@@ -1,4 +1,4 @@
-import { hyphenToUnderscore } from '@ai-fitness-os/shared';
+import { hyphenToUnderscore } from '@apex/shared';
 import { computeGoalEnergyPlan, type GoalEnergyPlan } from './goal-energy-plan';
 
 export type EnergyBalanceBand = 'deficit' | 'surplus' | 'neutral';

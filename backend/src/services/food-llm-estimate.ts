@@ -1,5 +1,5 @@
-import { parseLogMealPayload, type MealType } from '@ai-fitness-os/shared';
-import { MEAL_ESTIMATE_SCHEMA } from '@ai-fitness-os/shared';
+import { parseLogMealPayload, type MealType } from '@apex/shared';
+import { MEAL_ESTIMATE_SCHEMA } from '@apex/shared';
 import OpenAI from 'openai';
 import { MEAL_ESTIMATE_SYSTEM_PROMPT } from '../prompts';
 import { isLlmConfigured, llmMealEstimateModel, logLlmError } from './llm-config';

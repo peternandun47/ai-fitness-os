@@ -1,4 +1,4 @@
-import { EXERCISE_CANONICAL, titleCaseWords, underscoreToSpace } from '@ai-fitness-os/shared';
+import { EXERCISE_CANONICAL, titleCaseWords, underscoreToSpace } from '@apex/shared';
 
 function normalizeExerciseInput(input: string): string {
   return input.trim().toLowerCase().replace(/\s+/g, ' ');

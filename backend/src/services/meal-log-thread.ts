@@ -1,5 +1,5 @@
 import type { ChatMessageRow } from './ui-context';
-import type { LogMealPayload, MealType } from '@ai-fitness-os/shared';
+import type { LogMealPayload, MealType } from '@apex/shared';
 
 const MEAL_TYPE_RE = /\b(breakfast|lunch|dinner|snack)\b/i;
 const CLARIFY_COACH_RE =

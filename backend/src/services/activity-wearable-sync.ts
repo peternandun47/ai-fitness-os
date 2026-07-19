@@ -1,4 +1,4 @@
-import { parseDurationMinFromText, underscoreToSpace, type CardioSession } from '@ai-fitness-os/shared';
+import { parseDurationMinFromText, underscoreToSpace, type CardioSession } from '@apex/shared';
 import { query, queryOne } from '../db/client';
 import { formatCardioSummary, normalizeSport } from './cardio-context';
 import { sessionOverlapsWhoopWorkout } from './wearable-dedup';
@@ -126,7 +126,7 @@ export function isWhoopCardioSport(type: string): boolean {
 }
 
 
-export { parseDurationMinFromText } from '@ai-fitness-os/shared';
+export { parseDurationMinFromText } from '@apex/shared';
 
 export function inferLoggedSport(logged: LoggedWorkoutForMatch): string {
   const text = normalizeSport(logged.raw_input_text ?? '');

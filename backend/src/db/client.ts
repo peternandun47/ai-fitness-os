@@ -15,7 +15,7 @@ function resolveDatabaseUrl(): string {
     );
   }
 
-  return 'postgresql://fitness:fitness@localhost:5432/ai_fitness_os';
+  return 'postgresql://fitness:fitness@localhost:5432/apex';
 }
 
 export function getPool(): Pool {

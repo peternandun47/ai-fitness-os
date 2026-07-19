@@ -1,4 +1,4 @@
-import { LOG_MEAL_PAYLOAD_EXAMPLE } from '@ai-fitness-os/shared';
+import { LOG_MEAL_PAYLOAD_EXAMPLE } from '@apex/shared';
 import { APP_NAME } from '../config/brand';
 import { COACH_VOICE_GUIDE } from './coach-voice';
 

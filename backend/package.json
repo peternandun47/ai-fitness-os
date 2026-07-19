@@ -1,5 +1,5 @@
 {
-  "name": "@ai-fitness-os/backend",
+  "name": "@apex/backend",
   "version": "0.1.0",
   "private": true,
   "main": "dist/index.js",
@@ -23,7 +23,7 @@
     "coach:eval:pipeline": "tsx src/scripts/coach-eval-pipeline.ts"
   },
   "dependencies": {
-    "@ai-fitness-os/shared": "*",
+    "@apex/shared": "*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",

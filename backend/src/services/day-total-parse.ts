@@ -1,4 +1,4 @@
-import type { MacroDayTotalsPayload } from '@ai-fitness-os/shared';
+import type { MacroDayTotalsPayload } from '@apex/shared';
 import { parseFiberGFromText } from '../services/chat-correction-intent';
 
 function midpoint(a: number, b?: number): number {

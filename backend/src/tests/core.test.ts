@@ -59,7 +59,7 @@ import { formatWeeklyReviewChatResponse, weeklyReviewChatActions } from '../serv
 import { pickDisplayMemoryLine } from '../services/coach-memory';
 import { computeEnergyBalance } from '../services/energy-balance';
 import { computeGoalEnergyPlan } from '../services/goal-energy-plan';
-import type { CardioSession, CardioSnapshot } from '@ai-fitness-os/shared';
+import type { CardioSession, CardioSnapshot } from '@apex/shared';
 import type { WhoopWorkoutDetail } from '../services/whoop-detail';
 
 function whoopWorkout(
@@ -2581,7 +2581,7 @@ describe('today hero summary', () => {
 
 describe('manual activity burn', () => {
   it('parses add-burn requests from natural language', async () => {
-    const { tryParseManualBurnFromMessage } = await import('@ai-fitness-os/shared');
+    const { tryParseManualBurnFromMessage } = await import('@apex/shared');
     const parsed = tryParseManualBurnFromMessage(
       'i did strength training also while not wearing whoop but i think i must have burned atleast 100 calories can you add it?'
     );
@@ -2591,7 +2591,7 @@ describe('manual activity burn', () => {
   });
 
   it('does not confuse food macro totals with burn', async () => {
-    const { tryParseManualBurnFromMessage } = await import('@ai-fitness-os/shared');
+    const { tryParseManualBurnFromMessage } = await import('@apex/shared');
     expect(
       tryParseManualBurnFromMessage('Macro Estimate till now Calories ~1180 kcal Protein ~68 g')
     ).toBeNull();
@@ -2840,7 +2840,7 @@ describe('goal energy plan', () => {
 
 describe('meal validation', () => {
   it('applies validator adjustments and lowers confidence when implausible', async () => {
-    const { LOG_MEAL_PAYLOAD_EXAMPLE } = await import('@ai-fitness-os/shared');
+    const { LOG_MEAL_PAYLOAD_EXAMPLE } = await import('@apex/shared');
     const { applyMealValidation } = await import('../services/food-llm-validate');
     const outcome = applyMealValidation(LOG_MEAL_PAYLOAD_EXAMPLE, {
       plausible: false,
@@ -2861,7 +2861,7 @@ describe('meal validation', () => {
 describe('food-diary payload', () => {
   it('parses valid log_meal and rejects invalid', async () => {
     const { parseLogMealPayload, toNormalizedMealLog, macroEstimatesFromDayTotals, LOG_MEAL_PAYLOAD_EXAMPLE } =
-      await import('@ai-fitness-os/shared');
+      await import('@apex/shared');
     const parsed = parseLogMealPayload(LOG_MEAL_PAYLOAD_EXAMPLE);
     expect(parsed?.calories_kcal).toBe(420);
     expect(toNormalizedMealLog(parsed!).caloriesKcal).toBe(420);

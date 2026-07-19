@@ -279,7 +279,7 @@ export default function SettingsPage() {
             </p>
           ) : (
             <p className="settings-card-desc">
-              Guest mode — link an email to sign in on other devices and keep your data.
+              Guest mode. Sign in with email or Google to open this account on another device.
             </p>
           )}
           <p className="settings-card-desc">
@@ -287,7 +287,7 @@ export default function SettingsPage() {
           </p>
           <div className="settings-account-actions">
             {!authMe?.emailVerified ? (
-              <Button className="ui-btn-block" onClick={() => navigate('/login')}>
+              <Button className="ui-btn-block" onClick={() => navigate('/login', { state: { from: '/today' } })}>
                 Sign in with email
               </Button>
             ) : null}

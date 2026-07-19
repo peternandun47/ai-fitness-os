@@ -3,7 +3,7 @@ import {
   CHAT_MEMORY_EXTRACT_SCHEMA,
   CHAT_TRIAGE_SCHEMA,
   OPEN_CHAT_OUTPUT_SCHEMA,
-} from '@ai-fitness-os/shared';
+} from '@apex/shared';
 import OpenAI from 'openai';
 import {
   CHAT_ACTION_SYSTEM_PROMPT,

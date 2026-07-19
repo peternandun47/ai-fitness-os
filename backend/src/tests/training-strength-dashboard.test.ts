@@ -4,7 +4,7 @@ import {
   emptyMuscleBucketCounts,
   MUSCLE_DISPLAY_BUCKETS,
   muscleToDisplayBucket,
-} from '@ai-fitness-os/shared';
+} from '@apex/shared';
 import {
   coerceWhoopLink,
   pickTopWorkingSet,

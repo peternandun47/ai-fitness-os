@@ -1,8 +1,8 @@
-# AI Fitness OS: Confirmed Product Scope
+# Apex: Confirmed Product Scope
 
 ## Product Definition
 
-**AI Fitness Operating System** is a chat-first, ledger-backed coaching app for body recomposition, training, nutrition, and recovery. The chat is the interface; structured memory and deterministic calculations are the product.
+**Apex** is a chat-first, ledger-backed coaching app for body recomposition, training, nutrition, and recovery. The chat is the interface; structured memory and deterministic calculations are the product.
 
 ## Target User (Confirmed)
 

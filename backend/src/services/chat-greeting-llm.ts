@@ -1,4 +1,4 @@
-import { CHAT_GREETING_SCHEMA } from '@ai-fitness-os/shared';
+import { CHAT_GREETING_SCHEMA } from '@apex/shared';
 import OpenAI from 'openai';
 import { CHAT_GREETING_SYSTEM_PROMPT } from '../prompts';
 import { buildAthleteContext, formatAthleteContextCompact } from './athlete-context';
