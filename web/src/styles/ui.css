@@ -186,13 +186,13 @@
 }
 
 [data-theme="dark"] .ui-panel {
-  background: var(--surface-0);
+  background: var(--surface-1);
   border-color: var(--border-subtle);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 28px rgba(0, 0, 0, 0.28);
 }
 
 [data-theme="dark"] .stat-tile {
-  background: var(--surface-0);
+  background: var(--surface-2);
   border-color: var(--border-subtle);
 }
 

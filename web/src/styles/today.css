@@ -284,49 +284,118 @@
   .tod-quick-action {
     flex: 1 1 0;
     justify-content: center;
+    align-items: center;
     min-width: 0;
-    padding: 0.38rem 0.45rem;
-    font-size: 0.78rem;
-    gap: 0.3rem;
+    min-height: 2.75rem;
+    padding: 0.55rem 0.5rem;
+    font-size: 0.8rem;
+    gap: 0.35rem;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .tod-quick-action svg {
-    width: 0.9rem;
-    height: 0.9rem;
+    width: 1rem;
+    height: 1rem;
   }
 
   .tod-page {
-    gap: 0.5rem;
-    padding-bottom: 1.25rem;
+    gap: 0.65rem;
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    overflow-x: clip;
   }
 
   .tod-above-fold {
-    gap: 0.35rem;
+    gap: 0.3rem;
   }
 
   .tod-tri-grid .ui-panel-head {
-    padding: 0.75rem 0.85rem 0.55rem;
+    padding: 0.7rem 0.8rem 0.5rem;
   }
 
   .tod-tri-grid .ui-panel-body {
-    padding: 0 0.85rem 0.85rem;
-    gap: 0.65rem;
+    padding: 0 0.8rem 0.8rem;
+    gap: 0.55rem;
   }
 
   .tod-tri-panel .ui-panel-body {
-    gap: 0.65rem;
+    gap: 0.55rem;
   }
 
   .tod-panel-hero-metrics {
-    gap: 0.45rem;
+    gap: 0.4rem;
   }
 
   .tod-panel-hero-metrics-rec .tod-panel-hero-metric {
-    padding: 0.55rem 0.65rem;
+    padding: 0.5rem 0.6rem;
   }
 
   .tod-panel-hero-value {
-    font-size: 1.2rem;
+    font-size: 1.15rem;
+  }
+
+  .tod-secondary-grid {
+    gap: 0.65rem;
+  }
+
+  .tod-secondary-grid .ui-panel-head {
+    padding: 0.7rem 0.8rem 0.5rem;
+  }
+
+  .tod-secondary-grid .ui-panel-body {
+    padding: 0 0.8rem 0.8rem;
+    gap: 0.55rem;
+  }
+
+  .tod-page .coach-prompts {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0.45rem;
+  }
+
+  .tod-page .coach-prompt {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 2.75rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius-md);
+    line-height: 1.35;
+    transform: none;
+  }
+
+  .tod-page .coach-prompt:hover {
+    transform: none;
+  }
+
+  .tod-page .soreness-row,
+  .tod-page .constraint-tags {
+    gap: 0.4rem;
+  }
+
+  .tod-page .soreness-pill,
+  .tod-page .constraint-tag {
+    min-height: 2.25rem;
+    padding: 0.45rem 0.7rem;
+    font-size: 0.8rem;
+  }
+
+  .tod-page .meal-item {
+    grid-template-columns: 3.1rem 1fr;
+    gap: 0.55rem;
+    padding: 0.7rem 0 0.7rem 0.7rem;
+  }
+
+  .tod-week-chart {
+    margin-top: 0.5rem;
+    padding: 0.6rem 0.65rem;
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tod-sleep-stages {
+    min-width: 0;
   }
 }
 
@@ -665,23 +734,24 @@
 
 @media (max-width: 768px) {
   .tod-bleed {
-    margin-left: -0.65rem;
-    margin-right: -0.65rem;
-    width: calc(100% + 1.3rem);
+    margin-left: -0.55rem;
+    margin-right: -0.55rem;
+    width: calc(100% + 1.1rem);
   }
 
   .tod-tri-grid {
     display: flex;
     flex-direction: row;
     align-items: stretch;
-    gap: 0.55rem;
+    gap: 0;
     width: 100%;
     overflow-x: auto;
     overflow-y: visible;
     scroll-snap-type: x mandatory;
-    scroll-padding-inline: 0.65rem;
+    scroll-padding-inline: 0;
     -webkit-overflow-scrolling: touch;
-    padding: 0.1rem 0.65rem 0.45rem;
+    overscroll-behavior-x: contain;
+    padding: 0.05rem 0 0.5rem;
     scrollbar-width: none;
   }
 
@@ -690,9 +760,14 @@
   }
 
   .tod-tri-grid > * {
-    flex: 0 0 min(84vw, 21rem);
-    scroll-snap-align: start;
+    flex: 0 0 100%;
+    width: 100%;
+    max-width: 100%;
     min-width: 0;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    box-sizing: border-box;
+    padding-inline: 0.55rem;
   }
 
   .tod-tri-training {
@@ -709,9 +784,11 @@
 
   .tod-tri-grid .ui-panel {
     height: 100%;
+    width: 100%;
   }
 
-  .tod-tri-grid .ui-panel:hover {
+  .tod-tri-grid .ui-panel:hover,
+  .tod-secondary-grid .ui-panel:hover {
     transform: none;
   }
 }
@@ -1412,6 +1489,21 @@
     font-size: 0.65rem;
     padding-top: 0.85rem;
   }
+
+  .tod-header-greeting {
+    font-size: 1.05rem;
+  }
+
+  .tod-quick-action {
+    font-size: 0.74rem;
+    padding: 0.5rem 0.35rem;
+  }
+
+  .tod-quick-action span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 /* Legacy training row styles (kept for secondary sections) */
@@ -1588,7 +1680,15 @@
   }
 
   .tod-panel-hero-value {
-    font-size: 1.45rem;
+    font-size: 1.35rem;
+  }
+
+  .tod-page .macro-secondary span {
+    padding: 0.4rem 0.55rem;
+  }
+
+  .tod-week-chart {
+    max-width: 100%;
   }
 }
 
@@ -2347,12 +2447,21 @@
   letter-spacing: 0;
 }
 
-/* Dark — solid black bento cards (no grey slabs) */
+/* Dark: lifted cards over cool page base */
 [data-theme="dark"] .tod-tri-grid .ui-panel,
 [data-theme="dark"] .tod-secondary-grid .ui-panel,
 [data-theme="dark"] .tod-brief {
-  background: var(--surface-0);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--surface-1) 92%, #142018) 0%, var(--surface-1) 55%, color-mix(in srgb, var(--surface-1) 94%, #0a1018) 100%);
+  border-color: color-mix(in srgb, var(--border) 80%, rgba(77, 255, 232, 0.12));
+  box-shadow: var(--shadow-sm), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+}
+
+[data-theme="light"] .tod-tri-grid .ui-panel,
+[data-theme="light"] .tod-secondary-grid .ui-panel,
+[data-theme="light"] .tod-brief {
+  background: linear-gradient(165deg, #ffffff 0%, color-mix(in srgb, #ffffff 94%, var(--surface-2)) 100%);
   border-color: var(--border-subtle);
+  box-shadow: var(--shadow-sm);
 }
 
 [data-theme="dark"] .tod-tri-nutrition .tod-panel-hero-metric,

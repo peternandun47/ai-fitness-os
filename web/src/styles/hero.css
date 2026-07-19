@@ -298,7 +298,7 @@
   pointer-events: none;
   z-index: -1;
   filter: blur(80px);
-  background: radial-gradient(circle, rgba(45, 212, 191, 0.14) 0%, transparent 68%);
+  background: radial-gradient(circle, rgba(77, 255, 232, 0.16) 0%, rgba(45, 212, 191, 0.06) 42%, transparent 70%);
 }
 
 .hero-page-ambient::after {
@@ -312,15 +312,15 @@
   pointer-events: none;
   z-index: -1;
   filter: blur(80px);
-  background: radial-gradient(circle, rgba(52, 211, 153, 0.08) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(142, 197, 255, 0.1) 0%, rgba(52, 211, 153, 0.05) 45%, transparent 72%);
 }
 
 [data-theme="light"] .hero-page-ambient::before {
-  background: radial-gradient(circle, rgba(15, 118, 110, 0.1) 0%, transparent 68%);
+  background: radial-gradient(circle, rgba(15, 118, 110, 0.12) 0%, rgba(13, 148, 136, 0.05) 45%, transparent 70%);
 }
 
 [data-theme="light"] .hero-page-ambient::after {
-  background: radial-gradient(circle, rgba(5, 150, 105, 0.06) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.06) 0%, rgba(5, 150, 105, 0.05) 48%, transparent 72%);
 }
 
 .coach-page-ambient::before {
@@ -365,7 +365,7 @@
   .ui-hero-copy {
     border-right: none;
     border-bottom: 1px solid var(--border-subtle);
-    padding: 10px 12px 8px;
+    padding: 8px 10px 6px;
     min-height: 0;
   }
 
@@ -432,64 +432,67 @@
   }
 
   .ui-hero-copy .ebb {
-    margin-top: 6px;
-    padding-top: 6px;
+    margin-top: 4px;
+    padding-top: 4px;
     border-top-width: 0;
   }
 
   .ui-hero-copy .ebb-goal-row {
-    margin-bottom: 4px;
-    gap: 6px 8px;
+    margin-bottom: 3px;
+    gap: 5px 6px;
   }
 
   .ui-hero-copy .ebb-goal-stat {
-    padding: 5px 7px;
-    gap: 1px;
+    padding: 4px 6px;
+    gap: 0;
   }
 
   .ui-hero-copy .ebb-goal-stat strong {
-    font-size: 0.95rem;
+    font-size: 0.9rem;
   }
 
   .ui-hero-copy .ebb-low-burn-note {
-    margin-bottom: 6px;
-    font-size: 0.82rem;
-    line-height: 1.35;
+    margin-bottom: 4px;
+    font-size: 0.78rem;
+    line-height: 1.3;
   }
 
   .ui-hero-copy .ebb-goal-chip {
-    font-size: 0.8rem;
+    font-size: 0.74rem;
+    padding: 2px 7px;
   }
 
   .ui-hero-copy .ebb-goal-meta {
-    font-size: 0.84rem;
+    font-size: 0.78rem;
   }
 
   .ui-hero-copy .ebb-impact {
-    margin-top: 6px;
-    font-size: 0.82rem;
-    line-height: 1.4;
+    margin-top: 4px;
+    font-size: 0.78rem;
+    line-height: 1.35;
   }
 
   .ui-hero-copy .ebb-legend {
-    gap: 0.45rem 0.65rem;
-    font-size: 0.65rem;
+    gap: 0.35rem 0.5rem;
+    font-size: 0.62rem;
   }
 
   .ui-ring-dock,
   .ui-ring-dock-hero {
-    padding: 8px 6px 10px;
+    padding: 6px 4px 8px;
     border-left: none;
     border-top: 1px solid var(--border-subtle);
+    min-width: 0;
   }
 
   .ui-hero-right-col {
-    gap: 6px;
+    gap: 4px;
+    min-width: 0;
   }
 
   .ui-ring-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px 6px;
+    gap: 2px 4px;
   }
 
   .ui-ring-cell {
@@ -597,24 +600,32 @@
   }
 
   .ui-ring-dock-hero .cal-burn-section {
-    padding: 0.45rem 0.55rem;
+    padding: 0.35rem 0.45rem;
+    min-width: 0;
   }
 
   .ui-ring-dock-hero .cal-burn {
-    gap: 0.35rem;
+    gap: 0.28rem;
   }
 
   .ui-ring-dock-hero .cal-burn-stats {
-    gap: 0.4rem;
-    margin-bottom: 0.45rem;
+    gap: 0.35rem;
+    margin-bottom: 0.35rem;
   }
 
   .ui-ring-dock-hero .cal-burn-stat {
-    padding: 0.4rem 0.45rem;
+    padding: 0.35rem 0.4rem;
   }
 
   .ui-ring-dock-hero .cal-burn-pace-detail {
-    margin-bottom: 0.3rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .cal-burn-tip {
+    white-space: normal;
+    max-width: min(200px, 68vw);
+    text-align: center;
+    word-break: break-word;
   }
 }
 

@@ -56,12 +56,12 @@ function pickHeroDimensions(width: number): HeroRingDimensions {
   if (width >= 900) return { size: 'md', diameter: SIZE_MAP.md };
   if (width >= 768) return { size: 'hm', diameter: SIZE_MAP.hm };
 
-  const pagePad = 21;
-  const dockPad = 16;
-  const gaps = 12;
+  const pagePad = 18;
+  const dockPad = 12;
+  const gaps = 8;
   const cell = (width - pagePad - dockPad - gaps) / 4;
-  const diameter = Math.max(76, Math.min(92, Math.floor(cell - 2)));
-  const size: RingSize = diameter >= 90 ? 'md' : diameter >= 82 ? 'hm' : 'sm';
+  const diameter = Math.max(68, Math.min(88, Math.floor(cell - 2)));
+  const size: RingSize = diameter >= 86 ? 'md' : diameter >= 78 ? 'hm' : diameter >= 72 ? 'sm' : 'xs';
   return { size, diameter };
 }
 
