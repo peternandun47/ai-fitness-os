@@ -36,13 +36,13 @@ export function LogComposer({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing && !transcribing) {
         e.preventDefault();
         stopIfListening();
         onSubmit(text);
       }
     },
-    [onSubmit, stopIfListening, text]
+    [onSubmit, stopIfListening, text, transcribing]
   );
 
   const activePlaceholder = listening
@@ -64,6 +64,7 @@ export function LogComposer({
           onKeyDown={handleKeyDown}
           rows={2}
           disabled={logging || transcribing}
+          aria-label="Workout description"
         />
         <VoiceInputButton
           className="trn-voice-btn"
@@ -80,7 +81,7 @@ export function LogComposer({
             stopIfListening();
             onSubmit(text);
           }}
-          disabled={logging || !text.trim()}
+          disabled={logging || transcribing || !text.trim()}
           aria-label="Log session"
         >
           {logging ? '…' : '↑'}
@@ -96,7 +97,7 @@ export function LogComposer({
         hint={<>Ctrl+Enter to log{supported ? ' · Mic to dictate' : ''}</>}
       />
       {logResult && (
-        <p className={`trn-log-result${logResult.startsWith('Error') ? ' trn-log-result-error' : ''}`}>
+        <p role="status" className={`trn-log-result${logResult.startsWith('Error') ? ' trn-log-result-error' : ''}`}>
           {logResult}
         </p>
       )}
@@ -105,7 +106,7 @@ export function LogComposer({
           <span className="trn-composer-chips-label">Recent</span>
           <div className="trn-chip-row">
             {examples.slice(0, 3).map((ex) => (
-              <button key={ex} type="button" className="trn-example-chip" onClick={() => onExample(ex)}>
+              <button key={ex} type="button" className="trn-example-chip" onClick={() => onExample(ex)} disabled={logging || transcribing}>
                 {ex.length > 48 ? `${ex.slice(0, 48)}…` : ex}
               </button>
             ))}

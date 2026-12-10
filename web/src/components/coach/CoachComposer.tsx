@@ -37,13 +37,14 @@ export function CoachComposer({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
         e.preventDefault();
+        if (disabled || busy || transcribing) return;
         stopIfListening();
         onSend(value);
       }
     },
-    [onSend, stopIfListening, value]
+    [busy, disabled, onSend, stopIfListening, transcribing, value]
   );
 
   const textareaDisabled = Boolean(disabled) || busy || transcribing;
@@ -63,7 +64,7 @@ export function CoachComposer({
           value={value}
           onChange={(e) => handleTypedChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          disabled={textareaDisabled}
+          readOnly={textareaDisabled}
           rows={1}
           autoFocus={autoFocus}
           aria-label="Message"

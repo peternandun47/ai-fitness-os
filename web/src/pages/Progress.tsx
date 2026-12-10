@@ -10,6 +10,7 @@ import { ProgressSummaryHero } from '../components/progress/ProgressSummaryHero'
 import { ProgressWeekReview } from '../components/progress/ProgressWeekReview';
 import { ProgressWeightCard } from '../components/progress/ProgressWeightCard';
 import { Alert } from '../components/ui/Alert';
+import { LoadError } from '../components/ui/LoadError';
 import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
 
 function metricNum(metrics: WeeklyReviewResponse['metrics'], key: string): number | null {
@@ -27,8 +28,10 @@ export default function ProgressPage() {
   const [loggingWeight, setLoggingWeight] = useState(false);
   const [approving, setApproving] = useState(false);
   const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [weight, setWeight] = useState('');
   const [msg, setMsg] = useState('');
+  const [msgTone, setMsgTone] = useState<'success' | 'error'>('success');
 
   const loadReview = useCallback(async (opts?: { narratives?: boolean }) => {
     return api.getWeeklyReview(opts);
@@ -66,22 +69,25 @@ export default function ProgressPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadContext]);
+  }, [loadContext, retry]);
 
   const loadAiNarrative = async () => {
     setNarrativeLoading(true);
     try {
       setReview(await loadReview({ narratives: true }));
     } catch {
-      // Keep rules-based review.
+      setMsgTone('error');
+      setMsg('Could not enhance the weekly review. Try again.');
     } finally {
       setNarrativeLoading(false);
     }
   };
 
   const logWeight = async () => {
-    const w = parseFloat(weight);
+    if (loggingWeight) return;
+    const w = Number(weight);
     if (!Number.isFinite(w) || w <= 0) {
+      setMsgTone('error');
       setMsg('Enter a valid weight in kg.');
       return;
     }
@@ -90,19 +96,13 @@ export default function ProgressPage() {
     try {
       await api.logBodyweight(w);
       setWeight('');
-      const [timelineData, profileData, reviewData] = await Promise.all([
-        api.getProfileTimeline(),
-        api.getProfile(),
-        loadReview(),
-      ]);
-      setTimeline(timelineData);
-      setReview(reviewData);
-      if (profileData.snapshot) {
-        setCurrentWeightKg(profileData.snapshot.body.weightKg);
-        setWeightLoggedAt(profileData.snapshot.body.weightLoggedAt);
-      }
+      setMsgTone('success');
       setMsg('Weight logged.');
+      await loadContext().catch(() => {
+        setError('Your weight was saved. The dashboard could not refresh.');
+      });
     } catch (e) {
+      setMsgTone('error');
       setMsg(String(e));
     } finally {
       setLoggingWeight(false);
@@ -110,7 +110,7 @@ export default function ProgressPage() {
   };
 
   const approve = async () => {
-    if (!review) return;
+    if (!review || approving) return;
     setApproving(true);
     setMsg('');
     try {
@@ -118,9 +118,13 @@ export default function ProgressPage() {
         review.metrics.weekStartDate as string,
         review.narrative.proposedCalorieChange
       );
-      setTimeline(await api.getProfileTimeline());
+      setMsgTone('success');
       setMsg('Targets updated for next week.');
+      await api.getProfileTimeline().then(setTimeline).catch(() => {
+        setError('Your targets were saved. The timeline could not refresh.');
+      });
     } catch (e) {
+      setMsgTone('error');
       setMsg(String(e));
     } finally {
       setApproving(false);
@@ -149,7 +153,8 @@ export default function ProgressPage() {
 
   const metrics = review?.metrics;
 
-  if (error && !review) return <Alert tone="error">{error}</Alert>;
+  const retryLoad = () => setRetry((n) => n + 1);
+  if (error && !review) return <LoadError title="Could not load Progress" message={error} onRetry={retryLoad} />;
 
   if (loading && !review) {
     return (
@@ -199,11 +204,8 @@ export default function ProgressPage() {
         progressPct={timeline?.summary.progressPct ?? null}
       />
 
-      {msg && (
-        <Alert tone={msg.includes('logged') || msg.includes('updated') ? 'success' : 'error'}>
-          {msg}
-        </Alert>
-      )}
+      {error && <LoadError title="Showing your last update" message={error} onRetry={retryLoad} />}
+      {msg && <Alert tone={msgTone}>{msg}</Alert>}
 
       <div className="progress-layout">
         <div className="progress-main-column">

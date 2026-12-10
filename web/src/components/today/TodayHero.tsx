@@ -1,130 +1,90 @@
-import type { CalorieBurnSummary, EnergyBalance } from '../../lib/api';
-import { ProgressRing } from '../ProgressRing';
-import { HeroSurface, RingCell, RingDock } from '../ui/HeroSurface';
-import { useHeroRingDimensions } from '../ui/useRingSize';
-import { CalorieBurnBreakdown } from './CalorieBurnBreakdown';
-import { EnergyBalanceBar } from './EnergyBalanceBar';
+import type { ComponentType } from 'react';
+import { Link } from 'react-router-dom';
+import type { TodayResponse } from '../../lib/api';
+import { toNum } from '../../lib/format';
+import { IconChat, IconFood, IconProgress, IconRecovery, IconWorkout } from '../Icons';
 
-export function TodayHero({
-  verdict,
-  headline,
-  energyBalance,
-  calorieBurn,
-  nutrition,
-  readiness,
-  recoveryScore,
-  strainToday,
-  strainScore,
-  strainMax,
-  whoopConnected,
-  briefLoading = false,
-  syncing = false,
+const VERDICTS: Record<string, string> = {
+  push: 'Ready to push',
+  allowed: 'Ready to train',
+  cap: 'Cap the intensity',
+  recover: 'Prioritize recovery',
+  avoid: 'Prioritize recovery',
+};
+
+function SnapshotMetric({
+  label, value, unit, detail, ratio, color, Icon,
 }: {
-  verdict: string;
-  headline: string;
-  energyBalance: EnergyBalance;
-  calorieBurn: CalorieBurnSummary;
-  nutrition: {
-    caloriesEaten: number;
-    caloriesTarget: number;
-    caloriesRemaining: number;
-    proteinEaten: number;
-    proteinTarget: number;
-    proteinRemaining: number;
-  };
-  readiness: { whoopRecoveryPct: number | null };
-  recoveryScore?: number | null;
-  strainToday: number | null;
-  strainScore?: number | null;
-  strainMax: number;
-  whoopConnected?: boolean;
-  briefLoading?: boolean;
-  syncing?: boolean;
+  label: string;
+  value: number | null;
+  unit: string;
+  detail: string;
+  ratio: number | null;
+  color: string;
+  Icon: ComponentType;
 }) {
-  const { size: ringSize, diameter: ringDiameter } = useHeroRingDimensions();
-  const recovery = readiness.whoopRecoveryPct ?? recoveryScore ?? null;
-  const strain = strainToday ?? strainScore ?? null;
+  return (
+    <div className="daily-metric" style={{ color }}>
+      <div className="daily-metric-label"><Icon />{label}</div>
+      <div className="daily-metric-value">
+        {value == null ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+        {value != null && unit && <span>{unit}</span>}
+      </div>
+      <div className="daily-metric-track" aria-hidden>
+        {ratio != null && (
+          <span style={{ width: Math.min(100, Math.max(0, ratio * 100)) + '%' }} />
+        )}
+      </div>
+      <p>{detail}</p>
+    </div>
+  );
+}
 
-  const rings = [
-    {
-      key: 'calories' as const,
-      label: 'Calories',
-      current: nutrition.caloriesEaten,
-      target: nutrition.caloriesTarget,
-      unit: 'kcal',
-      color: 'var(--metric-calories)',
-      centerMode: 'remaining' as const,
-      detail:
-        nutrition.caloriesEaten > 0
-          ? `${nutrition.caloriesEaten} eaten`
-          : `${nutrition.caloriesTarget} budget`,
-      centerText: undefined as string | undefined,
-    },
-    {
-      key: 'protein' as const,
-      label: 'Protein',
-      current: nutrition.proteinEaten,
-      target: nutrition.proteinTarget,
-      unit: 'g',
-      color: 'var(--metric-protein)',
-      centerMode: 'remaining' as const,
-      detail:
-        nutrition.proteinEaten > 0
-          ? `${nutrition.proteinEaten}g eaten`
-          : `${nutrition.proteinTarget}g target`,
-      centerText: undefined,
-    },
-    {
-      key: 'recovery' as const,
-      label: 'Recovery',
-      current: recovery ?? 0,
-      target: 100,
-      unit: '%',
-      color: 'var(--metric-recovery)',
-      centerMode: 'current' as const,
-      centerText: recovery != null ? undefined : '-',
-      detail: recovery != null ? 'WHOOP' : whoopConnected && syncing ? 'Syncing…' : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
-    },
-    {
-      key: 'strain' as const,
-      label: 'Strain',
-      current: strain ?? 0,
-      target: strainMax,
-      unit: '',
-      color: 'var(--metric-strain)',
-      centerMode: 'current' as const,
-      centerText: strain != null ? undefined : '-',
-      detail: strain != null ? `of ${strainMax}` : whoopConnected && syncing ? 'Syncing…' : whoopConnected ? 'Syncing…' : 'Connect WHOOP',
-    },
-  ];
+export function TodayHero({ data, syncing }: { data: TodayResponse; syncing: boolean }) {
+  const { nutrition, readiness, load, wearable, whoopScales } = data;
+  const recovery = toNum(readiness.whoopRecoveryPct ?? wearable.recoveryScore);
+  const strain = toNum(load.strainToday ?? wearable.strainScore);
+  const strainMax = whoopScales.strainMax;
+  const unavailable = !wearable.whoopConnected ? 'WHOOP not connected'
+    : syncing ? 'Checking WHOOP…' : 'No reading today';
+  const recoveryTone = data.recoveryBand === 'poor' ? '#ffc092'
+    : data.recoveryBand === 'moderate' ? '#ffe19c' : '#c6f880';
+  const caloriesOver = Math.max(0, nutrition.caloriesEaten - nutrition.caloriesTarget);
 
   return (
-    <HeroSurface
-      verdict={verdict}
-      headline={headline}
-      headlineClassName={briefLoading ? 'tod-hero-headline-loading' : undefined}
-      belowHeadline={<EnergyBalanceBar balance={energyBalance} burn={calorieBurn} />}
-      collapsibleHeadline
-    >
-      <RingDock footer={<CalorieBurnBreakdown burn={calorieBurn} energyBalance={energyBalance} />}>
-        {rings.map((ring, i) => (
-          <RingCell key={ring.key} metric={ring.key} stagger={i as 0 | 1 | 2 | 3}>
-            <ProgressRing
-              label={ring.label}
-              current={ring.current}
-              target={ring.target}
-              unit={ring.unit}
-              color={ring.color}
-              size={ringSize}
-              diameter={ringDiameter}
-              centerMode={ring.centerMode}
-              centerText={ring.centerText}
-              detail={ring.detail}
-              variant="hero"
-            />
-          </RingCell>
-        ))}
-      </RingDock>
-    </HeroSurface>
+    <section className="daily-hero" aria-labelledby="daily-plan-title">
+      <div className="daily-hero-copy">
+        <div className="daily-hero-kicker"><IconRecovery />Daily plan</div>
+        <h2 id="daily-plan-title">{VERDICTS[data.verdict] ?? 'Your plan for today'}</h2>
+        <p>{data.coachBrief?.heroSummary ?? data.coachBrief?.headline ?? data.headline}</p>
+        <Link className="daily-coach-button" to="/chat">
+          <IconChat /> Ask Coach <span aria-hidden>↗</span>
+        </Link>
+      </div>
+      <div className="daily-metric-grid" aria-label="Today's key metrics">
+        <SnapshotMetric
+          Icon={IconFood} color="#ffd292" label={caloriesOver > 0 ? 'Calories over' : 'Calories left'}
+          value={caloriesOver || nutrition.caloriesRemaining} unit="kcal"
+          ratio={nutrition.caloriesTarget > 0 ? nutrition.caloriesEaten / nutrition.caloriesTarget : null}
+          detail={`${nutrition.caloriesEaten.toLocaleString()} of ${nutrition.caloriesTarget.toLocaleString()} kcal logged`}
+        />
+        <SnapshotMetric
+          Icon={IconWorkout} color="#d5c5ff" label="Protein left"
+          value={nutrition.proteinRemaining} unit="g"
+          ratio={nutrition.proteinTarget > 0 ? nutrition.proteinEaten / nutrition.proteinTarget : null}
+          detail={`${nutrition.proteinEaten} of ${nutrition.proteinTarget} g logged`}
+        />
+        <SnapshotMetric
+          Icon={IconRecovery} color={recoveryTone} label="Recovery"
+          value={recovery} unit="%" ratio={recovery == null ? null : recovery / 100}
+          detail={recovery == null ? unavailable : 'WHOOP recovery score'}
+        />
+        <SnapshotMetric
+          Icon={IconProgress} color="#a9e6ff" label="Strain"
+          value={strain} unit="" ratio={strain != null && strainMax > 0 ? strain / strainMax : null}
+          detail={strain == null ? unavailable : `On a ${strainMax}-point scale`}
+        />
+      </div>
+    </section>
   );
 }

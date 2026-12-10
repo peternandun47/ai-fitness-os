@@ -8,12 +8,10 @@ export function NutritionViewTabs({
   onChange: (view: NutritionView) => void;
 }) {
   return (
-    <div className="nut-view-tabs" role="tablist" aria-label="Nutrition view">
+    <div className="nut-view-tabs" role="group" aria-label="Nutrition view">
       <button
         type="button"
-        role="tab"
-        id="nut-view-daily"
-        aria-selected={view === 'daily'}
+        aria-pressed={view === 'daily'}
         className={`nut-view-tab${view === 'daily' ? ' nut-view-tab-active' : ''}`}
         onClick={() => onChange('daily')}
       >
@@ -21,9 +19,7 @@ export function NutritionViewTabs({
       </button>
       <button
         type="button"
-        role="tab"
-        id="nut-view-weekly"
-        aria-selected={view === 'weekly'}
+        aria-pressed={view === 'weekly'}
         className={`nut-view-tab${view === 'weekly' ? ' nut-view-tab-active' : ''}`}
         onClick={() => onChange('weekly')}
       >

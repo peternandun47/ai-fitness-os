@@ -189,8 +189,9 @@ router.get('/today/brief', async (req, res) => {
 router.get('/training/day', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
-    const date = await resolveAthleteLocalDate(userId, { queryDate: req.query.date as string | undefined });
-    res.json(await buildTrainingDay(userId, date.slice(0, 10)));
+    const todayDate = await resolveAthleteLocalDate(userId);
+    const date = (req.query.date as string | undefined)?.trim().slice(0, 10) || todayDate;
+    res.json({ ...await buildTrainingDay(userId, date), todayDate });
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }
@@ -281,9 +282,8 @@ router.get('/food/recent-examples', async (req, res) => {
 router.get('/nutrition/day', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
-    const date = await resolveAthleteLocalDate(userId, { queryDate: req.query.date as string | undefined });
     const aiInsight = req.query.aiInsight === '1' || req.query.aiInsight === 'true';
-    res.json(await getNutritionDay(userId, date, { aiInsight }));
+    res.json(await getNutritionDay(userId, req.query.date as string | undefined, { aiInsight }));
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }

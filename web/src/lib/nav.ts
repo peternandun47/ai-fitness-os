@@ -48,6 +48,13 @@ export const NAV_SECTIONS: Array<{ id: string; title: string; items: NavItem[] }
 
 const ALL_NAV_ITEMS = NAV_SECTIONS.flatMap((section) => section.items);
 
+export const MOBILE_NAV_ITEMS = [
+  { to: '/today', label: 'Today', Icon: IconToday },
+  { to: '/chat', label: 'Coach', Icon: IconChat },
+  { to: '/food', label: 'Nutrition', Icon: IconFood },
+  { to: '/workout', label: 'Training', Icon: IconWorkout },
+];
+
 function matchesPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }

@@ -2,7 +2,8 @@ import { query, queryOne } from '../db/client';
 import { getTodayState } from './ledger';
 import { buildRecommendationInputFromState } from './wearable-coaching';
 import { buildDailyRecommendation } from './recommendation-engine';
-import { toIsoDateString } from '../utils/dates';
+import { localDateInTimezone, localTimeInTimezone, toIsoDateString } from '../utils/dates';
+import { getUserTimezone } from '../utils/athlete-date';
 import {
   buildMacroProgress,
   buildNutritionDayScore,
@@ -55,6 +56,7 @@ export interface NutritionMeal {
 
 export interface NutritionDaySummary {
   date: string;
+  todayDate: string;
   isToday: boolean;
   dayType: string;
   targets: {
@@ -152,9 +154,13 @@ function shiftDate(isoDate: string, deltaDays: number): string {
 
 export async function getNutritionDay(
   userId: string,
-  date: string,
+  requestedDate?: string,
   options?: { aiInsight?: boolean }
 ): Promise<NutritionDaySummary> {
+  const timezone = await getUserTimezone(userId);
+  const now = new Date();
+  const todayDate = localDateInTimezone(now, timezone);
+  const date = requestedDate?.trim().slice(0, 10) || todayDate;
   const state = await getTodayState(userId, date);
   const profile = state.profile ?? { base_calories_kcal: 0, base_protein_g: 0, leg_day_calorie_bump: 0, sports: [] };
   const recInput = await buildRecommendationInputFromState(userId, date, state, profile);
@@ -255,11 +261,11 @@ export async function getNutritionDay(
   });
 
   const confidences = meals.map((m) => m.confidence).filter((c) => c > 0);
-  const today = new Date().toISOString().split('T')[0];
-  const isToday = date === today;
+  const isToday = date === todayDate;
   const macroTargets = macroTargetsFromCalories(rec.targets.caloriesKcal, rec.targets.proteinG);
   const fiberEaten = computeFiberEaten(meals);
-  const hour = isToday ? new Date().getHours() : 21;
+  const localTime = localTimeInTimezone(now, timezone);
+  const hour = isToday && localTime != null ? Number(localTime.split(':')[0]) : 21;
 
   const macros = buildMacroProgress({
     caloriesEaten: rec.nutrition.caloriesEaten,
@@ -298,6 +304,7 @@ export async function getNutritionDay(
 
   return {
     date,
+    todayDate,
     isToday,
     dayType: state.dailyLog?.day_type ?? rec.targets.dayType,
     targets: {

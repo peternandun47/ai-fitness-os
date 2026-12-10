@@ -21,8 +21,7 @@ export function weekStartMonday(isoDate: string): string {
   const d = new Date(isoDate + 'T12:00:00');
   const day = d.getDay();
   const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
-  return d.toISOString().slice(0, 10);
+  return addDays(isoDate, diff);
 }
 
 function round1(n: number): number {

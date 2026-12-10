@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-
 import { api, type ChatMessagePayload } from '../lib/api';
+import { BrandLogo } from '../components/BrandLogo';
 import { ChatSkeleton } from '../components/ChatSkeleton';
 import { CoachMessage } from '../components/coach/CoachMessage';
 import { CoachComposer } from '../components/coach/CoachComposer';
 import { TypingIndicator } from '../components/coach/TypingIndicator';
-import { Alert } from '../components/ui/Alert';
+import { LoadError } from '../components/ui/LoadError';
 
 interface Msg extends ChatMessagePayload {
   isNew?: boolean;
@@ -18,154 +18,146 @@ export default function ChatPage() {
   const prefill = (location.state as { prefill?: string } | null)?.prefill;
 
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [input, setInput] = useState(prefill ?? '');
   const [loading, setLoading] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [streamingId, setStreamingId] = useState<string | null>(null);
+  const [bootError, setBootError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [atLatest, setAtLatest] = useState(true);
+  const [announcement, setAnnouncement] = useState('');
+  const sending = useRef(false);
+  const pinned = useRef(true);
+  const feed = useRef<HTMLDivElement>(null);
 
-  const bottomRef = useRef<HTMLDivElement>(null);
-
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
-    bottomRef.current?.scrollIntoView({ behavior, block: 'end' });
-  }, []);
+  useEffect(() => {
+    if (prefill) setInput(prefill);
+  }, [location.key, prefill]);
 
   useEffect(() => {
     let cancelled = false;
-
-    api
-      .getChatBootstrap()
+    api.getChatBootstrap()
       .then((boot) => {
         if (cancelled) return;
-        const loaded: Msg[] = boot.messages.map((m) => ({
-          id: m.id,
-          role: m.role,
-          content: m.content,
-        }));
-        if (boot.greeting) {
-          loaded.unshift({ id: 'greeting', role: 'assistant', content: boot.greeting });
-        }
+        const loaded: Msg[] = boot.messages.filter((message) => message.content.trim());
+        if (boot.greeting) loaded.unshift({ id: 'greeting', role: 'assistant', content: boot.greeting });
         setMessages(loaded);
-        setBootLoading(false);
+        setSuggestions([...new Set(boot.suggestions.filter((suggestion) => suggestion.trim()))].slice(0, 3));
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e));
+        if (!cancelled) setBootError(e instanceof Error ? e.message : 'Could not load your conversation.');
       })
       .finally(() => {
         if (!cancelled) setBootLoading(false);
       });
+    return () => { cancelled = true; };
+  }, [retry]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  useLayoutEffect(() => {
+    if (feed.current && pinned.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [messages, bootLoading]);
 
-  useEffect(() => {
-    if (!bootLoading) scrollToBottom('auto');
-  }, [bootLoading, scrollToBottom]);
-
-  const updateAssistant = useCallback((id: string, patch: Partial<Msg>) => {
-    setMessages((m) => m.map((msg) => (msg.id === id ? { ...msg, ...patch } : msg)));
-  }, []);
+  const jumpToLatest = () => {
+    pinned.current = true;
+    setAtLatest(true);
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  };
 
   const send = async (text: string) => {
-    if (!text.trim() || loading || streamingId) return;
-
-    const userMsg: Msg = {
-      id: Date.now().toString(),
-      role: 'user',
-      content: text.trim(),
-      isNew: true,
-    };
-    const assistantId = (Date.now() + 1).toString();
-
-    setMessages((m) => [
-      ...m,
-      userMsg,
-      {
-        id: assistantId,
-        role: 'assistant',
-        content: '',
-        streaming: true,
-        isNew: true,
-      },
+    const content = text.trim();
+    if (!content || sending.current) return;
+    sending.current = true;
+    const id = 'local-' + Date.now();
+    const assistantId = id + '-reply';
+    jumpToLatest();
+    setMessages((current) => [
+      ...current,
+      { id, role: 'user', content, isNew: true },
+      { id: assistantId, role: 'assistant', content: '', streaming: true, isNew: true },
     ]);
     setInput('');
     setLoading(true);
-    setStreamingId(assistantId);
-    scrollToBottom();
+    setAnnouncement('Coach is replying.');
 
     try {
-      await api.chatStream(text.trim(), {
-        onToken: (token) => {
-          setMessages((m) =>
-            m.map((msg) =>
-              msg.id === assistantId ? { ...msg, content: msg.content + token } : msg
-            )
-          );
-          scrollToBottom('auto');
-        },
-        onMeta: () => {},
-        onError: (err) => {
-          updateAssistant(assistantId, { content: err, streaming: false });
-        },
-        onDone: () => {
-          updateAssistant(assistantId, { streaming: false });
-          setStreamingId(null);
-        },
+      const result = await api.chatStream(content, {
+        onToken: (token) => setMessages((current) => current.map((msg) =>
+          msg.id === assistantId ? { ...msg, content: msg.content + token } : msg
+        )),
       });
+      setMessages((current) => current.map((msg) => msg.id === assistantId
+        ? { ...msg, content: result.response || msg.content, streaming: false }
+        : msg));
+      setAnnouncement('Coach replied.');
     } catch (e) {
-      updateAssistant(assistantId, {
-        content: `Error: ${e}`,
-        streaming: false,
-      });
-      setStreamingId(null);
+      const detail = e instanceof Error ? e.message : 'The reply was interrupted.';
+      setMessages((current) => current.map((msg) => msg.id === assistantId
+        ? { ...msg, content: 'Error: ' + detail, streaming: false }
+        : msg));
+      setAnnouncement('Coach could not finish the reply.');
     } finally {
+      sending.current = false;
       setLoading(false);
     }
   };
 
-  const composerBusy = loading || streamingId != null;
-
   if (bootLoading) return <ChatSkeleton />;
-  if (error) return <Alert tone="error">{error}</Alert>;
+  if (bootError) return (
+    <LoadError title="Could not load Coach" message={bootError} onRetry={() => {
+      setBootError('');
+      setBootLoading(true);
+      setRetry((n) => n + 1);
+    }} />
+  );
 
   return (
     <div className="coach-page coach-page-ambient">
       <div className="coach-panel coach-panel-chat-only">
-        <div className="coach-messages">
-          {messages.map((m) => (
-            <CoachMessage
-              key={m.id}
-              role={m.role}
-              content={m.content}
-              isNew={m.isNew}
-              isStreaming={m.streaming}
-            />
-          ))}
-
-          {loading && !streamingId && (
-            <div className="coach-msg coach-msg-assistant coach-msg-enter">
-              <div className="coach-avatar" aria-hidden>
-                <img src="/branding/apex-icon.png" alt="" width={34} height={34} />
-              </div>
-              <div className="coach-msg-body">
-                <div className="coach-msg-label sr-only">Coach</div>
-                <TypingIndicator />
-              </div>
+        <header className="coach-workspace-heading">
+          <BrandLogo size={34} alt="" />
+          <h1>Coach</h1>
+        </header>
+        <div
+          ref={feed}
+          className="coach-messages"
+          role="region"
+          aria-label="Coach conversation"
+          tabIndex={0}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+            setAtLatest(pinned.current);
+          }}
+        >
+          {messages.map((m) => m.streaming && !m.content ? (
+            <div className="coach-msg coach-msg-assistant" key={m.id}>
+              <div className="coach-avatar" aria-hidden><BrandLogo size={34} alt="" /></div>
+              <TypingIndicator />
             </div>
-          )}
-
-          <div ref={bottomRef} className="coach-messages-anchor" />
+          ) : (
+            <CoachMessage key={m.id} role={m.role} content={m.content} isNew={m.isNew} isStreaming={m.streaming} />
+          ))}
         </div>
 
         <div className="coach-footer">
+          {!atLatest && <button className="ui-btn coach-latest" type="button" onClick={jumpToLatest}>Jump to latest ↓</button>}
+          {suggestions.length > 0 && !input && !loading && (
+            <div className="coach-quick-actions" role="group" aria-label="Suggested prompts">
+              {suggestions.map((suggestion) => (
+                <button className="coach-quick-btn" key={suggestion} type="button" onClick={() => setInput(suggestion)}>
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="sr-only" role="status">{announcement}</p>
           <CoachComposer
             value={input}
             onChange={setInput}
             onSend={send}
-            disabled={composerBusy}
-            busy={composerBusy}
+            disabled={loading}
+            busy={loading}
+            placeholder="Ask a question or describe what you did"
             autoFocus={Boolean(prefill)}
           />
         </div>

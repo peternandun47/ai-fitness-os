@@ -2,12 +2,13 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
 import { getSidebarCollapsed, setSidebarCollapsed } from '../lib/sidebar';
 import { getStoredTheme, resolveTheme, setTheme, type Theme } from '../lib/theme';
-import { getMobilePageTitle, NAV_SECTIONS } from '../lib/nav';
+import { getMobilePageTitle, MOBILE_NAV_ITEMS, NAV_SECTIONS } from '../lib/nav';
 import {
   IconMoon,
   IconSun,
   IconSidebarCollapse,
   IconSidebarExpand,
+  IconMore,
 } from './Icons';
 import { BrandLogo } from './BrandLogo';
 import { SidebarAuth } from './auth/SidebarAuth';
@@ -39,6 +40,19 @@ export default function Layout() {
     setNavOpen(false);
   }, [location.pathname]);
 
+  useEffect(() => {
+    if (!location.hash) window.scrollTo(0, 0);
+  }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 768px)');
+    const onChange = () => {
+      if (!mobile.matches) setNavOpen(false);
+    };
+    mobile.addEventListener('change', onChange);
+    return () => mobile.removeEventListener('change', onChange);
+  }, []);
+
   const toggleTheme = () => {
     const next: Theme = resolvedDark ? 'light' : 'dark';
     setTheme(next);
@@ -56,11 +70,12 @@ export default function Layout() {
 
   return (
     <div className={`app-shell${sidebarCollapsed ? ' app-shell-sidebar-collapsed' : ''}`}>
+      <a className="shell-skip" href="#main-content">Skip to content</a>
       <aside className="sidebar" aria-label="Main navigation">
         <div className="sidebar-top">
           <div className="sidebar-header">
-            <Link to="/" className="sidebar-brand-link" title="Back to Apex home">
-              <BrandLogo size={sidebarCollapsed ? 34 : 38} />
+            <Link to="/today" className="sidebar-brand-link" aria-label="Apex Today">
+              <BrandLogo size={sidebarCollapsed ? 34 : 38} alt="" />
               <div className="sidebar-brand-text">
                 <div className="sidebar-brand">{APP_NAME}</div>
                 <div className="sidebar-tagline">{APP_TAGLINE}</div>
@@ -89,6 +104,7 @@ export default function Layout() {
                 <NavLink
                   key={to}
                   to={to}
+                  aria-label={label}
                   end={to === '/today'}
                   className={({ isActive }) =>
                     `nav-link${primary ? ' nav-link-primary' : ''}${isActive ? ' active' : ''}`
@@ -98,7 +114,7 @@ export default function Layout() {
                     <Icon />
                   </span>
                   <span className="nav-link-label">{label}</span>
-                  <span className="nav-tip" role="tooltip">
+                  <span className="nav-tip" aria-hidden>
                     {label}
                   </span>
                 </NavLink>
@@ -109,23 +125,34 @@ export default function Layout() {
 
         <div className="sidebar-footer">
           <SidebarAuth collapsed={sidebarCollapsed} />
-          <button type="button" className="theme-toggle" onClick={toggleTheme}>
+          <button type="button" className="theme-toggle" onClick={toggleTheme} aria-label={themeLabel}>
             <span className="nav-link-icon theme-toggle-icon" aria-hidden>
               {resolvedDark ? <IconSun /> : <IconMoon />}
             </span>
             <span className="theme-toggle-label">{themeLabel}</span>
-            <span className="nav-tip" role="tooltip">
+            <span className="nav-tip" aria-hidden>
               {themeLabel}
             </span>
           </button>
         </div>
       </aside>
 
-      <MobileHeader title={mobileTitle} onOpenNav={openNav} hiddenOnToday />
+      <MobileHeader title={mobileTitle} />
 
-      <main className="main-content">
-        <Outlet context={{ openNav }} />
+      <main id="main-content" className="main-content" tabIndex={-1}>
+        <Outlet />
       </main>
+
+      <nav className="mobile-dock" aria-label="Main navigation">
+        {MOBILE_NAV_ITEMS.map(({ to, label, Icon }) => (
+          <NavLink key={to} to={to} className={({ isActive }) => isActive ? 'is-active' : undefined}>
+            <Icon /><span>{label}</span>
+          </NavLink>
+        ))}
+        <button type="button" onClick={openNav} aria-haspopup="dialog" aria-expanded={navOpen}>
+          <IconMore /><span>More</span>
+        </button>
+      </nav>
 
       <MobileSideNav
         open={navOpen}

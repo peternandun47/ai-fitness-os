@@ -188,8 +188,10 @@ export async function getRecentWorkoutExamples(userId: string, limit = 5): Promi
   return rows.map((r) => r.raw_text).filter(Boolean);
 }
 
-export function buildTimeGreeting(userName: string | null, at = new Date()): string {
-  const hour = at.getHours();
+export function buildTimeGreeting(userName: string | null, at = new Date(), timezone?: string): string {
+  const hour = timezone
+    ? Number(new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: timezone }).format(at))
+    : at.getHours();
   const period = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const first = userName?.trim() ? firstWord(userName.trim()) : undefined;
   return first ? `${period}, ${first}` : period;

@@ -12,7 +12,7 @@ export function Alert({
   className?: string;
 }) {
   return (
-    <p className={`ui-alert ui-alert-${tone} alert alert-${tone === 'error' ? 'error' : tone === 'success' ? 'success' : 'info'} ${className}`.trim()}>
+    <p role={tone === 'error' ? 'alert' : 'status'} className={`ui-alert ui-alert-${tone} alert alert-${tone} ${className}`.trim()}>
       {children}
     </p>
   );

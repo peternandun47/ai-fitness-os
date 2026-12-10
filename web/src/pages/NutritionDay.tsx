@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, NutritionDayResponse, NutritionHistoryResponse } from '../lib/api';
 import { MacroBar } from '../components/MacroBar';
 import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
 import { Alert } from '../components/ui/Alert';
+import { LoadError } from '../components/ui/LoadError';
 import { Panel } from '../components/ui/Panel';
-import { formatDayType } from '../components/training/utils';
+import { addDays, formatDayType, todayIso } from '../components/training/utils';
+import { useFocusOnHash } from '../hooks/useFocusOnHash';
 import { NutritionHero } from '../components/nutrition/NutritionHero';
 import { AiInsightCta } from '../components/ui/AiInsightCta';
 import { NutritionViewTabs, type NutritionView } from '../components/nutrition/NutritionViewTabs';
@@ -26,12 +28,6 @@ function formatDateLabel(iso: string, isToday: boolean): string {
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-}
-
-function shiftDate(iso: string, delta: number): string {
-  const d = new Date(iso + 'T12:00:00');
-  d.setDate(d.getDate() + delta);
-  return d.toISOString().split('T')[0];
 }
 
 function dayTypeLabel(dayType: string): string {
@@ -76,34 +72,47 @@ function NutHeroMetric({
 
 export default function NutritionDayPage() {
   const { date: dateParam } = useParams();
+  return <NutritionDay key={dateParam ?? 'today'} dateParam={dateParam} />;
+}
+
+function NutritionDay({ dateParam }: { dateParam?: string }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const date = dateParam ?? new Date().toISOString().split('T')[0];
   const view: NutritionView = searchParams.get('view') === 'weekly' ? 'weekly' : 'daily';
 
   const [data, setData] = useState<NutritionDayResponse | null>(null);
   const [history, setHistory] = useState<NutritionHistoryResponse | null>(null);
   const [error, setError] = useState('');
+  const [historyError, setHistoryError] = useState('');
   const [text, setText] = useState('');
   const [mealType, setMealType] = useState<(typeof MEALS)[number]>('lunch');
   const [logging, setLogging] = useState(false);
+  const logInFlight = useRef(false);
   const [logResult, setLogResult] = useState<string | null>(null);
   const [examples, setExamples] = useState<string[]>([]);
   const [expandedMeals, setExpandedMeals] = useState<Set<string>>(new Set());
   const [aiInsightLoading, setAiInsightLoading] = useState(false);
+  const [insightError, setInsightError] = useState('');
+  const date = data?.date ?? dateParam ?? todayIso();
+  useFocusOnHash('log-meal', view === 'daily' && Boolean(data?.isToday));
 
   const loadDay = useCallback(async () => {
-    setData(await api.getNutritionDay(date));
     setError('');
-  }, [date]);
+    try {
+      setData(await api.getNutritionDay(dateParam));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load this day.');
+    }
+  }, [dateParam]);
 
   const loadAiInsight = async () => {
     setAiInsightLoading(true);
+    setInsightError('');
     try {
       const next = await api.getNutritionDay(date, { aiInsight: true });
       setData((prev) => (prev ? { ...prev, insight: next.insight } : next));
     } catch {
-      // Keep rules-based insight.
+      setInsightError('Could not enhance the nutrition insight. Try again.');
     } finally {
       setAiInsightLoading(false);
     }
@@ -111,7 +120,12 @@ export default function NutritionDayPage() {
 
   const loadHistory = useCallback(async () => {
     const range = nutritionDashboardHistoryRange();
-    setHistory(await api.getNutritionHistory({ start: range.start, end: range.end }));
+    setHistoryError('');
+    try {
+      setHistory(await api.getNutritionHistory({ start: range.start, end: range.end }));
+    } catch (e) {
+      setHistoryError(e instanceof Error ? e.message : 'Could not load weekly intake.');
+    }
   }, []);
 
   const setView = (next: NutritionView) => {
@@ -122,7 +136,7 @@ export default function NutritionDayPage() {
       return;
     }
     params.delete('view');
-    const base = dateParam ? `/food/${date}` : '/food';
+    const base = dateParam ? `/food/${dateParam}` : '/food';
     const search = params.toString();
     navigate({ pathname: base, search: search ? `?${search}` : '' });
   };
@@ -140,24 +154,11 @@ export default function NutritionDayPage() {
   }, [data?.targets.caloriesKcal, date, history?.days]);
 
   useEffect(() => {
-    let cancelled = false;
-    void loadDay().catch((e) => {
-      if (!cancelled) setError(String(e));
-    });
-    return () => {
-      cancelled = true;
-    };
+    void loadDay();
   }, [loadDay]);
 
   useEffect(() => {
-    if (view !== 'weekly') return;
-    let cancelled = false;
-    void loadHistory().catch(() => {
-      if (!cancelled) setHistory(null);
-    });
-    return () => {
-      cancelled = true;
-    };
+    if (view === 'weekly') void loadHistory();
   }, [loadHistory, view]);
 
   useEffect(() => {
@@ -166,22 +167,22 @@ export default function NutritionDayPage() {
   }, [data?.isToday]);
 
   const log = async () => {
-    if (!text.trim() || !data?.isToday) return;
+    if (!text.trim() || !data?.isToday || logInFlight.current) return;
+    logInFlight.current = true;
     setLogging(true);
     setLogResult(null);
     try {
       const res = await api.logFood(text, mealType);
-      setLogResult(
-        `Logged ${Math.round(res.totals.caloriesBest)} kcal · ${res.totals.proteinBest}g protein · ${Math.round(res.totals.confidence * 100)}% confidence`
-      );
+      const summary = `Logged ${Math.round(res.totals.caloriesBest)} kcal · ${res.totals.proteinBest}g protein · ${Math.round(res.totals.confidence * 100)}% confidence`;
+      setLogResult([summary, ...(res.needsClarification ?? [])].join(' · '));
       setText('');
       await loadDay();
-      const recent = await api.getFoodRecentExamples();
-      setExamples(recent.examples);
+      void api.getFoodRecentExamples().then((recent) => setExamples(recent.examples)).catch(() => {});
     } catch (e) {
       setLogResult(`Error: ${e}`);
     } finally {
       setLogging(false);
+      logInFlight.current = false;
     }
   };
 
@@ -194,49 +195,33 @@ export default function NutritionDayPage() {
     });
   };
 
-  if (error) return <Alert tone="error">{error}</Alert>;
-  if (view === 'weekly' && !history) {
-    return (
-      <div className="ui-page nut-page nut-page-ambient">
-        <div className="nut-skeleton" aria-hidden />
-      </div>
-    );
-  }
-  if (view === 'daily' && !data) {
-    return (
-      <div className="ui-page nut-page nut-page-ambient">
-        <div className="nut-skeleton" aria-hidden />
-      </div>
-    );
-  }
-
-  const tomorrow = shiftDate(date, 1);
-  const todayIso = new Date().toISOString().split('T')[0];
+  const tomorrow = addDays(date, 1);
+  const todayDate = data?.todayDate ?? todayIso();
   const isWeekly = view === 'weekly';
 
   return (
     <div className="ui-page nut-page nut-page-ambient">
       <PageHeader
         eyebrow="Nutrition"
-        title={isWeekly ? 'Weekly intake' : formatDateLabel(data!.date, data!.isToday)}
+        title={isWeekly ? 'Weekly intake' : data ? formatDateLabel(data.date, data.isToday) : 'Daily intake'}
         subtitle={
           isWeekly ? (
             <>8-week calorie trends · protein hit rate · tap any day for meal detail</>
-          ) : (
+          ) : data && (
             <>
-              {data!.targets.caloriesKcal.toLocaleString()} kcal budget · {data!.targets.proteinG}g protein target
-              {data!.targets.adjustmentReason ? ` · ${data!.targets.adjustmentReason}` : ''}
+              {data.targets.caloriesKcal.toLocaleString()} kcal budget · {data.targets.proteinG}g protein target
+              {data.targets.adjustmentReason ? ` · ${data.targets.adjustmentReason}` : ''}
             </>
           )
         }
         chips={
           isWeekly ? (
             <MetaChip tone="good">Last 8 weeks</MetaChip>
-          ) : (
+          ) : data && (
             <>
-              <MetaChip tone={dayTypeTone(data!.dayType)}>{dayTypeLabel(data!.dayType)}</MetaChip>
-              {data!.totals.mealCount > 0 && (
-                <MetaChip tone="neutral">{data!.totals.mealCount} meals logged</MetaChip>
+              <MetaChip tone={dayTypeTone(data.dayType)}>{dayTypeLabel(data.dayType)}</MetaChip>
+              {data.totals.mealCount > 0 && (
+                <MetaChip tone="neutral">{data.totals.mealCount} {data.totals.mealCount === 1 ? 'meal' : 'meals'} logged</MetaChip>
               )}
             </>
           )
@@ -244,17 +229,17 @@ export default function NutritionDayPage() {
         actions={
           <div className="nut-header-actions">
             <NutritionViewTabs view={view} onChange={setView} />
-            {!isWeekly && (
+            {!isWeekly && data && (
               <div className="ui-date-nav" role="group" aria-label="Change day">
                 <button
                   type="button"
                   className="ui-btn ui-btn-sm ui-date-btn"
-                  onClick={() => navigate(`/food/${shiftDate(date, -1)}`)}
+                  onClick={() => navigate(`/food/${addDays(date, -1)}`)}
                   aria-label="Previous day"
                 >
                   ←
                 </button>
-                {!data!.isToday && (
+                {!data.isToday && (
                   <button type="button" className="ui-btn ui-btn-sm ui-date-btn" onClick={() => navigate('/food')}>
                     Today
                   </button>
@@ -262,33 +247,34 @@ export default function NutritionDayPage() {
                 <button
                   type="button"
                   className="ui-btn ui-btn-sm ui-date-btn"
-                  onClick={() => navigate(`/food/${tomorrow}`)}
-                  disabled={tomorrow > todayIso}
+                  onClick={() => navigate(tomorrow === todayDate ? '/food' : `/food/${tomorrow}`)}
+                  disabled={data.isToday || tomorrow > todayDate}
                   aria-label="Next day"
                 >
                   →
                 </button>
               </div>
             )}
-            <HeaderLink to="/chat" primary>
-              Log with Coach
-            </HeaderLink>
+            <HeaderLink to="/food/history">History</HeaderLink>
+            <Link to="/food#log-meal" className="ui-btn ui-btn-primary">Log a meal</Link>
           </div>
         }
       />
 
-      {isWeekly ? (
+      {!isWeekly && error && <LoadError title={data ? 'Showing your last update' : 'Could not load Nutrition'} message={error} onRetry={loadDay} />}
+      {isWeekly && historyError && <LoadError title="Could not load weekly intake" message={historyError} onRetry={loadHistory} />}
+      {isWeekly && history ? (
         <>
           <div className="nut-top-bento">
             <NutritionHero weeks={weeks} weeklyCalorieTarget={weeklyCalorieTarget} />
           </div>
           <div className="nut-bento">
-            <NutritionWeeklySection history={history!} />
+            <NutritionWeeklySection history={history} />
           </div>
         </>
-      ) : (
+      ) : !isWeekly && data ? (
         <DailyNutritionBody
-          data={data!}
+          data={data}
           text={text}
           setText={setText}
           mealType={mealType}
@@ -300,9 +286,12 @@ export default function NutritionDayPage() {
           expandedMeals={expandedMeals}
           toggleMeal={toggleMeal}
           aiInsightLoading={aiInsightLoading}
+          insightError={insightError}
           onLoadAiInsight={loadAiInsight}
         />
-      )}
+      ) : !(isWeekly ? historyError : error) ? (
+        <div className="nut-skeleton" role="status"><span className="sr-only">Loading nutrition</span></div>
+      ) : null}
     </div>
   );
 }
@@ -320,6 +309,7 @@ function DailyNutritionBody({
   expandedMeals,
   toggleMeal,
   aiInsightLoading,
+  insightError,
   onLoadAiInsight,
 }: {
   data: NutritionDayResponse;
@@ -334,22 +324,11 @@ function DailyNutritionBody({
   expandedMeals: Set<string>;
   toggleMeal: (id: string) => void;
   aiInsightLoading: boolean;
+  insightError: string;
   onLoadAiInsight: () => Promise<void>;
 }) {
   return (
     <>
-      {data.isToday && (
-        <section className="ui-coach-strip">
-          <div className="ui-coach-strip-copy">
-            <span className="ui-coach-strip-label">Fastest log</span>
-            <p>Tell Coach what you ate. It parses meals and macros for you.</p>
-          </div>
-          <HeaderLink to="/chat" primary>
-            Open Coach
-          </HeaderLink>
-        </section>
-      )}
-
       <section className="nut-hero">
         <div className="nut-hero-metrics">
           <NutHeroMetric
@@ -373,6 +352,54 @@ function DailyNutritionBody({
         </div>
       </section>
 
+      {data.isToday && (
+        <Panel title="Log a meal" accent="coach" className="nut-panel-log log-anchor" id="log-meal" tabIndex={-1}>
+          <div className="nut-log-meals segmented nut-segmented" role="group" aria-label="Meal type">
+            {MEALS.map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`segment${mealType === m ? ' active' : ''}`}
+                onClick={() => setMealType(m)}
+                aria-pressed={mealType === m}
+                disabled={logging}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          <textarea
+            className="nut-log-input input"
+            rows={3}
+            placeholder="e.g. Lunch: chicken rice bowl, greek yogurt"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            aria-label="Meal description"
+            disabled={logging}
+          />
+          <div className="nut-log-actions">
+            <button type="button" className="ui-btn ui-btn-primary" onClick={log} disabled={logging || !text.trim()}>
+              {logging ? 'Logging…' : 'Log meal'}
+            </button>
+            <HeaderLink to="/chat">Log with Coach</HeaderLink>
+          </div>
+          {logResult && <p role="status" className={`nut-log-result${logResult.startsWith('Error') ? ' nut-log-result-error' : ''}`}>{logResult}</p>}
+          {examples.length > 0 && (
+            <div className="nut-log-examples">
+              <span className="nut-log-examples-label">Recent examples</span>
+              <div className="nut-example-chips">
+                {examples.slice(0, 4).map((ex) => (
+                  <button key={ex} type="button" className="nut-example-chip" onClick={() => setText(ex)} disabled={logging}>
+                    {ex.length > 48 ? `${ex.slice(0, 48)}…` : ex}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </Panel>
+      )}
+
+      {insightError && <Alert tone="error">{insightError}</Alert>}
       {data.insight && (
         <section className={`nut-insight nut-insight-${data.insight.source}`}>
           <div className="nut-insight-head">
@@ -521,56 +548,12 @@ function DailyNutritionBody({
           ) : (
             <div className="ui-empty ui-empty-compact">
               No meals logged yet.
-              <HeaderLink to="/chat" className="ui-empty-cta">
-                Log with Coach
-              </HeaderLink>
+              <Link to="/food#log-meal" className="ui-btn ui-empty-cta">Log a meal</Link>
             </div>
           )}
         </Panel>
       </div>
 
-      {data.isToday && (
-        <Panel title="Quick log" accent="coach" className="nut-panel-log">
-          <div className="nut-log-meals segmented nut-segmented">
-            {MEALS.map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={`segment${mealType === m ? ' active' : ''}`}
-                onClick={() => setMealType(m)}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-          <textarea
-            className="nut-log-input input"
-            rows={3}
-            placeholder="e.g. Lunch: chicken rice bowl, greek yogurt"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <div className="nut-log-actions">
-            <button type="button" className="ui-btn ui-btn-primary" onClick={log} disabled={logging || !text.trim()}>
-              {logging ? 'Logging…' : 'Log meal'}
-            </button>
-            <HeaderLink to="/chat">Use Coach instead</HeaderLink>
-          </div>
-          {logResult && <p className={`nut-log-result${logResult.startsWith('Error') ? ' nut-log-result-error' : ''}`}>{logResult}</p>}
-          {examples.length > 0 && (
-            <div className="nut-log-examples">
-              <span className="nut-log-examples-label">Recent examples</span>
-              <div className="nut-example-chips">
-                {examples.slice(0, 4).map((ex) => (
-                  <button key={ex} type="button" className="nut-example-chip" onClick={() => setText(ex)}>
-                    {ex.length > 48 ? `${ex.slice(0, 48)}…` : ex}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </Panel>
-      )}
     </>
   );
 }

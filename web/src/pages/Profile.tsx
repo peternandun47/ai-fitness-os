@@ -6,6 +6,7 @@ import { ProfileSection } from '../components/profile/ProfileSection';
 import { ProfileSummaryHero } from '../components/profile/ProfileSummaryHero';
 import { phaseLabel } from '../components/profile/profile-utils';
 import { Alert } from '../components/ui/Alert';
+import { LoadError } from '../components/ui/LoadError';
 import { Button } from '../components/ui/Button';
 import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
 import { Input, TextArea } from '../components/ui/Input';
@@ -28,6 +29,11 @@ function savedFormFromFingerprint(fingerprint: string): ProfileForm | null {
 
 function fieldChanged(form: ProfileForm, saved: ProfileForm | null, key: keyof ProfileForm): boolean {
   return saved == null || form[key] !== saved[key];
+}
+
+function preserveEdits(next: ProfileForm, draft: ProfileForm, baseline: ProfileForm): ProfileForm {
+  const edits = Object.entries(draft).filter(([key, value]) => value !== baseline[key as keyof ProfileForm]);
+  return { ...next, ...Object.fromEntries(edits) };
 }
 
 function normalizeDateInput(value: string | null | undefined): string {
@@ -68,6 +74,8 @@ export default function ProfilePage() {
   const [injuries, setInjuries] = useState<Array<{ body_area: string; status: string; description: string }>>([]);
   const [weightLoggedAt, setWeightLoggedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [loggingWeight, setLoggingWeight] = useState(false);
   const [msg, setMsg] = useState('');
@@ -79,11 +87,11 @@ export default function ProfilePage() {
     [form, savedFingerprint]
   );
 
-  const loadProfile = useCallback(async () => {
+  const loadProfile = useCallback(async (baseline?: ProfileForm | null) => {
     const p = await api.getProfile();
     if (p.snapshot) {
       const next = snapshotToForm(p.snapshot);
-      setForm(next);
+      setForm((draft) => baseline ? preserveEdits(next, draft, baseline) : next);
       setSavedFingerprint(profileSaveFingerprint(next));
       setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
       setInjuries(
@@ -100,9 +108,9 @@ export default function ProfilePage() {
 
   useEffect(() => {
     loadProfile()
-      .catch((e) => setMsg(String(e)))
+      .catch((e) => setLoadError(e instanceof Error ? e.message : 'Could not load your athlete plan.'))
       .finally(() => setLoading(false));
-  }, [loadProfile]);
+  }, [loadProfile, retry]);
 
   const setField = (key: keyof typeof form, value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -125,11 +133,11 @@ export default function ProfilePage() {
   }, [form.phaseType, form.weightKg, form.targetWeightKg, form.targetDate]);
 
   const save = async () => {
+    if (saving || !dirty) return;
     setSaving(true);
     setMsg('');
     const saved = savedFormFromFingerprint(savedFingerprint);
     const preservedWeight = form.weightKg;
-    const preservedLoggedAt = weightLoggedAt;
     try {
       const payload: ProfileUpdatePayload = {};
       if (fieldChanged(form, saved, 'name')) payload.name = form.name.trim() || undefined;
@@ -166,9 +174,8 @@ export default function ProfilePage() {
       next.weightKg = preservedWeight;
       if (payload.birthDate === undefined) next.birthDate = form.birthDate;
       if (payload.targetDate === undefined) next.targetDate = form.targetDate;
-      setForm(next);
+      setForm((draft) => preserveEdits(next, draft, form));
       setSavedFingerprint(profileSaveFingerprint(next));
-      setWeightLoggedAt(preservedLoggedAt);
       setMsg('Profile saved.');
     } catch (e) {
       setMsg(String(e));
@@ -178,7 +185,8 @@ export default function ProfilePage() {
   };
 
   const logWeightOnly = async () => {
-    const w = parseFloat(form.weightKg);
+    if (loggingWeight) return;
+    const w = Number(form.weightKg);
     if (!Number.isFinite(w) || w <= 0) {
       setMsg('Enter a valid weight in kg first.');
       return;
@@ -187,14 +195,12 @@ export default function ProfilePage() {
     setMsg('');
     try {
       await api.logBodyweight(w);
-      const p = await api.getProfile();
-      if (p.snapshot) {
-        const next = snapshotToForm(p.snapshot);
-        setForm(next);
-        setSavedFingerprint(profileSaveFingerprint(next));
-        setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
-      }
       setMsg('Weight logged.');
+      await api.getProfile().then((p) => {
+        if (p.snapshot) setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
+      }).catch(() => {
+        setMsg('Weight logged. The last weigh-in date could not refresh.');
+      });
     } catch (e) {
       setMsg(String(e));
     } finally {
@@ -205,6 +211,12 @@ export default function ProfilePage() {
   const scrollTo = (ref: React.RefObject<HTMLDivElement | null>) => {
     ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  if (loadError) return <LoadError title="Could not load Profile" message={loadError} onRetry={() => {
+    setLoadError('');
+    setLoading(true);
+    setRetry((n) => n + 1);
+  }} />;
 
   if (loading) {
     return (
@@ -430,7 +442,8 @@ export default function ProfilePage() {
         </div>
 
         <aside className="profile-coach-column">
-          <ProfileChatPanel onMemoryUpdate={() => void loadProfile()} />
+          <ProfileChatPanel onMemoryUpdate={() => void loadProfile(savedFormFromFingerprint(savedFingerprint))
+            .catch(() => setMsg('Could not refresh your profile after the Coach update.'))} />
         </aside>
       </div>
 

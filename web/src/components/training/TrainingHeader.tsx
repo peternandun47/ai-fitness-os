@@ -1,22 +1,25 @@
 import { Link } from 'react-router-dom';
 import type { TrainingDashboardResponse, TrainingDayResponse } from '../../lib/api';
 import { IconChat, IconRun, IconToday } from '../Icons';
-import { addDays, formatDateLong, formatDayType, todayIso } from './utils';
+import { addDays, formatDateLong, formatDayType } from './utils';
 
 export function TrainingHeader({
   day,
   dashboard,
+  isToday,
+  todayDate,
   onPrevDay,
   onNextDay,
   onToday,
 }: {
   day: TrainingDayResponse;
   dashboard?: TrainingDashboardResponse | null;
+  isToday: boolean;
+  todayDate: string;
   onPrevDay: () => void;
   onNextDay: () => void;
   onToday: () => void;
 }) {
-  const isToday = day.date === todayIso();
   const tomorrow = addDays(day.date, 1);
   const coachPrefill = dashboard
     ? dashboard.progressInsight.length < 120
@@ -55,7 +58,7 @@ export function TrainingHeader({
               type="button"
               className="trn-range-btn"
               onClick={onNextDay}
-              disabled={tomorrow > todayIso()}
+              disabled={isToday || tomorrow > todayDate}
               aria-label="Next day"
             >
               →

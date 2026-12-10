@@ -1,28 +1,13 @@
-import { useLocation } from 'react-router-dom';
-import { IconMenu } from './Icons';
+import { Link } from 'react-router-dom';
+import { BrandLogo } from './BrandLogo';
+import { APP_NAME } from '../lib/brand';
 
-export function MobileHeader({
-  title,
-  onOpenNav,
-  hiddenOnToday = false,
-}: {
-  title: string;
-  onOpenNav: () => void;
-  hiddenOnToday?: boolean;
-}) {
-  const { pathname } = useLocation();
-  if (hiddenOnToday && pathname === '/today') return null;
-
+export function MobileHeader({ title }: { title: string }) {
   return (
     <header className="mobile-header">
-      <button
-        type="button"
-        className="mobile-header-menu"
-        onClick={onOpenNav}
-        aria-label="Open navigation menu"
-      >
-        <IconMenu />
-      </button>
+      <Link to="/today" className="mobile-header-brand" aria-label="Apex Today">
+        <BrandLogo size={26} alt="" /> {APP_NAME}
+      </Link>
       <p className="mobile-header-title">{title}</p>
     </header>
   );

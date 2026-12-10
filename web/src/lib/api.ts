@@ -65,7 +65,8 @@ async function sseChatRequest(
 
   const decoder = new TextDecoder();
   let buffer = '';
-  let finalResult: ChatResponse = { response: '', metadata: {} };
+  let finalResult: ChatResponse | undefined;
+  let streamError: string | undefined;
 
   const dispatch = (block: string) => {
     const lines = block.split('\n');
@@ -82,6 +83,7 @@ async function sseChatRequest(
     } else if (event === 'meta') {
       handlers.onMeta?.(parsed as Record<string, unknown>);
     } else if (event === 'error' && typeof parsed.error === 'string') {
+      streamError = parsed.error;
       handlers.onError?.(parsed.error);
     } else if (event === 'done') {
       finalResult = {
@@ -92,18 +94,24 @@ async function sseChatRequest(
     }
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split('\n\n');
-    buffer = parts.pop() ?? '';
-    for (const part of parts) {
-      if (part.trim()) dispatch(part);
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() ?? '';
+      for (const part of parts) {
+        if (part.trim()) dispatch(part);
+      }
     }
+    buffer += decoder.decode();
+    if (buffer.trim()) dispatch(buffer);
+  } finally {
+    reader.releaseLock();
   }
-  if (buffer.trim()) dispatch(buffer);
 
+  if (!finalResult) throw new Error(streamError ?? 'The reply was interrupted. Please try again.');
   return finalResult;
 }
 
@@ -435,6 +443,7 @@ export interface TrainingActivityDetail extends TodayActivity {
 
 export interface TrainingDayResponse {
   date: string;
+  todayDate?: string;
   dayType: string;
   load: {
     strain: number | null;
@@ -1211,6 +1220,7 @@ export interface FoodLogResponse {
   mealId?: string;
   totals: { caloriesBest: number; proteinBest: number; confidence: number };
   message?: string;
+  needsClarification?: string[];
 }
 
 export interface NutritionMealItem {
@@ -1249,6 +1259,7 @@ export interface NutritionMeal {
 
 export interface NutritionDayResponse {
   date: string;
+  todayDate?: string;
   isToday: boolean;
   dayType: string;
   targets: {
@@ -1336,6 +1347,8 @@ export interface WorkoutLogResponse {
   workoutId?: string;
   session: { fatigueScore: number; totalVolumeKg: number; tags: string[] };
   message?: string;
+  logged?: boolean;
+  needsClarification?: string[];
 }
 
 export interface WeeklyReviewResponse {

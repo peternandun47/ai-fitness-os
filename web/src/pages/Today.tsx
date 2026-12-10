@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useOutletContext } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { api, TodayResponse } from '../lib/api';
 import { TodayNutritionCard } from '../components/today/TodayNutritionCard';
 import { TodayReadinessCard } from '../components/today/TodayReadinessCard';
@@ -11,7 +11,11 @@ import { TodaySkeleton } from '../components/TodaySkeleton';
 import { resolveWhoopDayView } from '../lib/whoop-sleep';
 import { Panel } from '../components/ui/Panel';
 import { Alert } from '../components/ui/Alert';
+import { LoadError } from '../components/ui/LoadError';
 import { TodayCoachBlock } from '../components/today/TodayCoachBlock';
+import { EnergyBalanceBar } from '../components/today/EnergyBalanceBar';
+import { CalorieBurnBreakdown } from '../components/today/CalorieBurnBreakdown';
+import { IconFood, IconProgress, IconWorkout } from '../components/Icons';
 import { underscoreToSpace } from '../lib/string-utils';
 
 const LIVE_REFRESH_MS = 45_000;
@@ -19,20 +23,22 @@ const WHOOP_MIN_AGE_SEC = 40;
 const STRAVA_MIN_AGE_SEC = 280;
 
 export default function TodayPage() {
-  const { openNav } = useOutletContext<{ openNav?: () => void }>();
   const [data, setData] = useState<TodayResponse | null>(null);
   const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [briefLoading, setBriefLoading] = useState(false);
+  const [briefError, setBriefError] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [selectedWhoopDay, setSelectedWhoopDay] = useState<string | null>(null);
 
   const loadAiBrief = async () => {
-    if (!data) return;
+    if (!data || briefLoading) return;
     setBriefLoading(true);
+    setBriefError('');
     try {
       const briefPayload = await api.getTodayBrief(data.date);
       setData((prev) =>
-        prev
+        prev?.date === data.date
           ? {
               ...prev,
               coachBrief: briefPayload.coachBrief,
@@ -42,7 +48,7 @@ export default function TodayPage() {
           : prev
       );
     } catch {
-      // Keep rules-based brief.
+      setBriefError('Could not enhance the brief. Try again.');
     } finally {
       setBriefLoading(false);
     }
@@ -50,42 +56,49 @@ export default function TodayPage() {
 
   useEffect(() => {
     let cancelled = false;
+    let refreshing = false;
+    let lastSnapshot: TodayResponse | null = null;
+    const update = (next: TodayResponse) => {
+      lastSnapshot = next;
+      setData((prev) => prev?.date === next.date && prev.coachBrief?.source === 'llm'
+        ? { ...next, coachBrief: prev.coachBrief }
+        : next);
+      setError('');
+    };
 
-    const syncWearables = async (date?: string) => {
-      setSyncing(true);
+    const refresh = async (syncWearables = false) => {
+      if (cancelled || refreshing || document.hidden) return;
+      refreshing = true;
       try {
-        await Promise.all([
-          withTimeout(api.syncWhoopIfStale(WHOOP_MIN_AGE_SEC), 12_000).catch(() => {}),
-          withTimeout(api.syncStravaIfStale(STRAVA_MIN_AGE_SEC), 12_000).catch(() => {}),
-        ]);
-        if (!cancelled) {
-          setData(await api.getToday({ date, brief: 'fast' }));
+        if (syncWearables && lastSnapshot) {
+          const tasks = [];
+          if (lastSnapshot.wearable.whoopConnected) tasks.push(withTimeout(api.syncWhoopIfStale(WHOOP_MIN_AGE_SEC), 12_000));
+          if (lastSnapshot.cardio?.connected) tasks.push(withTimeout(api.syncStravaIfStale(STRAVA_MIN_AGE_SEC), 12_000));
+          if (tasks.length > 0) {
+            setSyncing(true);
+            await Promise.allSettled(tasks);
+            if (cancelled) return;
+          }
         }
+        const next = await api.getToday({ brief: 'fast' });
+        if (!cancelled) update(next);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Could not refresh your dashboard.');
       } finally {
+        refreshing = false;
         if (!cancelled) setSyncing(false);
       }
     };
 
-    const refresh = async (opts?: { syncWearables?: boolean }) => {
-      if (document.hidden) return;
-      try {
-        const next = await api.getToday({ brief: 'fast' });
-        if (cancelled) return;
-        setData(next);
-        setError('');
-        if (opts?.syncWearables) void syncWearables(next.date);
-      } catch (e) {
-        if (!cancelled) setError(String(e));
+    let syncTimer: number | undefined;
+    void refresh().then(() => {
+      if (!cancelled && (lastSnapshot?.wearable.whoopConnected || lastSnapshot?.cardio?.connected)) {
+        syncTimer = window.setTimeout(() => void refresh(true), 2_000);
       }
-    };
-
-    void refresh();
-    const syncTimer = window.setTimeout(() => {
-      if (!cancelled) void syncWearables();
-    }, 2_000);
+    });
     const interval = setInterval(() => refresh(), LIVE_REFRESH_MS);
     const onVisible = () => {
-      if (!document.hidden) void refresh({ syncWearables: true });
+      if (!document.hidden) void refresh(true);
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -94,7 +107,7 @@ export default function TodayPage() {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [retry]);
 
   useEffect(() => {
     if (!data?.wearable.trend?.length || selectedWhoopDay == null) return;
@@ -103,12 +116,16 @@ export default function TodayPage() {
     }
   }, [data?.date, data?.wearable.trend, selectedWhoopDay]);
 
-  if (error && !data) return <Alert tone="error">{error}</Alert>;
+  const retryLoad = () => {
+    setError('');
+    setRetry((n) => n + 1);
+  };
+  if (error && !data) return <LoadError title="Could not load Today" message={error} onRetry={retryLoad} />;
   if (!data) return <TodaySkeleton />;
 
   const strainMax = data.whoopScales.strainMax;
   const syncLabel = data.wearable.whoopConnected && data.wearable.lastSyncAt
-    ? formatSyncTime(data.wearable.lastSyncAt)
+    ? 'WHOOP synced ' + formatSyncTime(data.wearable.lastSyncAt)
     : null;
   const whoopDayView = resolveWhoopDayView({
     todayDate: data.date,
@@ -125,41 +142,30 @@ export default function TodayPage() {
   })();
   const footerSleepHours =
     whoopDayView.footerSleepHours ??
-    data.readiness.sleepHours ??
-    data.wearable.sleepHours ??
-    null;
+    (activeWhoopDay === data.date ? data.readiness.sleepHours ?? data.wearable.sleepHours ?? null : null);
 
   return (
-    <div className="trn-page tod-page hero-page-ambient">
+    <div className="trn-page tod-page daily-page">
       <TodayHeader
         data={data}
         syncLabel={syncLabel}
-        strainMax={strainMax}
         syncing={syncing}
-        onOpenNav={openNav}
       />
+      {error && <LoadError title="Showing your last update" message={error} onRetry={retryLoad} />}
+      <nav className="daily-actions" aria-label="Quick actions">
+        <Link to="/food#log-meal"><span className="daily-action-icon daily-action-food"><IconFood /></span><strong>Log a meal</strong><span className="daily-action-arrow" aria-hidden>↗</span></Link>
+        <Link to="/workout#log-workout"><span className="daily-action-icon daily-action-training"><IconWorkout /></span><strong>Log a workout</strong><span className="daily-action-arrow" aria-hidden>↗</span></Link>
+        <Link to="/progress"><span className="daily-action-icon daily-action-progress"><IconProgress /></span><strong>View progress</strong><span className="daily-action-arrow" aria-hidden>↗</span></Link>
+      </nav>
+      <TodayHero data={data} syncing={syncing} />
 
-      <div className="tod-above-fold">
-        <TodayHero
-          verdict={data.verdict}
-          headline={data.coachBrief?.heroSummary ?? data.coachBrief?.headline ?? data.headline}
-          energyBalance={data.energyBalance}
-          calorieBurn={data.calorieBurn}
-          nutrition={data.nutrition}
-          readiness={data.readiness}
-          recoveryScore={data.wearable.recoveryScore}
-          strainToday={data.load.strainToday}
-          strainScore={data.wearable.strainScore}
-          strainMax={strainMax}
-          whoopConnected={data.wearable.whoopConnected}
-          briefLoading={briefLoading}
-          syncing={syncing}
-        />
-      </div>
+      <TodayBrief data={data} briefLoading={briefLoading} onLoadAiBrief={loadAiBrief} />
+      {briefError && <Alert tone="error">{briefError}</Alert>}
 
-      <div className="tod-bleed">
+      <section className="daily-overview" aria-labelledby="daily-overview-title">
+        <h2 id="daily-overview-title">Today’s overview</h2>
         <div className="tod-tri-grid">
-          <TodayNutritionCard nutrition={data.nutrition} calorieTarget={data.targets.caloriesKcal} />
+          <TodayNutritionCard nutrition={data.nutrition} />
           <TodayReadinessCard
             data={data}
             strainMax={strainMax}
@@ -181,7 +187,12 @@ export default function TodayPage() {
             syncing={syncing}
           />
         </div>
-      </div>
+      </section>
+
+      <Panel title="Energy balance" className="daily-energy">
+        <EnergyBalanceBar balance={data.energyBalance} burn={data.calorieBurn} />
+        <CalorieBurnBreakdown burn={data.calorieBurn} energyBalance={data.energyBalance} />
+      </Panel>
 
       <div className="tod-secondary-grid">
         <Panel title="Recovery plan" accent="coach" className="tod-secondary-coach">
@@ -194,7 +205,7 @@ export default function TodayPage() {
             title="Constraints"
             action="/chat"
             actionLabel="Tell coach"
-            actionState={{ prefill: 'Quads are pretty sore today, about 6/10' }}
+            actionState={{ prefill: 'I want to check in about soreness or an injury. ' }}
             className="tod-secondary-constraints"
           >
             {data.activeInjuries.length > 0 && (
@@ -232,16 +243,17 @@ export default function TodayPage() {
         )}
       </div>
 
-      <TodayBrief data={data} briefLoading={briefLoading} onLoadAiBrief={loadAiBrief} />
     </div>
   );
 }
 
 function formatSyncTime(iso: string) {
-  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins}m ago`;
-  return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

@@ -200,7 +200,7 @@ export async function buildTodayDashboard(
 
   const partial = {
     date,
-    greeting: buildTimeGreeting(user?.name ?? null, new Date(date + 'T12:00:00')),
+    greeting: buildTimeGreeting(user?.name ?? null, new Date(), user?.timezone?.trim() || 'UTC'),
     onboardingComplete: Boolean(user?.onboarding_completed_at),
     user: {
       name: user?.name ?? null,

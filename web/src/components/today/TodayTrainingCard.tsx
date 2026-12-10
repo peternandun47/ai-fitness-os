@@ -49,7 +49,7 @@ export function TodayTrainingCard({
 
 }) {
 
-  const strainN = toNum(load.strainToday);
+  const strainN = toNum(load.strain7dAvg);
   const stravaSyncing = syncing && stravaConnected && training.todayActivities.length === 0;
 
   const hasToday = training.todayActivities.length > 0;
@@ -62,7 +62,7 @@ export function TodayTrainingCard({
 
       title="Training"
 
-      action="/workout"
+      action="/workout#log-workout"
 
       actionLabel="Log session"
 
@@ -78,7 +78,7 @@ export function TodayTrainingCard({
 
         <div className={`tod-panel-hero-metric tod-strain-tone-${strainToneKey(strainN, strainMax)}`}>
 
-          <span className="tod-panel-hero-label">Strain today</span>
+          <span className="tod-panel-hero-label">7-day average strain</span>
 
           <span className="tod-panel-hero-value">
 
@@ -91,12 +91,6 @@ export function TodayTrainingCard({
             {strainN != null ? `/ ${strainMax}` : whoopConnected ? '' : 'Connect WHOOP'}
 
           </span>
-
-          {load.strain7dAvg != null && (
-
-            <span className="tod-panel-hero-sub">7d avg {formatStrain(load.strain7dAvg)}</span>
-
-          )}
 
         </div>
 

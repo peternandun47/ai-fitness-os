@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithoutRef } from 'react';
 
 type Accent = 'calories' | 'protein' | 'recovery' | 'strain' | 'coach' | 'neutral';
 
@@ -11,18 +11,18 @@ export function Panel({
   children,
   className = '',
   accent,
+  ...props
 }: {
   title: string;
   action?: string;
   actionLabel?: string;
   actionState?: unknown;
-  children: ReactNode;
   className?: string;
   accent?: Accent;
-}) {
+} & ComponentPropsWithoutRef<'section'>) {
   const accentClass = accent && accent !== 'neutral' ? ` ui-panel-accent-${accent}` : '';
   return (
-    <section className={`ui-panel${accentClass} ${className}`.trim()}>
+    <section {...props} className={`ui-panel${accentClass} ${className}`.trim()}>
       <div className="ui-panel-head">
         <h2 className="ui-panel-title">{title}</h2>
         {action && actionLabel && (

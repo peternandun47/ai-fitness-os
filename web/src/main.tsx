@@ -19,6 +19,7 @@ import './styles/profile-timeline.css';
 import './styles/profile.css';
 import './styles/login.css';
 import './styles/pwa.css';
+import './styles/app.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';

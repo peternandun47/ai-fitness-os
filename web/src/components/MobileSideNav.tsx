@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { NAV_SECTIONS } from '../lib/nav';
 import { SidebarAuth } from './auth/SidebarAuth';
@@ -18,43 +18,37 @@ export function MobileSideNav({
   onToggleTheme: () => void;
 }) {
   const themeLabel = resolvedDark ? 'Light mode' : 'Dark mode';
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
-  useEffect(() => {
-    if (!open) return;
+    const dialog = dialogRef.current;
+    if (!dialog || !open) return;
+    dialog.showModal();
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      document.body.style.overflow = '';
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
     };
   }, [open]);
 
   return (
-    <div className={`mobile-side-nav-root${open ? ' is-open' : ''}`} role="presentation">
-      <button
-        type="button"
-        className="mobile-side-nav-backdrop"
-        onClick={onClose}
-        aria-label="Close navigation menu"
-        tabIndex={open ? 0 : -1}
-      />
-      <aside
-        className="mobile-side-nav-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Navigation menu"
-        aria-hidden={!open}
-      >
+    <dialog
+      ref={dialogRef}
+      className="mobile-drawer"
+      aria-label="Navigation menu"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="mobile-drawer-content">
         <div className="mobile-side-nav-head">
-          <Link to="/" className="mobile-side-nav-brand" onClick={onClose} title="Back to Apex home">
-            <BrandLogo size={34} />
+          <Link to="/today" className="mobile-side-nav-brand" onClick={onClose} aria-label="Apex Today">
+            <BrandLogo size={34} alt="" />
             <div>
               <div className="mobile-side-nav-brand-name">{APP_NAME}</div>
               <div className="mobile-side-nav-brand-tag">{APP_TAGLINE}</div>
@@ -98,7 +92,7 @@ export function MobileSideNav({
             <span>{themeLabel}</span>
           </button>
         </div>
-      </aside>
-    </div>
+      </div>
+    </dialog>
   );
 }

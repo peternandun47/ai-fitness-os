@@ -2,12 +2,16 @@ import type { TrainingActivityDetail } from '../../lib/api';
 import { formatLabelFromKey, parseLocalTimeFragment, titleCaseWords, underscoreToSpace } from '../../lib/string-utils';
 
 export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localCalendarDate(new Date());
 }
 
 export function addDays(iso: string, days: number): string {
   const d = new Date(iso + 'T12:00:00');
   d.setDate(d.getDate() + days);
+  return localCalendarDate(d);
+}
+
+function localCalendarDate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const dayNum = String(d.getDate()).padStart(2, '0');
