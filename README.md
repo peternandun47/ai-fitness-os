@@ -36,7 +36,7 @@ Apex connects WHOOP, Strava, meals, lifts, and injuries into one athlete snapsho
 
 Six tabs: Today, Chat, Food, Workout, Progress, Settings. Focused on logging and coach chat.
 
-- Uses demo auth (`POST /auth/guest` on web creates an anonymous session you can later link to email or Google)
+- Uses a separate guest account per device login, with its session stored in Expo SecureStore
 - No WHOOP/Strava UI, running dashboard, or enriched activity detail yet
 - See `mobile/.env.example` for `EXPO_PUBLIC_API_URL`
 
@@ -182,7 +182,11 @@ Product definition: **[docs/PRODUCT_SCOPE.md](docs/PRODUCT_SCOPE.md)**.
 | `GET` | `/api/training/day` | Training day with enriched activity detail |
 | `GET` | `/api/running` | Running dashboard |
 
-Web auth uses HTTP-only session cookies (`POST /api/auth/guest`, Google OAuth, magic link). In production, authenticated routes also accept `X-User-Id` as a fallback for API clients.
+Web auth uses HTTP-only session cookies through guest setup, Google OAuth, or magic links. The Expo companion uses an individual guest session stored in the device's secure storage. API clients use a session bearer token from the existing guest endpoint.
+
+Railway checks `/api/ready` for database access. The `/api/health` endpoint reports process liveness.
+
+To invalidate sessions issued before a rollout, set `AUTH_SESSION_VALID_AFTER` to the rollout timestamp in UTC after the older release stops accepting traffic. Confirm the sign-in impact first. Users with verified accounts can sign in again. Guest users need a valid session to reopen their previous guest data.
 
 ## Version history
 

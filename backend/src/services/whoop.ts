@@ -587,8 +587,7 @@ export async function syncWhoopData(userId: string): Promise<{ profileDraft: Pro
 
 export async function getWhoopStrainDiagnostics(
   userId: string,
-  date: string,
-  opts?: { hadUserHeader?: boolean }
+  date: string
 ) {
   const [conn, row, detail] = await Promise.all([
     getWhoopConnectionStatus(userId),
@@ -612,10 +611,7 @@ export async function getWhoopStrainDiagnostics(
   const workoutStrainSum = sumWorkoutStrains(workouts);
 
   let hint: string;
-  if (!opts?.hadUserHeader) {
-    hint =
-      'This request had no app session (missing X-User-Id). Open the app at /settings. Do not paste the API URL in the browser bar.';
-  } else if (!conn.configured) {
+  if (!conn.configured) {
     hint = 'WHOOP OAuth is not configured on the server (WHOOP_CLIENT_ID / WHOOP_CLIENT_SECRET).';
   } else if (!conn.connected) {
     hint = 'Connect WHOOP in Settings, then tap Sync.';
@@ -636,7 +632,7 @@ export async function getWhoopStrainDiagnostics(
     connected: conn.connected,
     configured: conn.configured,
     userIdShort: userId.slice(0, 8),
-    sessionFromApp: opts?.hadUserHeader ?? false,
+    sessionFromApp: true,
     lastSyncAt: conn.lastSyncAt,
     date,
     dbStrain: row?.strain_score ?? null,

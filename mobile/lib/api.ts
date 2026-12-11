@@ -1,13 +1,15 @@
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+
 const API_BASE = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3001/api').replace(/\/+$/, '');
 
-let userId: string | null = null;
+const SESSION_KEY = 'apex-session';
+let sessionToken: string | null = null;
 
-export function setUserId(id: string) {
-  userId = id;
-}
-
-export function getUserId(): string | null {
-  return userId;
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -15,20 +17,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
   };
-  const uid = getUserId();
-  if (uid) headers['X-User-Id'] = uid;
+  if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
 
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || 'Request failed');
+    throw new ApiError(err.error || 'Request failed', res.status);
   }
   return res.json();
 }
 
 export const api = {
   health: () => request<{ status: string }>('/health'),
-  demoAuth: () => request<{ userId: string; email: string; name: string }>('/auth/demo', { method: 'POST' }),
+  createGuestSession: () => request<{ sessionToken: string }>('/auth/guest', { method: 'POST' }),
   getToday: () => request<TodayResponse>('/today?brief=fast'),
   getChatBootstrap: () => request<ChatBootstrap>('/chat/bootstrap'),
   chat: (message: string) => request<ChatResponse>('/chat', { method: 'POST', body: JSON.stringify({ message }) }),
@@ -54,15 +55,28 @@ export const api = {
   getHealthKitPermissions: () => request<HealthKitPermissions>('/wearables/healthkit/permissions'),
 };
 
-let demoSession: Promise<string> | null = null;
+let sessionBootstrap: Promise<void> | null = null;
 
-export async function ensureDemoSession(): Promise<string> {
-  if (userId) return userId;
-  demoSession ??= api.demoAuth().then((demo) => {
-    setUserId(demo.userId);
-    return demo.userId;
-  }).finally(() => { demoSession = null; });
-  return demoSession;
+export function ensureGuestSession(): Promise<void> {
+  if (sessionToken) return Promise.resolve();
+  sessionBootstrap ??= restoreOrCreateGuestSession().finally(() => { sessionBootstrap = null; });
+  return sessionBootstrap;
+}
+
+async function restoreOrCreateGuestSession() {
+  const stored = Platform.OS === 'web' ? null : await SecureStore.getItemAsync(SESSION_KEY);
+  if (stored) {
+    sessionToken = stored;
+    return;
+  }
+  const session = await api.createGuestSession();
+  if (Platform.OS !== 'web') await SecureStore.setItemAsync(SESSION_KEY, session.sessionToken);
+  sessionToken = session.sessionToken;
+}
+
+export async function clearExpiredSession(): Promise<void> {
+  if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(SESSION_KEY);
+  sessionToken = null;
 }
 
 export interface TodayResponse {

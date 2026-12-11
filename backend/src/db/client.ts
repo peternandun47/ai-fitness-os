@@ -22,6 +22,7 @@ export function getPool(): Pool {
   if (!pool) {
     pool = new Pool({
       connectionString: resolveDatabaseUrl(),
+      connectionTimeoutMillis: 5_000,
     });
   }
   return pool;

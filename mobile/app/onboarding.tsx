@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Action, Card, Chip, Field, Heading, LoadState, Notice, Screen, TextRow, ui } from '../components/Screen';
-import { api, ensureDemoSession, type AthletePlan } from '../lib/api';
+import { api, ensureGuestSession, type AthletePlan } from '../lib/api';
 import { getErrorMessage, useFocusedData } from '../lib/useFocusedData';
 
 const PHASES = [
@@ -15,7 +15,7 @@ const displayNumber = (value: number | null | undefined) => value == null ? '' :
 const parseNumber = (value: string) => Number(value.trim().replace(',', '.'));
 
 async function loadProfile() {
-  await ensureDemoSession();
+  await ensureGuestSession();
   return api.getProfile();
 }
 

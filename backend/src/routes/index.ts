@@ -2,8 +2,7 @@ import { Router, Request, Response } from 'express';
 import { resolveAppBaseUrl, OG_IMAGE_PATH } from '../serve-spa';
 import express from 'express';
 import { parseLogMealPayload, type LogMealPayload } from '@apex/shared';
-import { v4 as uuidv4 } from 'uuid';
-import { query, queryOne } from '../db/client';
+import { getPool, query, queryOne } from '../db/client';
 import { logMealFromText, logWorkoutFromText, logBodyweight, getTodayState, completeOnboarding } from '../services/ledger';
 import { processUnifiedChat, processUnifiedChatStream } from '../services/chat-orchestrator';
 import { generateChatGreeting } from '../services/chat-greeting-llm';
@@ -70,7 +69,7 @@ import {
 import type { DayType } from '@apex/shared';
 import { isLlmConfigured, llmModel } from '../services/llm-config';
 import { transcribeSpeechAudio } from '../services/speech-transcribe';
-import { productionAuthGuard, isProduction } from '../middleware/production-auth';
+import { requireSession } from '../middleware/production-auth';
 import { sessionAuthMiddleware, type AuthenticatedRequest } from '../middleware/session-auth';
 import authRouter from './auth';
 
@@ -78,29 +77,13 @@ const router = Router();
 
 router.use(sessionAuthMiddleware);
 router.use('/auth', authRouter);
-router.use(productionAuthGuard);
+router.use(requireSession);
 
 async function resolveUserId(req: Request): Promise<string> {
   const authReq = req as AuthenticatedRequest;
   if (authReq.sessionUserId) return authReq.sessionUserId;
 
-  const headerId = req.headers['x-user-id'] as string;
-  if (headerId) {
-    const existing = await queryOne<{ id: string }>('SELECT id FROM users WHERE id = $1', [headerId]);
-    if (existing) return headerId;
-  }
-
-  if (isProduction()) {
-    throw new Error('Unauthorized');
-  }
-
-  const id = uuidv4();
-  await query(
-    `INSERT INTO users (id, email, name) VALUES ($1, $2, $3)`,
-    [id, `user-${id.slice(0, 8)}@aifitness.os`, '']
-  );
-  await query(`INSERT INTO user_profile_constraints (user_id) VALUES ($1)`, [id]);
-  return id;
+  throw new Error('Authentication required');
 }
 
 router.get('/health', (_req, res) => {
@@ -113,6 +96,17 @@ router.get('/health', (_req, res) => {
       model: llmConfigured ? llmModel() : null,
     },
   });
+});
+
+router.get('/ready', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const probe = { text: 'SELECT 1 FROM auth_sessions LIMIT 1', query_timeout: 3_000 };
+    await getPool().query(probe);
+    res.json({ status: 'ready' });
+  } catch {
+    res.status(503).json({ status: 'unavailable' });
+  }
 });
 
 /** Debug link-preview meta (WhatsApp/Telegram crawlers read og:* tags on the HTML root). */
@@ -703,22 +697,9 @@ router.get('/wearables/whoop/status', async (req, res) => {
 
 router.get('/wearables/whoop/strain-debug', async (req, res) => {
   try {
-    const headerId = req.headers['x-user-id'] as string;
-    if (!headerId) {
-      res.status(400).json({
-        error: 'missing_session',
-        hint: 'Open the web app at /settings. This endpoint only works with your app login (X-User-Id), not from the browser address bar.',
-        appUrl: `${process.env.APP_URL ?? 'http://localhost:5173'}/settings`,
-      });
-      return;
-    }
-    const existing = await queryOne<{ id: string }>('SELECT id FROM users WHERE id = $1', [headerId]);
-    if (!existing) {
-      res.status(404).json({ error: 'unknown_user', hint: 'Session expired. Refresh the app or clear site data and sign in again.' });
-      return;
-    }
-    const date = ((req.query.date as string) || new Date().toISOString().split('T')[0]).slice(0, 10);
-    res.json(await getWhoopStrainDiagnostics(headerId, date, { hadUserHeader: true }));
+    const userId = await resolveUserId(req);
+    const date = await resolveAthleteLocalDate(userId, { queryDate: req.query.date as string | undefined });
+    res.json(await getWhoopStrainDiagnostics(userId, date));
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }

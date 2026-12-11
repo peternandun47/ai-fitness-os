@@ -49,11 +49,14 @@ export async function createAuthSession(
 
 export async function validateAuthSession(rawToken: string): Promise<string | null> {
   if (!rawToken?.trim()) return null;
+  const cutoff = process.env.AUTH_SESSION_VALID_AFTER?.trim();
+  const minimumIssuedAt = cutoff ? new Date(cutoff).toISOString() : null;
   const tokenHash = hashAuthToken(rawToken);
   const row = await queryOne<AuthSessionRow>(
     `SELECT id, user_id, expires_at FROM auth_sessions
-     WHERE token_hash = $1 AND expires_at > NOW()`,
-    [tokenHash]
+     WHERE token_hash = $1 AND expires_at > NOW()
+       AND ($2::timestamptz IS NULL OR created_at >= $2::timestamptz)`,
+    [tokenHash, minimumIssuedAt]
   );
   if (!row) return null;
 

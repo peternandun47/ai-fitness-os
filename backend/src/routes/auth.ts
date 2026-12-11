@@ -45,32 +45,9 @@ router.post('/guest', async (req: AuthenticatedRequest, res) => {
   }
 });
 
-/** Issue a session cookie for an existing user (localStorage migration). */
-router.post('/resume', async (req: AuthenticatedRequest, res) => {
-  try {
-    if (req.sessionUserId) {
-      return res.json({ userId: req.sessionUserId });
-    }
-
-    const headerId = req.headers['x-user-id'] as string | undefined;
-    if (!headerId?.trim()) {
-      return res.status(400).json({ error: 'No user to resume' });
-    }
-
-    const existing = await queryOne<{ id: string }>('SELECT id FROM users WHERE id = $1', [headerId]);
-    if (!existing) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    const { sessionToken } = await createAuthSession(
-      headerId,
-      req.headers['user-agent'] ?? null
-    );
-    attachSession(res, sessionToken);
-    res.json({ userId: headerId });
-  } catch (e) {
-    res.status(500).json({ error: String(e) });
-  }
+router.post('/resume', (req: AuthenticatedRequest, res) => {
+  if (!req.sessionUserId) return res.status(401).json({ error: 'Authentication required.' });
+  res.json({ userId: req.sessionUserId });
 });
 
 /** @deprecated Use POST /auth/guest — creates guest user + session. */
@@ -83,12 +60,17 @@ router.post('/session', async (req: AuthenticatedRequest, res) => {
   }
 });
 
-router.post('/demo', async (_req, res) => {
+router.post('/demo', async (req, res) => {
+  if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT) {
+    return res.status(404).json({ error: 'Not found' });
+  }
   const user = await queryOne<{ id: string; email: string; name: string }>(
     "SELECT id, email, name FROM users WHERE email = 'demo@aifitness.os'"
   );
   if (!user) return res.status(404).json({ error: 'Run db:seed first' });
-  res.json({ userId: user.id, email: user.email, name: user.name });
+  const { sessionToken } = await createAuthSession(user.id, req.headers['user-agent']);
+  attachSession(res, sessionToken);
+  res.json({ userId: user.id, email: user.email, name: user.name, sessionToken });
 });
 
 router.get('/providers', (_req, res) => {

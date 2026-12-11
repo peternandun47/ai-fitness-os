@@ -18,18 +18,21 @@ export function getUserId(): string | null {
   return userId;
 }
 
+class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
   };
-  const uid = getUserId();
-  if (uid) headers['X-User-Id'] = uid;
-
   const res = await fetch(`${API_BASE}${path}`, { credentials: 'include', ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || 'Request failed');
+    throw new ApiError(err.error || 'Request failed', res.status);
   }
   return res.json();
 }
@@ -45,8 +48,6 @@ async function sseChatRequest(
   }
 ): Promise<ChatResponse> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const uid = getUserId();
-  if (uid) headers['X-User-Id'] = uid;
 
   const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
@@ -130,8 +131,6 @@ export const api = {
     const headers: Record<string, string> = {
       'Content-Type': blob.type || 'audio/webm',
     };
-    const uid = getUserId();
-    if (uid) headers['X-User-Id'] = uid;
 
     const res = await fetch(`${API_BASE}/transcribe`, {
       method: 'POST',
@@ -148,7 +147,6 @@ export const api = {
   demoAuth: () => request<{ userId: string; email: string; name: string }>('/auth/demo', { method: 'POST' }),
   createGuestSession: () =>
     request<{ userId: string; sessionToken?: string; isNew?: boolean }>('/auth/guest', { method: 'POST' }),
-  resumeSession: () => request<{ userId: string }>('/auth/resume', { method: 'POST' }),
   getAuthMe: () => request<AuthMe>('/auth/me'),
   requestMagicLink: (email: string) =>
     request<{ ok: boolean; message: string; devLink?: string; purpose?: string }>('/auth/magic-link', {
@@ -1595,24 +1593,20 @@ export interface StravaConnectionStatus {
   externalUserId: string | null;
 }
 
-export async function ensureAuth(): Promise<AuthMe | null> {
+let authBootstrap: Promise<AuthMe | null> | null = null;
+
+export function ensureAuth(): Promise<AuthMe | null> {
+  authBootstrap ??= bootstrapAuth().finally(() => { authBootstrap = null; });
+  return authBootstrap;
+}
+
+async function bootstrapAuth(): Promise<AuthMe | null> {
   try {
     const me = await api.getAuthMe();
     setUserId(me.userId);
     return me;
-  } catch {
-    // No valid session cookie
-  }
-
-  const stored = getUserId();
-  if (stored) {
-    try {
-      const resumed = await api.resumeSession();
-      setUserId(resumed.userId);
-      return await api.getAuthMe();
-    } catch {
-      clearUserId();
-    }
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401) throw error;
   }
 
   const session = await api.createGuestSession();
