@@ -1,42 +1,24 @@
-import { useEffect, useState } from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { Redirect } from 'expo-router';
-import { api, setUserId, getUserId } from '../lib/api';
+import { Screen, Heading, LoadState } from '../components/Screen';
+import { api, ensureDemoSession } from '../lib/api';
+import { useFocusedData } from '../lib/useFocusedData';
 
-export default function Index() {
-  const [ready, setReady] = useState(false);
-  const [onboarded, setOnboarded] = useState(false);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        let uid = getUserId();
-        if (!uid) {
-          const demo = await api.demoAuth();
-          setUserId(demo.userId);
-          uid = demo.userId;
-        }
-        const profile = await api.getProfile();
-        setOnboarded(!!profile.user?.onboarding_completed_at);
-      } catch {
-        setOnboarded(false);
-      } finally {
-        setReady(true);
-      }
-    })();
-  }, []);
-
-  if (!ready) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
-      </View>
-    );
-  }
-
-  return <Redirect href={onboarded ? '/(tabs)/today' : '/onboarding'} />;
+async function startup() {
+  await ensureDemoSession();
+  return api.getProfile();
 }
 
-const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc' },
-});
+export default function Index() {
+  const { data, error, reload } = useFocusedData(startup, 'Could not connect to Apex.');
+
+  if (data) {
+    return <Redirect href={data.user?.onboarding_completed_at ? '/(tabs)/today' : '/onboarding'} />;
+  }
+
+  return (
+    <Screen>
+      <Heading title="Apex" />
+      <LoadState label={error ? 'Could not open Apex' : 'Opening Apex…'} error={error} onRetry={reload} />
+    </Screen>
+  );
+}

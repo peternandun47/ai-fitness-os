@@ -1,4 +1,4 @@
-const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3001/api';
+const API_BASE = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3001/api').replace(/\/+$/, '');
 
 let userId: string | null = null;
 
@@ -26,102 +26,24 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json();
 }
 
-async function sseChatRequest(
-  path: string,
-  message: string,
-  handlers: {
-    onToken?: (text: string) => void;
-    onMeta?: (metadata: Record<string, unknown>) => void;
-    onError?: (error: string) => void;
-    onDone?: (result: ChatResponse) => void;
-  }
-): Promise<ChatResponse> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const uid = getUserId();
-  if (uid) headers['X-User-Id'] = uid;
-
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ message }),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || 'Request failed');
-  }
-
-  const reader = res.body?.getReader();
-  if (!reader) throw new Error('Streaming not supported');
-
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let finalResult: ChatResponse = { response: '', metadata: {} };
-
-  const dispatch = (block: string) => {
-    const lines = block.split('\n');
-    let event = 'message';
-    let data = '';
-    for (const line of lines) {
-      if (line.startsWith('event: ')) event = line.slice(7).trim();
-      else if (line.startsWith('data: ')) data = line.slice(6);
-    }
-    if (!data) return;
-    const parsed = JSON.parse(data) as Record<string, unknown>;
-    if (event === 'token' && typeof parsed.text === 'string') {
-      handlers.onToken?.(parsed.text);
-    } else if (event === 'meta') {
-      handlers.onMeta?.(parsed as Record<string, unknown>);
-    } else if (event === 'error' && typeof parsed.error === 'string') {
-      handlers.onError?.(parsed.error);
-    } else if (event === 'done') {
-      finalResult = {
-        response: String(parsed.response ?? ''),
-        metadata: (parsed.metadata as Record<string, unknown>) ?? {},
-      };
-      handlers.onDone?.(finalResult);
-    }
-  };
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split('\n\n');
-    buffer = parts.pop() ?? '';
-    for (const part of parts) {
-      if (part.trim()) dispatch(part);
-    }
-  }
-  if (buffer.trim()) dispatch(buffer);
-
-  return finalResult;
-}
-
 export const api = {
   health: () => request<{ status: string }>('/health'),
   demoAuth: () => request<{ userId: string; email: string; name: string }>('/auth/demo', { method: 'POST' }),
-  getToday: (date?: string) => request<TodayResponse>(`/today${date ? `?date=${date}` : ''}`),
+  getToday: () => request<TodayResponse>('/today?brief=fast'),
+  getChatBootstrap: () => request<ChatBootstrap>('/chat/bootstrap'),
   chat: (message: string) => request<ChatResponse>('/chat', { method: 'POST', body: JSON.stringify({ message }) }),
-  chatStream: (
-    message: string,
-    handlers: {
-      onToken?: (text: string) => void;
-      onMeta?: (metadata: Record<string, unknown>) => void;
-      onError?: (error: string) => void;
-      onDone?: (result: ChatResponse) => void;
-    }
-  ) => sseChatRequest('/chat/stream', message, handlers),
   logFood: (text: string, mealType?: string) =>
-    request('/food/log', { method: 'POST', body: JSON.stringify({ text, mealType }) }),
-  logWorkout: (text: string) => request('/workout/log', { method: 'POST', body: JSON.stringify({ text }) }),
+    request<FoodLogResponse>('/food/log', { method: 'POST', body: JSON.stringify({ text, mealType }) }),
+  logWorkout: (text: string) => request<WorkoutLogResponse>('/workout/log', { method: 'POST', body: JSON.stringify({ text }) }),
   logSoreness: (entries: Array<{ muscleGroup: string; score: number }>) =>
     request('/soreness', { method: 'POST', body: JSON.stringify({ entries }) }),
   logBodyweight: (weightKg: number) =>
     request('/bodyweight', { method: 'POST', body: JSON.stringify({ weightKg }) }),
-  onboarding: (data: Record<string, unknown>) =>
+  onboarding: (data: AthletePlan & { weightKg: number; sports: string[]; injuries: [] }) =>
     request('/onboarding', { method: 'POST', body: JSON.stringify(data) }),
-  getProfile: () => request('/profile'),
+  getProfile: () => request<ProfileResponse>('/profile'),
+  updateProfile: (data: AthletePlan) =>
+    request('/profile', { method: 'PATCH', body: JSON.stringify(data) }),
   updateTargets: (data: { baseCalories?: number; legDayBump?: number; baseProtein?: number }) =>
     request('/profile/targets', { method: 'PATCH', body: JSON.stringify(data) }),
   getWeeklyReview: () => request<WeeklyReviewResponse>('/weekly-review'),
@@ -132,8 +54,23 @@ export const api = {
   getHealthKitPermissions: () => request<HealthKitPermissions>('/wearables/healthkit/permissions'),
 };
 
+let demoSession: Promise<string> | null = null;
+
+export async function ensureDemoSession(): Promise<string> {
+  if (userId) return userId;
+  demoSession ??= api.demoAuth().then((demo) => {
+    setUserId(demo.userId);
+    return demo.userId;
+  }).finally(() => { demoSession = null; });
+  return demoSession;
+}
+
 export interface TodayResponse {
   date: string;
+  greeting?: string;
+  verdict?: string;
+  headline?: string;
+  coachBrief?: { heroSummary?: string };
   dayType: string;
   recoveryBand: string;
   targets: { caloriesKcal: number; proteinG: number; dayType: string };
@@ -155,8 +92,54 @@ export interface ChatResponse {
   metadata: Record<string, unknown>;
 }
 
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+interface ChatBootstrap {
+  messages: ChatMessage[];
+  greeting: string | null;
+  suggestions: string[];
+}
+
+interface FoodLogResponse {
+  totals: { caloriesBest: number; proteinBest: number; confidence: number };
+  needsClarification?: string[];
+}
+
+interface WorkoutLogResponse {
+  logged?: boolean;
+  needsClarification?: string[];
+  session: { fatigueScore: number; totalVolumeKg: number; tags: string[] };
+}
+
+interface ProfileResponse {
+  user: { onboarding_completed_at?: string | null } | null;
+  profile?: { base_calories_kcal: number | null; leg_day_calorie_bump: number | null; base_protein_g: number | null };
+  snapshot?: {
+    user: { name: string | null; sex: string | null; birthDate: string | null; heightCm: number | null };
+    body: { weightKg: number | null };
+    goals: { phaseType: string | null; targetWeightKg: number | null };
+    injuries: Array<{ bodyArea: string; status: string; description: string }>;
+  };
+  injuries?: Array<{ bodyArea?: string; body_area?: string; status: string; description: string }>;
+}
+
+export interface AthletePlan {
+  name: string;
+  sex: 'male' | 'female' | 'other';
+  birthDate: string;
+  heightCm: number;
+  phaseType: string;
+  targetWeightKg: number;
+  weightKg?: number;
+}
+
 export interface WeeklyReviewResponse {
-  metrics: Record<string, unknown>;
+  metrics: Record<string, unknown> & { weekStartDate?: string };
+  approvedAt?: string | null;
   narrative: {
     summary: string;
     wins: string[];

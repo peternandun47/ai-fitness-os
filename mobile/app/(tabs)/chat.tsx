@@ -1,147 +1,179 @@
-import { useState, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import {
-  View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, KeyboardAvoidingView, Platform,
+  ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { api } from '../../lib/api';
+import { Chip, LoadState, Notice, palette, ui } from '../../components/Screen';
+import { api, type ChatMessage } from '../../lib/api';
+import { getErrorMessage } from '../../lib/useFocusedData';
 
-interface Message {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  streaming?: boolean;
-}
-
-const QUICK_PROMPTS = [
+const WELCOME: ChatMessage = {
+  id: 'welcome', role: 'assistant', content: 'Tell me what you ate, how you trained, or ask about your plan.',
+};
+const PROMPTS = [
   'Can I play pickleball today?',
   'How many calories/protein left today?',
-  'How do I rescue this idli-sambar lunch?',
   'Log lunch: 2 roti, rajma, raita',
 ];
 
+type Message = ChatMessage & { error?: boolean };
+
 export default function ChatScreen() {
-  const [messages, setMessages] = useState<Message[]>([
-    { id: '0', role: 'assistant', content: 'Tell me what you ate, how you trained, or ask whether you should train today.' },
-  ]);
+  const [boot, setBoot] = useState<Awaited<ReturnType<typeof api.getChatBootstrap>> | null>(null);
+  const [error, setError] = useState('');
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [streamingId, setStreamingId] = useState<string | null>(null);
-  const listRef = useRef<FlatList>(null);
+  const [sending, setSending] = useState(false);
+  const list = useRef<FlatList<Message>>(null);
+  const composer = useRef<TextInput>(null);
+  const inFlight = useRef(false);
+  const followLatest = useRef(true);
+  const historyRequest = useRef(0);
 
-  const scrollToEnd = () => {
-    setTimeout(() => listRef.current?.scrollToEnd(), 100);
-  };
-
-  const send = async (text: string) => {
-    if (!text.trim() || loading || streamingId) return;
-
-    const userMsg: Message = { id: Date.now().toString(), role: 'user', content: text.trim() };
-    const assistantId = (Date.now() + 1).toString();
-
-    setMessages((m) => [
-      ...m,
-      userMsg,
-      { id: assistantId, role: 'assistant', content: '', streaming: true },
-    ]);
-    setInput('');
-    setLoading(true);
-    setStreamingId(assistantId);
-    scrollToEnd();
-
+  const reload = useCallback(async () => {
+    if (inFlight.current) return;
+    const request = ++historyRequest.current;
+    setError('');
     try {
-      await api.chatStream(text.trim(), {
-        onToken: (token) => {
-          setMessages((m) =>
-            m.map((msg) =>
-              msg.id === assistantId ? { ...msg, content: msg.content + token } : msg
-            )
-          );
-          scrollToEnd();
-        },
-        onError: (err) => {
-          setMessages((m) =>
-            m.map((msg) =>
-              msg.id === assistantId ? { ...msg, content: err, streaming: false } : msg
-            )
-          );
-        },
-        onDone: () => {
-          setMessages((m) =>
-            m.map((msg) => (msg.id === assistantId ? { ...msg, streaming: false } : msg))
-          );
-          setStreamingId(null);
-        },
-      });
-    } catch (e) {
-      setMessages((m) =>
-        m.map((msg) =>
-          msg.id === assistantId
-            ? { ...msg, content: `Error: ${e}`, streaming: false }
-            : msg
-        )
-      );
-      setStreamingId(null);
-    } finally {
-      setLoading(false);
-      scrollToEnd();
+      const next = await api.getChatBootstrap();
+      if (request !== historyRequest.current) return;
+      const history = next.messages.filter((message) => message.content.trim());
+      if (next.greeting) history.unshift({ ...WELCOME, content: next.greeting });
+      setBoot(next);
+      setMessages(history.length ? history : [WELCOME]);
+    } catch (error) {
+      if (request === historyRequest.current) setError(getErrorMessage(error, 'Could not load the conversation.'));
     }
-  };
+  }, []);
 
-  const busy = loading || streamingId != null;
+  useFocusEffect(useCallback(() => {
+    void reload();
+    return () => { historyRequest.current++; };
+  }, [reload]));
+
+  const send = useCallback(async () => {
+    const content = input.trim();
+    if (!content || inFlight.current || !boot) return;
+    inFlight.current = true;
+    historyRequest.current++;
+    followLatest.current = true;
+    const id = `local-${Date.now()}`;
+    setInput('');
+    setSending(true);
+    setMessages((current) => [...current, { id, role: 'user', content }]);
+    try {
+      const result = await api.chat(content);
+      if (!result.response?.trim()) throw new Error('Coach returned an empty reply.');
+      setMessages((current) => [...current, { id: `${id}-reply`, role: 'assistant', content: result.response }]);
+    } catch (error) {
+      setMessages((current) => [...current, {
+        id: `${id}-reply`,
+        role: 'assistant',
+        content: getErrorMessage(error, 'Could not finish this reply.'),
+        error: true,
+      }]);
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
+  }, [boot, input]);
+
+  if (!boot) {
+    return (
+      <View style={[ui.screen, ui.screenContent]}>
+        <LoadState label={error ? 'Could not open Coach' : 'Opening Coach…'} error={error} onRetry={reload} />
+      </View>
+    );
+  }
+
+  const suggestions = boot.suggestions.length ? [...new Set(boot.suggestions)].slice(0, 3) : PROMPTS;
+  const canSend = !sending && Boolean(input.trim());
 
   return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={ui.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 96 : 0}>
       <FlatList
-        ref={listRef}
+        ref={list}
         data={messages}
-        keyExtractor={(m) => m.id}
+        keyExtractor={(message) => message.id}
         contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={32}
+        onScroll={({ nativeEvent }) => {
+          const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+          followLatest.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 72;
+        }}
+        onContentSizeChange={() => {
+          if (followLatest.current) list.current?.scrollToEnd({ animated: false });
+        }}
         renderItem={({ item }) => (
-          <View style={[styles.bubble, item.role === 'user' ? styles.userBubble : styles.assistantBubble]}>
-            <Text style={[styles.bubbleText, item.role === 'user' && styles.userText]}>
-              {item.content || (item.streaming ? '…' : '')}
+          <View style={[styles.bubble, item.role === 'user' ? styles.userBubble : styles.coachBubble, item.error && styles.errorBubble]}>
+            <Text style={[styles.speaker, item.role === 'user' && styles.userText]}>{item.role === 'user' ? 'You' : 'Coach'}</Text>
+            <Text selectable style={[ui.body, item.role === 'user' && styles.userText, item.error && styles.errorText]}>
+              {item.content}
             </Text>
           </View>
         )}
+        ListFooterComponent={sending ? (
+          <View style={styles.replying} accessibilityLiveRegion="polite">
+            <ActivityIndicator color={palette.primary} />
+            <Text style={ui.body}>Coach is replying…</Text>
+          </View>
+        ) : null}
       />
 
-      <View style={styles.quickRow}>
-        {QUICK_PROMPTS.map((p) => (
-          <TouchableOpacity key={p} style={styles.chip} onPress={() => send(p)} disabled={busy}>
-            <Text style={styles.chipText} numberOfLines={1}>{p.slice(0, 28)}...</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <View style={styles.inputRow}>
-        <TextInput
-          style={styles.input}
-          value={input}
-          onChangeText={setInput}
-          placeholder="Log food, workout, or ask coach..."
-          multiline
-          editable={!busy}
-        />
-        <TouchableOpacity style={styles.sendBtn} onPress={() => send(input)} disabled={busy}>
-          <Ionicons name="send" size={20} color="#fff" />
-        </TouchableOpacity>
+      <View style={styles.footer}>
+        {error && <Notice tone="error">{error}</Notice>}
+        {!input && !sending && (
+          <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={ui.wrap}>
+            {suggestions.map((suggestion) => (
+              <Chip key={suggestion} label={suggestion} onPress={() => {
+                setInput(suggestion);
+                composer.current?.focus();
+              }} />
+            ))}
+          </ScrollView>
+        )}
+        <View style={styles.composer}>
+          <TextInput
+            ref={composer}
+            accessibilityLabel="Message"
+            placeholder="Ask Coach or describe what you did"
+            placeholderTextColor={palette.muted}
+            style={[ui.input, styles.input]}
+            value={input}
+            onChangeText={setInput}
+            multiline
+            editable={!sending}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Send message"
+            accessibilityState={{ disabled: !canSend }}
+            style={[styles.send, !canSend && ui.disabled]}
+            disabled={!canSend}
+            onPress={send}
+          >
+            <Ionicons name="arrow-up" size={23} color={palette.surface} />
+          </Pressable>
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8fafc' },
-  list: { padding: 16, paddingBottom: 8 },
-  bubble: { maxWidth: '85%', padding: 12, borderRadius: 16, marginBottom: 10 },
-  userBubble: { alignSelf: 'flex-end', backgroundColor: '#2563eb' },
-  assistantBubble: { alignSelf: 'flex-start', backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb' },
-  bubbleText: { fontSize: 15, color: '#111', lineHeight: 22 },
-  userText: { color: '#fff' },
-  quickRow: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12, gap: 6 },
-  chip: { backgroundColor: '#e0e7ff', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16, marginBottom: 4 },
-  chipText: { fontSize: 11, color: '#3730a3' },
-  inputRow: { flexDirection: 'row', padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: '#e5e7eb', backgroundColor: '#fff' },
-  input: { flex: 1, backgroundColor: '#f3f4f6', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, maxHeight: 100 },
-  sendBtn: { backgroundColor: '#2563eb', width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  list: { padding: 16, gap: 10 },
+  bubble: { padding: 12, gap: 4, maxWidth: '90%', borderRadius: 15 },
+  userBubble: { alignSelf: 'flex-end', backgroundColor: palette.primary },
+  coachBubble: { alignSelf: 'flex-start', backgroundColor: palette.surface, borderColor: palette.outline, borderWidth: 1 },
+  errorBubble: { backgroundColor: palette.errorBg },
+  errorText: { color: palette.error },
+  userText: { color: palette.heroText },
+  speaker: { fontSize: 12, fontWeight: '700', color: palette.primary },
+  replying: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 8 },
+  footer: { padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: palette.outline, backgroundColor: palette.surface },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  input: { flex: 1, maxHeight: 130 },
+  send: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primary },
 });

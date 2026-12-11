@@ -1,5 +1,6 @@
 import type { WeeklyMetrics } from '@apex/shared';
-import { query, queryOne } from '../db/client';
+import { getPool, query, queryOne } from '../db/client';
+import { resolveAthleteLocalDate } from '../utils/athlete-date';
 import {
   sevenDayAverage,
   weeklyCalorieAverage,
@@ -124,17 +125,19 @@ async function loadStoredWeeklyReview(
   weekStartDate: string
 ): Promise<{
   id: string;
+  approvedAt: Date | null;
   narrative: {
     summary: string;
     wins: string[];
     leaks: string[];
     adjustment: string;
     proposedCalorieChange: number;
-  };
+  } | null;
 } | null> {
   const row = await queryOne<{
     id: string;
-    summary_text: string;
+    summary_text: string | null;
+    approved_at: Date | null;
     adjustments_json: {
       proposedCalorieChange?: number;
       wins?: string[];
@@ -142,7 +145,7 @@ async function loadStoredWeeklyReview(
       adjustment?: string;
     } | null;
   }>(
-    `SELECT id, summary_text, adjustments_json FROM weekly_reviews
+    `SELECT id, summary_text, adjustments_json, approved_at FROM weekly_reviews
      WHERE user_id = $1 AND week_start_date = $2`,
     [userId, weekStartDate]
   );
@@ -151,7 +154,8 @@ async function loadStoredWeeklyReview(
   const adj = row.adjustments_json ?? {};
   return {
     id: row.id,
-    narrative: {
+    approvedAt: row.approved_at,
+    narrative: row.summary_text == null ? null : {
       summary: row.summary_text,
       wins: adj.wins ?? [],
       leaks: adj.leaks ?? [],
@@ -181,63 +185,38 @@ export async function generateWeeklyReview(
   const narratives = options?.narratives === true;
   if (!narratives) {
     const stored = await loadStoredWeeklyReview(userId, metrics.weekStartDate);
-    if (stored) {
-      return { id: stored.id, metrics: metricsJson, narrative: stored.narrative };
-    }
     return {
+      id: stored?.id,
       metrics: metricsJson,
-      narrative: generateDeterministicWeeklyReview(metricsJson),
+      narrative: stored?.narrative ?? generateDeterministicWeeklyReview(metricsJson),
+      approvedAt: stored?.approvedAt ?? null,
     };
   }
 
   const narrative = await generateWeeklyReviewNarrative(metricsJson, userId);
 
-  const existing = await queryOne<{ id: string }>(
-    'SELECT id FROM weekly_reviews WHERE user_id = $1 AND week_start_date = $2',
-    [userId, metrics.weekStartDate]
+  const stored = await queryOne<{ id: string; approved_at: Date | null }>(
+    `INSERT INTO weekly_reviews (user_id, week_start_date, metrics_json, summary_text, adjustments_json)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (user_id, week_start_date) DO UPDATE SET
+       metrics_json = EXCLUDED.metrics_json,
+       summary_text = EXCLUDED.summary_text,
+       adjustments_json = EXCLUDED.adjustments_json
+     RETURNING id, approved_at`,
+    [
+      userId, metrics.weekStartDate, JSON.stringify(metricsJson), narrative.summary,
+      JSON.stringify({
+        proposedCalorieChange: narrative.proposedCalorieChange,
+        wins: narrative.wins,
+        leaks: narrative.leaks,
+        adjustment: narrative.adjustment,
+      }),
+    ]
   );
-
-  let reviewId: string | undefined;
-
-  if (existing) {
-    await query(
-      `UPDATE weekly_reviews SET metrics_json = $1, summary_text = $2, adjustments_json = $3 WHERE id = $4`,
-      [
-        JSON.stringify(metricsJson),
-        narrative.summary,
-        JSON.stringify({
-          proposedCalorieChange: narrative.proposedCalorieChange,
-          wins: narrative.wins,
-          leaks: narrative.leaks,
-          adjustment: narrative.adjustment,
-        }),
-        existing.id,
-      ]
-    );
-    reviewId = existing.id;
-  } else {
-    const inserted = await query<{ id: string }>(
-      `INSERT INTO weekly_reviews (user_id, week_start_date, metrics_json, summary_text, adjustments_json)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [
-        userId,
-        metrics.weekStartDate,
-        JSON.stringify(metricsJson),
-        narrative.summary,
-        JSON.stringify({
-          proposedCalorieChange: narrative.proposedCalorieChange,
-          wins: narrative.wins,
-          leaks: narrative.leaks,
-          adjustment: narrative.adjustment,
-        }),
-      ]
-    );
-    reviewId = inserted[0]?.id;
-  }
 
   await syncWeeklyThreadFromReview(userId, metrics.weekStartDate, narrative);
 
-  return { id: reviewId, metrics: metricsJson, narrative };
+  return { id: stored?.id, metrics: metricsJson, narrative, approvedAt: stored?.approved_at ?? null };
 }
 
 export async function approveWeeklyAdjustments(
@@ -245,36 +224,62 @@ export async function approveWeeklyAdjustments(
   weekStartDate: string,
   calorieChange: number
 ) {
-  const profile = await queryOne<{ base_calories_kcal: number }>(
-    'SELECT base_calories_kcal FROM user_profile_constraints WHERE user_id = $1',
-    [userId]
-  );
-  if (!profile?.base_calories_kcal) {
-    throw new Error('Complete onboarding before applying calorie adjustments');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStartDate) || !Number.isInteger(calorieChange) || calorieChange === 0) {
+    throw new Error('A review week and a nonzero calorie adjustment are required.');
   }
-  const newCalories = profile.base_calories_kcal + calorieChange;
+  const today = await resolveAthleteLocalDate(userId);
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const claim = await client.query<{ approved_at: Date }>(
+      `INSERT INTO weekly_reviews (user_id, week_start_date, approved_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (user_id, week_start_date) DO UPDATE SET approved_at = EXCLUDED.approved_at
+         WHERE weekly_reviews.approved_at IS NULL
+       RETURNING approved_at`,
+      [userId, weekStartDate]
+    );
+    const approval = claim.rows[0];
+    if (!approval) {
+      const current = await client.query<{ base_calories_kcal: number; approved_at: Date }>(
+        `SELECT p.base_calories_kcal, r.approved_at
+         FROM weekly_reviews r
+         JOIN user_profile_constraints p ON p.user_id = r.user_id
+         WHERE r.user_id = $1 AND r.week_start_date = $2`,
+        [userId, weekStartDate]
+      );
+      const approved = current.rows[0];
+      if (!approved) throw new Error('Could not read the applied calorie target.');
+      await client.query('COMMIT');
+      return { newCalories: approved.base_calories_kcal, approvedAt: approved.approved_at };
+    }
 
-  await query(
-    'UPDATE user_profile_constraints SET base_calories_kcal = $1, updated_at = NOW() WHERE user_id = $2',
-    [newCalories, userId]
-  );
+    const result = await client.query<{ base_calories_kcal: number; base_protein_g: number }>(
+      `UPDATE user_profile_constraints
+       SET base_calories_kcal = base_calories_kcal + $2, updated_at = NOW()
+       WHERE user_id = $1 AND base_calories_kcal > 0 AND base_calories_kcal + $2 > 0
+       RETURNING base_calories_kcal, base_protein_g`,
+      [userId, calorieChange]
+    );
+    const target = result.rows[0];
+    if (!target) throw new Error('Set a valid calorie target before applying an adjustment.');
 
-  const today = new Date().toISOString().split('T')[0];
-  await query(
-    `INSERT INTO planned_targets (user_id, effective_date, day_type, calories_kcal, protein_g, source, reason)
-     VALUES ($1, $2, 'rest', $3, (SELECT base_protein_g FROM user_profile_constraints WHERE user_id = $1), 'weekly_review', 'Approved weekly adjustment')
-     ON CONFLICT (user_id, effective_date, day_type) DO UPDATE SET calories_kcal = $3, source = 'weekly_review'`,
-    [userId, today, newCalories]
-  );
-
-  await query(
-    'UPDATE weekly_reviews SET approved_at = NOW() WHERE user_id = $1 AND week_start_date = $2',
-    [userId, weekStartDate]
-  );
-
-  invalidateTodayBriefCache(userId);
-
-  return { newCalories };
+    await client.query(
+      `INSERT INTO planned_targets (user_id, effective_date, day_type, calories_kcal, protein_g, source, reason)
+       VALUES ($1, $2, 'rest', $3, $4, 'weekly_review', 'Approved weekly adjustment')
+       ON CONFLICT (user_id, effective_date, day_type) DO UPDATE
+       SET calories_kcal = EXCLUDED.calories_kcal, source = 'weekly_review'`,
+      [userId, today, target.base_calories_kcal, target.base_protein_g]
+    );
+    await client.query('COMMIT');
+    invalidateTodayBriefCache(userId);
+    return { newCalories: target.base_calories_kcal, approvedAt: approval.approved_at };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 function getWeekStart(date: Date): Date {

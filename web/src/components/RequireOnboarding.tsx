@@ -85,7 +85,8 @@ export default function RequireOnboarding() {
   }
 
   if (status === 'needs_onboarding') {
-    return <Navigate to="/onboarding" replace state={{ from: location.pathname }} />;
+    const returnTo = location.pathname + location.search + location.hash;
+    return <Navigate to={`/onboarding?${new URLSearchParams({ returnTo })}`} replace />;
   }
 
   return <Outlet />;

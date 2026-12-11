@@ -1,19 +1,29 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  api, ensureAuth, isOnboardingComplete,
+  api, ensureAuth,
   type AuthMe, type WearableProvider, type WearableProviderId, type ProfileDraft,
 } from '../lib/api';
 import { invalidateOnboardingGate } from '../lib/auth-gate';
 import { APP_NAME, APP_TAGLINE } from '../lib/brand';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { LoadError } from '../components/ui/LoadError';
 import { StravaConnectButton } from '../components/strava/StravaConnectButton';
 import { WhoopPuck } from '../components/whoop/WhoopPuck';
 
 const STEPS = 5;
 
 type SetupPath = 'manual' | 'wearable' | null;
+
+function validMeasurement(value: string) {
+  return /^\d+(\.\d+)?$/.test(value.trim()) && Number(value) > 0 && Number.isFinite(Number(value));
+}
+
+function validBirthDate(value: string) {
+  const date = new Date(value + 'T12:00:00Z');
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value && date < new Date();
+}
 
 function applyDraft(draft: ProfileDraft) {
   return {
@@ -33,6 +43,12 @@ function applyDraft(draft: ProfileDraft) {
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
+  const [search] = useSearchParams();
+  const requested = search.get('returnTo') ?? '';
+  const returnTo = /^\/(?:today|chat|food|workout|running|progress|profile|settings)(?:[/?#]|$)/.test(requested)
+    ? requested : '/today';
+  const onboardingReturn = requested && returnTo === requested
+    ? `/onboarding?${new URLSearchParams({ returnTo })}` : '/onboarding';
   const [step, setStep] = useState(0);
   const [setupPath, setSetupPath] = useState<SetupPath>(null);
   const [providers, setProviders] = useState<WearableProvider[]>([]);
@@ -53,49 +69,63 @@ export default function OnboardingPage() {
   const [error, setError] = useState('');
   const [alreadyComplete, setAlreadyComplete] = useState(false);
   const [authMe, setAuthMe] = useState<AuthMe | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const saving = useRef(false);
 
   useEffect(() => {
+    let active = true;
     ensureAuth().then(async () => {
-      const [providersRes, complete, existing, me] = await Promise.all([
-        api.getWearableProviders(),
-        isOnboardingComplete(),
-        api.getProfile().catch(() => null),
+      const [providersRes, existing, me] = await Promise.all([
+        api.getWearableProviders().catch(() => ({ providers: [] })),
+        api.getProfile(),
         api.getAuthMe().catch(() => null),
       ]);
+      if (!active) return;
       setProviders(providersRes.providers);
-      setAlreadyComplete(complete);
+      setAlreadyComplete(Boolean(existing.user?.onboarding_completed_at));
       setAuthMe(me);
-      if (existing?.user?.name) setName(existing.user.name);
-      if (existing?.user?.sex === 'male' || existing?.user?.sex === 'female' || existing?.user?.sex === 'other') {
-        setSex(existing.user.sex);
-      }
-      if (existing?.user?.birth_date) setBirthDate(existing.user.birth_date.split('T')[0]);
-      if (existing?.user?.height_cm) setHeight(String(existing.user.height_cm));
-      if (existing?.goal?.phase_type) setPhase(existing.goal.phase_type);
-      if (existing?.goal?.target_weight_kg) setTargetWeight(String(existing.goal.target_weight_kg));
-      if (existing?.profile?.base_calories_kcal) setBaseCalories(String(existing.profile.base_calories_kcal));
-      if (existing?.profile?.base_protein_g) setBaseProtein(String(existing.profile.base_protein_g));
-    }).catch((e) => setError(String(e)));
+      const snapshot = existing.snapshot;
+      if (snapshot?.user.name) setName(snapshot.user.name);
+      const profileSex = snapshot?.user.sex;
+      if (profileSex === 'male' || profileSex === 'female' || profileSex === 'other') setSex(profileSex);
+      if (snapshot?.user.birthDate) setBirthDate(snapshot.user.birthDate.slice(0, 10));
+      if (snapshot?.user.heightCm != null) setHeight(String(snapshot.user.heightCm));
+      if (snapshot?.body.weightKg != null) setWeight(String(snapshot.body.weightKg));
+      if (snapshot?.goals.phaseType) setPhase(snapshot.goals.phaseType);
+      if (snapshot?.goals.targetWeightKg != null) setTargetWeight(String(snapshot.goals.targetWeightKg));
+      if (snapshot?.targets.baseCalories != null) setBaseCalories(String(snapshot.targets.baseCalories));
+      if (snapshot?.targets.baseProtein != null) setBaseProtein(String(snapshot.targets.baseProtein));
+    }).catch((e) => {
+      if (active) setLoadError(e instanceof Error ? e.message : 'Could not open setup.');
+    }).finally(() => {
+      if (active) setBooting(false);
+    });
+    return () => { active = false; };
+  }, [retry]);
 
+  useEffect(() => {
+    if (booting || loadError) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('whoop') === 'connected') {
       void handleWhoopReturn();
-      window.history.replaceState({}, '', '/onboarding');
+      window.history.replaceState(window.history.state, '', onboardingReturn);
     } else if (params.get('whoop') === 'error') {
-      setError(decodeURIComponent(params.get('message') ?? 'WHOOP connection failed'));
+      setError(params.get('message') ?? 'WHOOP connection failed');
       setSetupPath('wearable');
       setStep(2);
-      window.history.replaceState({}, '', '/onboarding');
+      window.history.replaceState(window.history.state, '', onboardingReturn);
     } else if (params.get('strava') === 'connected') {
       void handleStravaReturn();
-      window.history.replaceState({}, '', '/onboarding');
+      window.history.replaceState(window.history.state, '', onboardingReturn);
     } else if (params.get('strava') === 'error') {
-      setError(decodeURIComponent(params.get('message') ?? 'Strava connection failed'));
+      setError(params.get('message') ?? 'Strava connection failed');
       setSetupPath('wearable');
       setStep(2);
-      window.history.replaceState({}, '', '/onboarding');
+      window.history.replaceState(window.history.state, '', onboardingReturn);
     }
-  }, []);
+  }, [booting, loadError, onboardingReturn]);
 
   const applyProfileFromDraft = (draft: ProfileDraft) => {
     const applied = applyDraft(draft);
@@ -148,12 +178,12 @@ export default function OnboardingPage() {
     try {
       await ensureAuth();
       if (source === 'whoop') {
-        const { url } = await api.getWhoopConnectUrl('/onboarding');
+        const { url } = await api.getWhoopConnectUrl(onboardingReturn);
         window.location.href = url;
         return;
       }
       if (source === 'strava') {
-        const { url } = await api.getStravaConnectUrl('/onboarding');
+        const { url } = await api.getStravaConnectUrl(onboardingReturn);
         window.location.href = url;
         return;
       }
@@ -166,30 +196,46 @@ export default function OnboardingPage() {
     }
   };
 
+  const validBasics = name.trim().length > 0 && validBirthDate(birthDate) && validMeasurement(weight) && validMeasurement(height);
+
   const finish = async () => {
+    if (saving.current) return;
+    if (!validBasics || !validMeasurement(targetWeight)) {
+      setError('Check your date of birth, height, and weight entries.');
+      return;
+    }
+    saving.current = true;
     setLoading(true);
     setError('');
     try {
       await ensureAuth();
-      await api.onboarding({
+      const plan = {
         name: name.trim(),
         sex,
         birthDate,
-        heightCm: parseFloat(height),
-        weightKg: parseFloat(weight),
+        heightCm: Number(height),
+        weightKg: Number(weight),
         phaseType: phase,
-        targetWeightKg: parseFloat(targetWeight),
-        sports: profileDraft?.sports ?? [],
-        injuries: [],
+        targetWeightKg: Number(targetWeight),
         ...(baseCalories ? { baseCalories: parseInt(baseCalories, 10) } : {}),
         ...(baseProtein ? { baseProtein: parseInt(baseProtein, 10) } : {}),
-        wearableSource: profileDraft?.wearableSummary.source ?? null,
-      });
+      };
+      if (alreadyComplete) {
+        await api.updateProfile(plan);
+      } else {
+        await api.onboarding({
+          ...plan,
+          sports: profileDraft?.sports ?? [],
+          injuries: [],
+          wearableSource: profileDraft?.wearableSummary.source ?? null,
+        });
+      }
       invalidateOnboardingGate();
-      navigate('/today', { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (e) {
       setError(String(e));
     } finally {
+      saving.current = false;
       setLoading(false);
     }
   };
@@ -197,11 +243,8 @@ export default function OnboardingPage() {
   const canContinue = () => {
     if (step === 0) return true;
     if (step === 1) return setupPath != null;
-    if (step === 2 && setupPath === 'wearable') return wearableConnected && name.trim().length > 0;
-    if (step === 2 && setupPath === 'manual') {
-      return name.trim().length > 0 && weight && height && birthDate;
-    }
-    if (step === 3) return Boolean(phase && targetWeight);
+    if (step === 2) return (setupPath === 'manual' || wearableConnected) && validBasics;
+    if (step === 3) return validMeasurement(targetWeight);
     return true;
   };
 
@@ -226,18 +269,30 @@ export default function OnboardingPage() {
     setStep((s) => Math.max(0, s - 1));
   };
 
+  if (booting || loadError) return (
+    <div className="onboarding-page">
+      <div className="onboarding-card">
+        {loadError ? <LoadError title="Could not open setup" message={loadError} onRetry={() => {
+          setLoadError('');
+          setBooting(true);
+          setRetry((count) => count + 1);
+        }} /> : <p className="ui-subtitle" role="status">Opening setup…</p>}
+      </div>
+    </div>
+  );
+
   return (
     <div className="onboarding-page">
       <div className="onboarding-card">
       {alreadyComplete && (
-        <button type="button" className="ui-btn" style={{ marginBottom: '1rem', width: '100%' }} onClick={() => navigate('/today')}>
+        <button type="button" className="ui-btn" style={{ marginBottom: '1rem', width: '100%' }} onClick={() => navigate(returnTo)}>
           Back to app
         </button>
       )}
       <div className="onboarding-progress" aria-hidden>
         <div className="onboarding-progress-fill" style={{ width: `${((step + 1) / STEPS) * 100}%` }} />
       </div>
-      <div className="onboarding-steps">
+      <div className="onboarding-steps" aria-label={`Step ${step + 1} of ${STEPS}`}>
         {Array.from({ length: STEPS }, (_, i) => (
           <div key={i} className={`step-dot${i <= step ? ' done' : ''}`} />
         ))}
@@ -247,7 +302,9 @@ export default function OnboardingPage() {
         <>
           <p className="eyebrow">Welcome</p>
           <h1 className="ui-title">Welcome to {APP_NAME}</h1>
-          {authMe?.emailVerified ? (
+          {alreadyComplete ? (
+            <p className="ui-subtitle">Review your athlete profile and goals.</p>
+          ) : authMe?.emailVerified ? (
             <p className="ui-subtitle">
               Signed in as {authMe.loginEmail}. Continue to finish setup, or go back to the app if you are done.
             </p>
@@ -260,7 +317,7 @@ export default function OnboardingPage() {
                 <button
                   type="button"
                   className="setup-path-card"
-                  onClick={() => navigate('/login', { state: { from: '/today' } })}
+                  onClick={() => navigate('/login', { state: { from: returnTo } })}
                 >
                   <span className="setup-path-title">Sign in to existing account</span>
                   <span className="setup-path-desc">
@@ -319,6 +376,13 @@ export default function OnboardingPage() {
           <p className="eyebrow">Wearable</p>
           <h1 className="ui-title">Choose your device</h1>
           <p className="ui-subtitle">We pull recent metrics and pre-fill your profile. You can edit before finishing.</p>
+          {providers.length === 0 && (
+            <LoadError title="Wearable choices are unavailable" onRetry={() => {
+              void api.getWearableProviders()
+                .then(({ providers: available }) => { setProviders(available); setError(''); })
+                .catch(() => setError('Could not load wearable choices. You can also go back and enter your details manually.'));
+            }} />
+          )}
           <div className="wearable-grid">
             {providers.map((p) =>
               p.id === 'strava' ? (
@@ -433,8 +497,8 @@ export default function OnboardingPage() {
               {p.replace('_', ' ')}
             </button>
           ))}
-          <label className="field-label" style={{ marginTop: '1rem' }}>Target weight (kg)</label>
-          <input className="ui-input input" value={targetWeight} onChange={(e) => setTargetWeight(e.target.value)} />
+          <label className="field-label" htmlFor="onboarding-target-weight" style={{ marginTop: '1rem' }}>Target weight (kg)</label>
+          <input id="onboarding-target-weight" className="ui-input input" inputMode="decimal" value={targetWeight} onChange={(e) => setTargetWeight(e.target.value)} />
         </>
       )}
 
@@ -451,15 +515,15 @@ export default function OnboardingPage() {
         </>
       )}
 
-      {error && step !== 2 && <Alert tone="error">{error}</Alert>}
+      {error && !(step === 2 && setupPath === 'wearable' && !wearableConnected) && <Alert tone="error">{error}</Alert>}
 
       <div className="row-actions">
         {step > 0 && (
-          <Button onClick={back}>Back</Button>
+          <Button disabled={loading} onClick={back}>Back</Button>
         )}
-        {step === 0 && authMe?.emailVerified ? (
+        {step === 0 && (alreadyComplete || authMe?.emailVerified) ? (
           <Button variant="primary" onClick={next} disabled={!canContinue()}>
-            Continue setup
+            {alreadyComplete ? 'Review setup' : 'Continue setup'}
           </Button>
         ) : null}
         {step > 0 && step < STEPS - 1 ? (
@@ -491,24 +555,24 @@ function ProfileFields({
 }) {
   return (
     <div className="profile-fields">
-      <label className="field-label">Name</label>
-      <input className="ui-input input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
-      <label className="field-label">Sex</label>
-      <div className="ui-segmented">
+      <label className="field-label" htmlFor="onboarding-name">Name</label>
+      <input id="onboarding-name" className="ui-input input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+      <span className="field-label" id="onboarding-sex-label">Sex</span>
+      <div className="ui-segmented" role="group" aria-labelledby="onboarding-sex-label">
         {(['male', 'female', 'other'] as const).map((s) => (
-          <button key={s} type="button" className={`segment${sex === s ? ' active' : ''}`} onClick={() => setSex(s)}>
+          <button key={s} type="button" aria-pressed={sex === s} className={`segment${sex === s ? ' active' : ''}`} onClick={() => setSex(s)}>
             {s}
           </button>
         ))}
       </div>
-      <label className="field-label">Birth date</label>
-      <input className="ui-input input" type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
-      <label className="field-label">
+      <label className="field-label" htmlFor="onboarding-birth-date">Birth date</label>
+      <input id="onboarding-birth-date" className="ui-input input" type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
+      <label className="field-label" htmlFor="onboarding-weight">
         Weight (kg){inferredWeight && <span className="field-hint"> · from wearable</span>}
       </label>
-      <input className="ui-input input" type="number" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} />
-      <label className="field-label">Height (cm)</label>
-      <input className="ui-input input" type="number" value={height} onChange={(e) => setHeight(e.target.value)} />
+      <input id="onboarding-weight" className="ui-input input" type="number" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} />
+      <label className="field-label" htmlFor="onboarding-height">Height (cm)</label>
+      <input id="onboarding-height" className="ui-input input" type="number" value={height} onChange={(e) => setHeight(e.target.value)} />
     </div>
   );
 }

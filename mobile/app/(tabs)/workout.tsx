@@ -1,63 +1,61 @@
-import { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { useRef, useState } from 'react';
+import { Keyboard } from 'react-native';
+import { router } from 'expo-router';
+import { Action, Card, Field, Heading, Notice, Screen } from '../../components/Screen';
 import { api } from '../../lib/api';
+import { getErrorMessage } from '../../lib/useFocusedData';
 
 export default function WorkoutLogScreen() {
   const [text, setText] = useState('');
-  const [result, setResult] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [feedback, setFeedback] = useState<{ message: string; tone: 'info' | 'warning' | 'error' } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const writing = useRef(false);
 
   const log = async () => {
-    if (!text.trim()) return;
-    setLoading(true);
+    if (!text.trim() || writing.current) return;
+    writing.current = true;
+    setSaving(true);
+    setFeedback(null);
+    Keyboard.dismiss();
     try {
-      const res = await api.logWorkout(text);
-      const s = res.session;
-      setResult(
-        `Logged workout\nFatigue: ${s.fatigueScore}/10\nVolume: ${Math.round(s.totalVolumeKg)} kg\nTags: ${(s.tags || []).join(', ') || 'none'}`
-      );
+      const response = await api.logWorkout(text.trim());
+      if (response.logged === false) {
+        setFeedback({
+          message: response.needsClarification?.join(' ') || 'Add more detail about your exercises and sets.',
+          tone: 'warning',
+        });
+        return;
+      }
+      const workout = response.session;
+      setFeedback({
+        message: `Workout logged · ${Math.round(workout.totalVolumeKg).toLocaleString()} kg total · fatigue ${workout.fatigueScore}/10`,
+        tone: 'info',
+      });
       setText('');
-    } catch (e) {
-      setResult(`Error: ${e}`);
+    } catch (error) {
+      setFeedback({ message: getErrorMessage(error, 'Could not log this workout.'), tone: 'error' });
     } finally {
-      setLoading(false);
+      writing.current = false;
+      setSaving(false);
     }
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Log Workout</Text>
-      <Text style={styles.subtitle}>Dictate sets, reps, load, and RPE</Text>
-
-      <TextInput
-        style={styles.input}
-        multiline
-        placeholder="Leg day: squats 4x8 at 100kg RPE 8, leg press 3x12..."
-        value={text}
-        onChangeText={setText}
-      />
-
-      <TouchableOpacity style={styles.btn} onPress={log} disabled={loading}>
-        <Text style={styles.btnText}>{loading ? 'Logging...' : 'Log Workout'}</Text>
-      </TouchableOpacity>
-
-      {result && (
-        <View style={styles.result}>
-          <Text style={styles.resultText}>{result}</Text>
-        </View>
-      )}
-    </ScrollView>
+    <Screen>
+      <Heading title="Log a workout" detail="Include sets, reps, and weight where you have them." />
+      <Card title="Workout details">
+        <Field
+          label="What did you train?"
+          multiline
+          placeholder="Squats 4×8 at 100 kg, RPE 8"
+          value={text}
+          onChangeText={setText}
+          editable={!saving}
+        />
+        <Action label={saving ? 'Logging…' : 'Log workout'} disabled={saving || !text.trim()} onPress={log} />
+        {feedback && <Notice tone={feedback.tone}>{feedback.message}</Notice>}
+      </Card>
+      <Action label="Log with Coach" icon="chatbubble-outline" secondary onPress={() => router.navigate('/(tabs)/chat')} />
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8fafc' },
-  content: { padding: 20 },
-  title: { fontSize: 24, fontWeight: '700', marginBottom: 4 },
-  subtitle: { fontSize: 14, color: '#666', marginBottom: 16 },
-  input: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 12, padding: 16, minHeight: 120, textAlignVertical: 'top', fontSize: 16 },
-  btn: { backgroundColor: '#2563eb', padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 16 },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  result: { marginTop: 16, padding: 16, backgroundColor: '#dbeafe', borderRadius: 12 },
-  resultText: { fontSize: 14, color: '#1e40af', lineHeight: 22 },
-});

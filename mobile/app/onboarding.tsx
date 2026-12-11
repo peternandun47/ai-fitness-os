@@ -1,114 +1,137 @@
-import { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { useRef, useState } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { api, setUserId } from '../lib/api';
+import { Action, Card, Chip, Field, Heading, LoadState, Notice, Screen, TextRow, ui } from '../components/Screen';
+import { api, ensureDemoSession, type AthletePlan } from '../lib/api';
+import { getErrorMessage, useFocusedData } from '../lib/useFocusedData';
+
+const PHASES = [
+  ['recomp', 'Recomposition'], ['cut', 'Fat loss'], ['lean_bulk', 'Lean bulk'], ['maintain', 'Maintain'],
+] as const;
+const SEXES = [['male', 'Male'], ['female', 'Female'], ['other', 'Other']] as const;
+const TITLES = ['About you', 'Choose a goal', 'Review your plan'];
+const displayNumber = (value: number | null | undefined) => value == null ? '' : String(value);
+const parseNumber = (value: string) => Number(value.trim().replace(',', '.'));
+
+async function loadProfile() {
+  await ensureDemoSession();
+  return api.getProfile();
+}
+
+function validBirthDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + 'T12:00:00Z');
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value && date < new Date();
+}
+
+function validMeasurement(value: string) {
+  const amount = parseNumber(value);
+  return Number.isFinite(amount) && amount > 0;
+}
 
 export default function OnboardingScreen() {
-  const [step, setStep] = useState(0);
-  const [name, setName] = useState('');
-  const [weight, setWeight] = useState('80');
-  const [height, setHeight] = useState('175');
-  const [phase, setPhase] = useState('recomp');
-  const [targetWeight, setTargetWeight] = useState('75');
-  const [loading, setLoading] = useState(false);
-
-  const finish = async () => {
-    setLoading(true);
-    try {
-      const demo = await api.demoAuth();
-      setUserId(demo.userId);
-
-      await api.onboarding({
-        name: name || 'User',
-        sex: 'male',
-        birthDate: '1990-01-01',
-        heightCm: parseFloat(height),
-        weightKg: parseFloat(weight),
-        phaseType: phase,
-        targetWeightKg: parseFloat(targetWeight),
-        sports: ['pickleball'],
-        injuries: [
-          { bodyArea: 'shoulder', status: 'monitor', description: 'Shoulder laxity', restrictedMovements: ['heavy_dips'] },
-        ],
-        legDayBump: 200,
-      });
-
-      router.replace('/(tabs)/today');
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const steps = [
-    <View key="0">
-      <Text style={styles.title}>Welcome to Apex</Text>
-      <Text style={styles.body}>Chat logs your food and workouts. The ledger computes. The coach explains with numbers you can trust.</Text>
-    </View>,
-    <View key="1">
-      <Text style={styles.title}>About you</Text>
-      <Text style={styles.label}>Name</Text>
-      <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Your name" />
-      <Text style={styles.label}>Weight (kg)</Text>
-      <TextInput style={styles.input} value={weight} onChangeText={setWeight} keyboardType="decimal-pad" />
-      <Text style={styles.label}>Height (cm)</Text>
-      <TextInput style={styles.input} value={height} onChangeText={setHeight} keyboardType="number-pad" />
-    </View>,
-    <View key="2">
-      <Text style={styles.title}>Your goal</Text>
-      {['recomp', 'cut', 'lean_bulk', 'maintain'].map((p) => (
-        <TouchableOpacity key={p} style={[styles.option, phase === p && styles.optionActive]} onPress={() => setPhase(p)}>
-          <Text style={[styles.optionText, phase === p && styles.optionTextActive]}>{p.replace('_', ' ')}</Text>
-        </TouchableOpacity>
-      ))}
-      <Text style={styles.label}>Target weight (kg)</Text>
-      <TextInput style={styles.input} value={targetWeight} onChangeText={setTargetWeight} keyboardType="decimal-pad" />
-    </View>,
-    <View key="3">
-      <Text style={styles.title}>Disclaimer</Text>
-      <Text style={styles.body}>This app provides fitness and nutrition guidance, not medical advice. See a doctor for pain, injury, or post-surgical rehab.</Text>
-    </View>,
-  ];
-
+  const insets = useSafeAreaInsets();
+  const { data, error, reload } = useFocusedData(loadProfile, 'Could not load your profile.');
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {steps[step]}
-
-      <View style={styles.nav}>
-        {step > 0 && (
-          <TouchableOpacity style={styles.btnOutline} onPress={() => setStep(step - 1)}>
-            <Text style={styles.btnOutlineText}>Back</Text>
-          </TouchableOpacity>
-        )}
-        {step < steps.length - 1 ? (
-          <TouchableOpacity style={styles.btn} onPress={() => setStep(step + 1)}>
-            <Text style={styles.btnText}>Continue</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={styles.btn} onPress={finish} disabled={loading}>
-            <Text style={styles.btnText}>{loading ? 'Setting up...' : 'Start coaching'}</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    </ScrollView>
+    <Screen contentContainerStyle={{ paddingTop: insets.top + 16 }}>
+      {data ? <PlanForm snapshot={data.snapshot} editing={Boolean(data.user?.onboarding_completed_at)} /> : (
+        <>
+          <Heading title="Set up Apex" />
+          <LoadState label={error ? 'Could not open setup' : 'Opening setup…'} error={error} onRetry={reload} />
+        </>
+      )}
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8fafc' },
-  content: { padding: 24, paddingTop: 60 },
-  title: { fontSize: 28, fontWeight: '700', marginBottom: 12, color: '#111' },
-  body: { fontSize: 16, color: '#374151', lineHeight: 24 },
-  label: { fontSize: 14, color: '#666', marginTop: 16, marginBottom: 6 },
-  input: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, padding: 14, fontSize: 16 },
-  option: { padding: 16, borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', marginBottom: 8, backgroundColor: '#fff' },
-  optionActive: { borderColor: '#2563eb', backgroundColor: '#eff6ff' },
-  optionText: { fontSize: 16, textTransform: 'capitalize' },
-  optionTextActive: { color: '#2563eb', fontWeight: '600' },
-  nav: { flexDirection: 'row', gap: 12, marginTop: 32 },
-  btn: { flex: 1, backgroundColor: '#2563eb', padding: 16, borderRadius: 12, alignItems: 'center' },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  btnOutline: { flex: 1, borderWidth: 1, borderColor: '#2563eb', padding: 16, borderRadius: 12, alignItems: 'center' },
-  btnOutlineText: { color: '#2563eb', fontWeight: '600' },
-});
+type Snapshot = Awaited<ReturnType<typeof api.getProfile>>['snapshot'];
+
+function PlanForm({ snapshot, editing }: { snapshot: Snapshot; editing: boolean }) {
+  const [step, setStep] = useState(0);
+  const [name, setName] = useState(snapshot?.user.name ?? '');
+  const [sex, setSex] = useState<AthletePlan['sex'] | ''>(
+    SEXES.find(([key]) => key === snapshot?.user.sex)?.[0] ?? ''
+  );
+  const [birthDate, setBirthDate] = useState(snapshot?.user.birthDate?.slice(0, 10) ?? '');
+  const [weight, setWeight] = useState(displayNumber(snapshot?.body.weightKg));
+  const [height, setHeight] = useState(displayNumber(snapshot?.user.heightCm));
+  const [phase, setPhase] = useState(snapshot?.goals.phaseType || 'recomp');
+  const [target, setTarget] = useState(displayNumber(snapshot?.goals.targetWeightKg));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const writing = useRef(false);
+
+  const validBasics = Boolean(name.trim() && sex && validBirthDate(birthDate.trim())
+    && validMeasurement(height) && validMeasurement(weight));
+  const validGoal = validMeasurement(target);
+  const lastStep = TITLES.length - 1;
+
+  const finish = async () => {
+    if (writing.current || !validBasics || !validGoal || !sex) return;
+    writing.current = true;
+    setSaving(true);
+    setError('');
+    const plan: AthletePlan = {
+      name: name.trim(),
+      sex,
+      birthDate: birthDate.trim(),
+      heightCm: parseNumber(height),
+      phaseType: phase,
+      targetWeightKg: parseNumber(target),
+      weightKg: parseNumber(weight),
+    };
+    try {
+      if (editing) await api.updateProfile(plan);
+      else await api.onboarding({ ...plan, weightKg: parseNumber(weight), sports: [], injuries: [] });
+      router.replace(editing ? '/(tabs)/settings' : '/(tabs)/today');
+    } catch (error) {
+      setError(getErrorMessage(error, 'Could not save your plan.'));
+    } finally {
+      writing.current = false;
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <Heading title={TITLES[step]} detail={`Step ${step + 1} of ${TITLES.length}`} />
+      {step === 0 && (
+        <Card>
+          <Field label="Name" placeholder="Your name" value={name} onChangeText={setName} autoCapitalize="words" />
+          <Text style={ui.label}>Sex used for calorie estimates</Text>
+          <View style={ui.wrap}>
+            {SEXES.map(([key, label]) => <Chip key={key} selected={sex === key} label={label} onPress={() => setSex(key)} />)}
+          </View>
+          <Field label="Date of birth (YYYY-MM-DD)" placeholder="YYYY-MM-DD" value={birthDate} onChangeText={setBirthDate} maxLength={10} />
+          <Field label="Height (cm)" keyboardType="decimal-pad" value={height} onChangeText={setHeight} />
+          <Field label="Current weight (kg)" keyboardType="decimal-pad" value={weight} onChangeText={setWeight} />
+        </Card>
+      )}
+      {step === 1 && (
+        <Card>
+          <View style={ui.wrap}>
+            {PHASES.map(([key, label]) => <Chip key={key} selected={phase === key} label={label} onPress={() => setPhase(key)} />)}
+          </View>
+          <Field label="Target weight (kg)" keyboardType="decimal-pad" value={target} onChangeText={setTarget} />
+        </Card>
+      )}
+      {step === lastStep && (
+        <Card>
+          <TextRow label="Name">{name.trim()}</TextRow>
+          <TextRow label="Current weight">{weight} kg</TextRow>
+          <TextRow label="Goal">{PHASES.find(([key]) => key === phase)?.[1] || phase} · {target} kg</TextRow>
+          <Notice tone="warning">Apex provides fitness and nutrition guidance. For pain, injuries, or rehabilitation, consult a qualified clinician.</Notice>
+        </Card>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+      {step < lastStep ? (
+        <Action label="Continue" disabled={step === 0 ? !validBasics : !validGoal} onPress={() => setStep(step + 1)} />
+      ) : (
+        <Action label={saving ? 'Saving…' : editing ? 'Save changes' : 'Start coaching'} disabled={saving} onPress={finish} />
+      )}
+      {step > 0 && <Action label="Back" secondary disabled={saving} onPress={() => { setStep(step - 1); setError(''); }} />}
+      {step === 0 && editing && <Action label="Back to Settings" secondary onPress={() => router.back()} />}
+    </>
+  );
+}

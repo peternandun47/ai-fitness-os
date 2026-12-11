@@ -50,7 +50,9 @@ export function ProgressInsightsPanel({
         <p>{adjustment}</p>
       </article>
 
-      {proposedCalorieChange !== 0 && (
+      {review.approvedAt ? (
+        <p className="progress-insights-desc">Adjustment applied.</p>
+      ) : review.metrics.weekStartDate && proposedCalorieChange !== 0 && (
         <Button
           variant="default"
           className="progress-apply-btn ui-btn-primary ui-btn-block"

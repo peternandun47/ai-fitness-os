@@ -1,102 +1,89 @@
-import { useState, useCallback } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput } from 'react-native';
-import { useFocusEffect } from 'expo-router';
-import { api, WeeklyReviewResponse } from '../../lib/api';
+import { useRef, useState } from 'react';
+import { RefreshControl, Text } from 'react-native';
+import { Action, Card, Field, Heading, LoadState, Notice, Screen, palette, ui } from '../../components/Screen';
+import { api } from '../../lib/api';
+import { getErrorMessage, useFocusedData } from '../../lib/useFocusedData';
 
 export default function ProgressScreen() {
-  const [review, setReview] = useState<WeeklyReviewResponse | null>(null);
+  const { data: review, error, loading, reload } = useFocusedData(api.getWeeklyReview, 'Could not load your weekly review.');
   const [weight, setWeight] = useState('');
-  const [msg, setMsg] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; failed?: boolean } | null>(null);
+  const [busy, setBusy] = useState<'weight' | 'approval' | null>(null);
+  const [approvedWeek, setApprovedWeek] = useState('');
+  const writing = useRef(false);
 
-  const load = async () => {
+  const logWeight = async () => {
+    const kg = Number(weight.trim().replace(',', '.'));
+    if (writing.current || !Number.isFinite(kg) || kg <= 0) return;
+    writing.current = true;
+    setBusy('weight');
+    setFeedback(null);
     try {
-      setReview(await api.getWeeklyReview());
-    } catch (e) {
-      console.error(e);
+      await api.logBodyweight(kg);
+      setWeight('');
+      setFeedback({ text: 'Weight logged.' });
+      await reload();
+    } catch (error) {
+      setFeedback({ text: getErrorMessage(error, 'Could not log your weight.'), failed: true });
+    } finally {
+      writing.current = false;
+      setBusy(null);
     }
   };
 
-  useFocusEffect(useCallback(() => { load(); }, []));
-
-  const logWeight = async () => {
-    const w = parseFloat(weight);
-    if (isNaN(w)) return;
-    await api.logBodyweight(w);
-    setWeight('');
-    setMsg('Weight logged');
-    load();
-  };
-
+  const week = review?.metrics.weekStartDate;
+  const change = review?.narrative.proposedCalorieChange ?? 0;
+  const approved = Boolean(review?.approvedAt || (week && week === approvedWeek));
   const approve = async () => {
-    if (!review) return;
-    const weekStart = review.metrics.weekStartDate as string;
-    await api.approveWeeklyReview(weekStart, review.narrative.proposedCalorieChange);
-    setMsg('Targets updated');
+    if (!week || !change || approved || writing.current) return;
+    writing.current = true;
+    setBusy('approval');
+    setFeedback(null);
+    try {
+      await api.approveWeeklyReview(week, change);
+      setApprovedWeek(week);
+      setFeedback({ text: 'Calorie target updated.' });
+    } catch (error) {
+      setFeedback({ text: getErrorMessage(error, 'Could not update your calorie target.'), failed: true });
+    } finally {
+      writing.current = false;
+      setBusy(null);
+    }
   };
 
+  const kg = Number(weight.trim().replace(',', '.'));
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Progress</Text>
+    <Screen refreshControl={<RefreshControl refreshing={Boolean(review) && loading} onRefresh={reload} tintColor={palette.primary} />}>
+      <Heading title="Weekly check-in" detail="Log your weight and review how the week is going." />
+      <Card title="Weigh-in">
+        <Field label="Weight (kg)" keyboardType="decimal-pad" placeholder="75.4" value={weight} editable={!busy} onChangeText={setWeight} />
+        <Action label={busy === 'weight' ? 'Saving…' : 'Log weight'} disabled={Boolean(busy) || !Number.isFinite(kg) || kg <= 0} onPress={logWeight} />
+        {feedback && <Notice tone={feedback.failed ? 'error' : 'info'}>{feedback.text}</Notice>}
+      </Card>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Log Bodyweight</Text>
-        <View style={styles.row}>
-          <TextInput style={styles.input} keyboardType="decimal-pad" placeholder="kg" value={weight} onChangeText={setWeight} />
-          <TouchableOpacity style={styles.btnSmall} onPress={logWeight}>
-            <Text style={styles.btnSmallText}>Save</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
+      {(!review || error) && <LoadState label={error ? 'Could not refresh the weekly review' : 'Loading weekly review…'} error={error} onRetry={reload} />}
       {review && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Weekly Review</Text>
-          <Text style={styles.summary}>{review.narrative.summary}</Text>
-
-          {review.narrative.wins.length > 0 && (
-            <>
-              <Text style={styles.section}>Wins</Text>
-              {review.narrative.wins.map((w) => <Text key={w} style={styles.item}>• {w}</Text>)}
-            </>
+        <Card title="Weekly review">
+          <Text style={ui.body}>{review.narrative.summary}</Text>
+          <ReviewItems heading="Wins" items={review.narrative.wins} />
+          <ReviewItems heading="Where to improve" items={review.narrative.leaks} />
+          <Text style={ui.label}>Adjustment</Text>
+          <Text style={ui.body}>{review.narrative.adjustment}</Text>
+          {approved ? <Notice>Adjustment applied.</Notice> : week && change !== 0 && (
+            <Action label={busy === 'approval' ? 'Applying…' : `Apply ${change > 0 ? '+' : ''}${change} kcal`} disabled={Boolean(busy)} onPress={approve} />
           )}
-
-          {review.narrative.leaks.length > 0 && (
-            <>
-              <Text style={styles.section}>Leaks</Text>
-              {review.narrative.leaks.map((l) => <Text key={l} style={styles.item}>• {l}</Text>)}
-            </>
-          )}
-
-          <Text style={styles.section}>Adjustment</Text>
-          <Text style={styles.item}>{review.narrative.adjustment}</Text>
-
-          {review.narrative.proposedCalorieChange !== 0 && (
-            <TouchableOpacity style={styles.btn} onPress={approve}>
-              <Text style={styles.btnText}>Approve {review.narrative.proposedCalorieChange > 0 ? '+' : ''}{review.narrative.proposedCalorieChange} kcal</Text>
-            </TouchableOpacity>
-          )}
-        </View>
+        </Card>
       )}
-
-      {msg && <Text style={styles.msg}>{msg}</Text>}
-    </ScrollView>
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8fafc' },
-  content: { padding: 20 },
-  title: { fontSize: 24, fontWeight: '700', marginBottom: 16 },
-  card: { backgroundColor: '#fff', padding: 16, borderRadius: 12, borderWidth: 1, borderColor: '#e5e7eb', marginBottom: 16 },
-  cardTitle: { fontSize: 16, fontWeight: '700', marginBottom: 12 },
-  row: { flexDirection: 'row', gap: 8 },
-  input: { flex: 1, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 8, padding: 12 },
-  btnSmall: { backgroundColor: '#2563eb', paddingHorizontal: 16, borderRadius: 8, justifyContent: 'center' },
-  btnSmallText: { color: '#fff', fontWeight: '600' },
-  summary: { fontSize: 14, color: '#374151', lineHeight: 22, marginBottom: 12 },
-  section: { fontSize: 14, fontWeight: '700', marginTop: 12, marginBottom: 4 },
-  item: { fontSize: 14, color: '#374151', marginBottom: 4 },
-  btn: { backgroundColor: '#16a34a', padding: 14, borderRadius: 10, alignItems: 'center', marginTop: 16 },
-  btnText: { color: '#fff', fontWeight: '700' },
-  msg: { color: '#166534', marginTop: 8 },
-});
+function ReviewItems({ heading, items }: { heading: string; items: string[] }) {
+  if (!items.length) return null;
+  return (
+    <>
+      <Text style={ui.label}>{heading}</Text>
+      {items.map((item) => <Text key={item} style={ui.body}>• {item}</Text>)}
+    </>
+  );
+}

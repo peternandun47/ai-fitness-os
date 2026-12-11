@@ -242,3 +242,10 @@
   flex-direction: column;
   gap: 0.5rem;
 }
+
+.settings-diagnostics > summary {
+  padding: 0.9rem 1rem;
+  color: var(--text-primary);
+  font-weight: 650;
+  cursor: pointer;
+}

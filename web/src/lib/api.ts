@@ -279,7 +279,9 @@ export const api = {
       `/weekly-review${opts?.narratives ? '?narratives=1' : ''}`
     ),
   approveWeeklyReview: (weekStartDate: string, calorieChange: number) =>
-    request('/weekly-review/approve', { method: 'POST', body: JSON.stringify({ weekStartDate, calorieChange }) }),
+    request<{ newCalories: number; approvedAt: string }>('/weekly-review/approve', {
+      method: 'POST', body: JSON.stringify({ weekStartDate, calorieChange }),
+    }),
   getWearableProviders: () => request<{ providers: WearableProvider[] }>('/setup/wearables/providers'),
   importWearable: (source: WearableProviderId, payload?: Record<string, unknown>) =>
     request<WearableImportResponse>('/setup/wearables/import', {
@@ -1352,6 +1354,7 @@ export interface WorkoutLogResponse {
 }
 
 export interface WeeklyReviewResponse {
+  approvedAt?: string | null;
   metrics: {
     weekStartDate?: string;
     whoopRecoveryAvg?: number | null;

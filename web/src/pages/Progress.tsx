@@ -110,16 +110,19 @@ export default function ProgressPage() {
   };
 
   const approve = async () => {
-    if (!review || approving) return;
+    if (!review?.metrics.weekStartDate || review.approvedAt || approving) return;
     setApproving(true);
     setMsg('');
     try {
-      await api.approveWeeklyReview(
-        review.metrics.weekStartDate as string,
+      const result = await api.approveWeeklyReview(
+        review.metrics.weekStartDate,
         review.narrative.proposedCalorieChange
       );
+      setReview((current) => current && current.metrics.weekStartDate === review.metrics.weekStartDate
+        ? { ...current, approvedAt: result.approvedAt }
+        : current);
       setMsgTone('success');
-      setMsg('Targets updated for next week.');
+      setMsg(`Calorie target updated to ${result.newCalories.toLocaleString()} kcal.`);
       await api.getProfileTimeline().then(setTimeline).catch(() => {
         setError('Your targets were saved. The timeline could not refresh.');
       });

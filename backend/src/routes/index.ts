@@ -724,12 +724,26 @@ router.get('/wearables/whoop/strain-debug', async (req, res) => {
   }
 });
 
+function wearableReturnPath(value: unknown): string {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\')
+    ? value : '/onboarding';
+}
+
+async function returnWearableError(res: Response, provider: 'whoop' | 'strava', state: unknown, message: string) {
+  const saved = typeof state === 'string' ? await queryOne<{ redirect_path: string }>(
+    'SELECT redirect_path FROM oauth_states WHERE state = $1 AND provider = $2',
+    [state, provider]
+  ).catch(() => null) : null;
+  const redirect = new URL(wearableReturnPath(saved?.redirect_path), process.env.APP_URL ?? 'http://localhost:5173');
+  redirect.searchParams.set(provider, 'error');
+  redirect.searchParams.set('message', message);
+  res.redirect(redirect.toString());
+}
+
 router.get('/wearables/whoop/connect', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
-    const redirect = (req.query.redirect as string) || '/onboarding';
-    const safeRedirect = redirect.startsWith('/') ? redirect : '/onboarding';
-    const url = await startWhoopOAuth(userId, safeRedirect);
+    const url = await startWhoopOAuth(userId, wearableReturnPath(req.query.redirect));
     res.json({ url });
   } catch (e) {
     res.status(503).json({ error: String(e) });
@@ -743,10 +757,7 @@ router.get('/wearables/whoop/callback', async (req, res) => {
     const oauthError = req.query.error as string;
 
     if (oauthError) {
-      const redirect = new URL('/onboarding', process.env.APP_URL ?? 'http://localhost:5173');
-      redirect.searchParams.set('whoop', 'error');
-      redirect.searchParams.set('message', oauthError);
-      res.redirect(redirect.toString());
+      await returnWearableError(res, 'whoop', state, oauthError);
       return;
     }
 
@@ -758,18 +769,7 @@ router.get('/wearables/whoop/callback', async (req, res) => {
     const redirectUrl = await completeWhoopOAuth(code, state);
     res.redirect(redirectUrl);
   } catch (e) {
-    let redirectPath = '/onboarding';
-    if (typeof req.query.state === 'string') {
-      const oauthState = await queryOne<{ redirect_path: string }>(
-        `SELECT redirect_path FROM oauth_states WHERE state = $1 AND provider = 'whoop'`,
-        [req.query.state]
-      );
-      if (oauthState?.redirect_path?.startsWith('/')) redirectPath = oauthState.redirect_path;
-    }
-    const redirect = new URL(redirectPath, process.env.APP_URL ?? 'http://localhost:5173');
-    redirect.searchParams.set('whoop', 'error');
-    redirect.searchParams.set('message', String(e));
-    res.redirect(redirect.toString());
+    await returnWearableError(res, 'whoop', req.query.state, String(e));
   }
 });
 
@@ -817,9 +817,7 @@ router.get('/wearables/strava/status', async (req, res) => {
 router.get('/wearables/strava/connect', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
-    const redirect = (req.query.redirect as string) || '/onboarding';
-    const safeRedirect = redirect.startsWith('/') ? redirect : '/onboarding';
-    const url = await startStravaOAuth(userId, safeRedirect);
+    const url = await startStravaOAuth(userId, wearableReturnPath(req.query.redirect));
     res.json({ url });
   } catch (e) {
     res.status(503).json({ error: String(e) });
@@ -833,10 +831,7 @@ router.get('/wearables/strava/callback', async (req, res) => {
     const oauthError = req.query.error as string;
 
     if (oauthError) {
-      const redirect = new URL('/onboarding', process.env.APP_URL ?? 'http://localhost:5173');
-      redirect.searchParams.set('strava', 'error');
-      redirect.searchParams.set('message', oauthError);
-      res.redirect(redirect.toString());
+      await returnWearableError(res, 'strava', state, oauthError);
       return;
     }
 
@@ -848,10 +843,7 @@ router.get('/wearables/strava/callback', async (req, res) => {
     const redirectUrl = await completeStravaOAuth(code, state);
     res.redirect(redirectUrl);
   } catch (e) {
-    const redirect = new URL('/onboarding', process.env.APP_URL ?? 'http://localhost:5173');
-    redirect.searchParams.set('strava', 'error');
-    redirect.searchParams.set('message', String(e));
-    res.redirect(redirect.toString());
+    await returnWearableError(res, 'strava', req.query.state, String(e));
   }
 });
 
