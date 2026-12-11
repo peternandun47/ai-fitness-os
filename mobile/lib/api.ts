@@ -27,15 +27,57 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json();
 }
 
+const pendingWrites = new Map<string, { body: string; key: string }>();
+
+function pendingWrite(path: string, body: string) {
+  const submission = JSON.stringify([path, body]);
+  const existing = pendingWrites.get(submission);
+  if (existing) return existing;
+  const entry = {
+    body,
+    key: globalThis.crypto?.randomUUID?.() ??
+      `write-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`,
+  };
+  pendingWrites.set(submission, entry);
+  return entry;
+}
+
+function finishWrite(path: string, entry: { body: string; key: string }) {
+  const submission = JSON.stringify([path, entry.body]);
+  if (pendingWrites.get(submission) === entry) pendingWrites.delete(submission);
+}
+
+async function write<T>(path: string, input: object): Promise<T> {
+  const entry = pendingWrite(path, JSON.stringify(input));
+  try {
+    const result = await request<T>(path, {
+      method: 'POST',
+      body: entry.body,
+      headers: { 'Idempotency-Key': entry.key },
+    });
+    finishWrite(path, entry);
+    return result;
+  } catch (error) {
+    if (error instanceof ApiError && error.status < 500) finishWrite(path, entry);
+    throw error;
+  }
+}
+
 export const api = {
   health: () => request<{ status: string }>('/health'),
   createGuestSession: () => request<{ sessionToken: string }>('/auth/guest', { method: 'POST' }),
   getToday: () => request<TodayResponse>('/today?brief=fast'),
   getChatBootstrap: () => request<ChatBootstrap>('/chat/bootstrap'),
-  chat: (message: string) => request<ChatResponse>('/chat', { method: 'POST', body: JSON.stringify({ message }) }),
+  chat: (message: string) => write<ChatResponse>('/chat', { message }),
+  getMealReceipt: (mealId: string) => request<MealReceipt>(`/nutrition/meals/${encodeURIComponent(mealId)}`),
+  correctMealPortion: (mealId: string, description: string, revision: string) =>
+    request<MealReceipt>(`/nutrition/meals/${encodeURIComponent(mealId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ description, revision }),
+    }),
   logFood: (text: string, mealType?: string) =>
-    request<FoodLogResponse>('/food/log', { method: 'POST', body: JSON.stringify({ text, mealType }) }),
-  logWorkout: (text: string) => request<WorkoutLogResponse>('/workout/log', { method: 'POST', body: JSON.stringify({ text }) }),
+    write<FoodLogResponse>('/food/log', { text, mealType }),
+  logWorkout: (text: string) => write<WorkoutLogResponse>('/workout/log', { text }),
   logSoreness: (entries: Array<{ muscleGroup: string; score: number }>) =>
     request('/soreness', { method: 'POST', body: JSON.stringify({ entries }) }),
   logBodyweight: (weightKg: number) =>
@@ -77,6 +119,7 @@ async function restoreOrCreateGuestSession() {
 export async function clearExpiredSession(): Promise<void> {
   if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(SESSION_KEY);
   sessionToken = null;
+  pendingWrites.clear();
 }
 
 export interface TodayResponse {
@@ -108,8 +151,27 @@ export interface ChatResponse {
 
 export interface ChatMessage {
   id: string;
+  mealId?: string;
   role: 'user' | 'assistant';
   content: string;
+}
+
+export interface MealReceipt {
+  date: string;
+  revision: string;
+  canCorrectPortion: boolean;
+  meal: {
+    mealType: string;
+    rawInputText: string | null;
+    summary: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    items: Array<{ id: string; displayName: string; quantityG: number }>;
+  };
+  totals: { caloriesEaten: number; proteinEaten: number; carbsEaten: number; fatEaten: number };
+  targets: { caloriesKcal: number; proteinG: number };
 }
 
 interface ChatBootstrap {

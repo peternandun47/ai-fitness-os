@@ -5,6 +5,7 @@ import { parseLogMealPayload, type LogMealPayload } from '@apex/shared';
 import { getPool, query, queryOne } from '../db/client';
 import { logMealFromText, logWorkoutFromText, logBodyweight, getTodayState, completeOnboarding } from '../services/ledger';
 import { processUnifiedChat, processUnifiedChatStream } from '../services/chat-orchestrator';
+import { retryableWrite, WriteRequestError } from '../services/retryable-write';
 import { generateChatGreeting } from '../services/chat-greeting-llm';
 import { generateWeeklyReview, approveWeeklyAdjustments, aggregateWeeklyMetrics } from '../services/weekly-review';
 import { upsertWearableMetrics, normalizeHealthKitPayload, HEALTHKIT_PERMISSIONS } from '../services/healthkit';
@@ -25,6 +26,7 @@ import { buildRecommendationInputFromState } from '../services/wearable-coaching
 import { buildTodayDashboard } from '../services/today-dashboard';
 import { resolveAthleteLocalDate } from '../utils/athlete-date';
 import { getNutritionDay, getNutritionHistory, nutritionHistoryPresetDays } from '../services/nutrition';
+import { correctMealPortion, getMealReceipt, MealReceiptError } from '../services/meal-receipt';
 import { buildTrainingDay, buildTrainingHistory } from '../services/training-dashboard';
 import { buildTrainingDashboard } from '../services/training-strength-dashboard';
 import { buildRunningDashboard } from '../services/running-dashboard';
@@ -253,6 +255,8 @@ router.get('/chat/bootstrap', async (req, res) => {
           weeklyReviewText:
             typeof meta.weeklyReviewText === 'string' ? meta.weeklyReviewText : undefined,
           actions: Array.isArray(meta.weeklyReviewActions) ? meta.weeklyReviewActions : undefined,
+          mealId: m.role === 'assistant' && Array.isArray(meta.actions) && meta.actions.includes('log_meal')
+            && typeof meta.mealId === 'string' ? meta.mealId : undefined,
         };
       }),
       suggestions: [],
@@ -303,6 +307,24 @@ router.get('/nutrition/history', async (req, res) => {
     res.json(await getNutritionHistory(userId, startDate, endDate));
   } catch (e) {
     res.status(500).json({ error: String(e) });
+  }
+});
+
+router.get('/nutrition/meals/:mealId', async (req, res, next) => {
+  try {
+    res.json(await getMealReceipt(await resolveUserId(req), req.params.mealId));
+  } catch (error) {
+    if (error instanceof MealReceiptError) res.status(error.status).json({ error: error.message });
+    else next(error);
+  }
+});
+
+router.patch('/nutrition/meals/:mealId', async (req, res, next) => {
+  try {
+    res.json(await correctMealPortion(await resolveUserId(req), req.params.mealId, req.body));
+  } catch (error) {
+    if (error instanceof MealReceiptError) res.status(error.status).json({ error: error.message });
+    else next(error);
   }
 });
 
@@ -414,25 +436,22 @@ router.post('/chat', async (req, res) => {
     const { message } = req.body as { message: string };
     if (!message) return res.status(400).json({ error: 'message required' });
 
-    const date = await resolveAthleteLocalDate(userId);
-
-    await query(
-      'INSERT INTO chat_messages (user_id, role, content) VALUES ($1, $2, $3)',
-      [userId, 'user', message]
-    );
-
-    const result = await processUnifiedChat(userId, message, date);
-    const responseText = result.response;
-    const metadata = result.metadata;
-
-    await query(
-      'INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, $2, $3, $4)',
-      [userId, 'assistant', responseText, JSON.stringify(metadata)]
-    );
-
-    res.json({ response: responseText, metadata });
+    const result = await retryableWrite(userId, req.get('Idempotency-Key'), 'chat', { message }, async () => {
+      const date = await resolveAthleteLocalDate(userId);
+      await query(
+        'INSERT INTO chat_messages (user_id, role, content) VALUES ($1, $2, $3)',
+        [userId, 'user', message]
+      );
+      const turn = await processUnifiedChat(userId, message, date);
+      await query(
+        'INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, $2, $3, $4)',
+        [userId, 'assistant', turn.response, JSON.stringify(turn.metadata)]
+      );
+      return turn;
+    });
+    res.json(result);
   } catch (e) {
-    res.status(500).json({ error: String(e) });
+    res.status(e instanceof WriteRequestError ? e.status : 500).json({ error: e instanceof WriteRequestError ? e.message : String(e) });
   }
 });
 
@@ -446,44 +465,42 @@ router.post('/chat/stream', async (req, res) => {
     const { message } = req.body as { message: string };
     if (!message) return res.status(400).json({ error: 'message required' });
 
-    const date = await resolveAthleteLocalDate(userId);
+    const startStream = () => {
+      if (res.headersSent) return;
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+    };
 
-    await query(
-      'INSERT INTO chat_messages (user_id, role, content) VALUES ($1, $2, $3)',
-      [userId, 'user', message]
-    );
-
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders?.();
-
-    let responseText = '';
-    let metadata: Record<string, unknown> = {};
-
-    for await (const event of processUnifiedChatStream(userId, message, date)) {
-      if (event.type === 'token') {
-        writeSse(res, 'token', { text: event.text });
-      } else if (event.type === 'meta') {
-        writeSse(res, 'meta', event.metadata);
-      } else if (event.type === 'error') {
-        writeSse(res, 'error', { error: event.error });
-      } else if (event.type === 'done') {
-        responseText = event.response;
-        metadata = event.metadata;
-        writeSse(res, 'done', { response: responseText, metadata });
+    const result = await retryableWrite(userId, req.get('Idempotency-Key'), 'chat/stream', { message }, async () => {
+      const date = await resolveAthleteLocalDate(userId);
+      await query(
+        'INSERT INTO chat_messages (user_id, role, content) VALUES ($1, $2, $3)',
+        [userId, 'user', message]
+      );
+      startStream();
+      for await (const event of processUnifiedChatStream(userId, message, date)) {
+        if (event.type === 'token') {
+          writeSse(res, 'token', { text: event.text });
+        } else if (event.type === 'done') {
+          const { response, metadata } = event;
+          await query(
+            'INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, $2, $3, $4)',
+            [userId, 'assistant', response, JSON.stringify(metadata)]
+          );
+          return { response, metadata };
+        }
       }
-    }
-
-    await query(
-      'INSERT INTO chat_messages (user_id, role, content, metadata_json) VALUES ($1, $2, $3, $4)',
-      [userId, 'assistant', responseText, JSON.stringify(metadata)]
-    );
-
+      throw new Error('The reply ended before it could be saved.');
+    });
+    startStream();
+    writeSse(res, 'meta', result.metadata);
+    writeSse(res, 'done', result);
     res.end();
   } catch (e) {
     if (!res.headersSent) {
-      res.status(500).json({ error: String(e) });
+      res.status(e instanceof WriteRequestError ? e.status : 500).json({ error: e instanceof WriteRequestError ? e.message : String(e) });
     } else {
       writeSse(res, 'error', { error: String(e) });
       res.end();
@@ -507,10 +524,10 @@ router.post('/food/log', async (req, res) => {
           error: 'Invalid meal payload. Need description, calories_kcal > 0, protein_g',
         });
       }
-      const result = await logStructuredFoodWithCoachSync(userId, payload, {
+      const result = await retryableWrite(userId, req.get('Idempotency-Key'), 'food/log', req.body, () => logStructuredFoodWithCoachSync(userId, payload, {
         mealType: mealType as import('@apex/shared').MealType | undefined,
         channel: 'form',
-      });
+      }));
       return res.json(result);
     }
 
@@ -518,13 +535,13 @@ router.post('/food/log', async (req, res) => {
       return res.status(400).json({ error: 'text or meal payload required' });
     }
 
-    const result = await logFoodWithCoachSync(userId, text, {
+    const result = await retryableWrite(userId, req.get('Idempotency-Key'), 'food/log', req.body, () => logFoodWithCoachSync(userId, text, {
       mealType: mealType as import('@apex/shared').MealType | undefined,
       channel: 'form',
-    });
+    }));
     res.json(result);
   } catch (e) {
-    res.status(500).json({ error: String(e) });
+    res.status(e instanceof WriteRequestError ? e.status : 500).json({ error: e instanceof WriteRequestError ? e.message : String(e) });
   }
 });
 
@@ -532,10 +549,11 @@ router.post('/workout/log', async (req, res) => {
   try {
     const userId = await resolveUserId(req);
     const { text } = req.body;
-    const result = await logWorkoutWithCoachSync(userId, text, { channel: 'form' });
+    const result = await retryableWrite(userId, req.get('Idempotency-Key'), 'workout/log', { text },
+      () => logWorkoutWithCoachSync(userId, text, { channel: 'form' }));
     res.json(result);
   } catch (e) {
-    res.status(500).json({ error: String(e) });
+    res.status(e instanceof WriteRequestError ? e.status : 500).json({ error: e instanceof WriteRequestError ? e.message : String(e) });
   }
 });
 
@@ -600,7 +618,7 @@ router.post('/weekly-review/approve', async (req, res) => {
     const result = await approveWeeklyAdjustments(userId, weekStartDate, calorieChange);
     res.json(result);
   } catch (e) {
-    res.status(500).json({ error: String(e) });
+    res.status(e instanceof WriteRequestError ? e.status : 500).json({ error: e instanceof WriteRequestError ? e.message : String(e) });
   }
 });
 

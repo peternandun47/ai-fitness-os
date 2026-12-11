@@ -12,13 +12,14 @@ export function setUserId(id: string) {
 export function clearUserId() {
   userId = null;
   localStorage.removeItem('userId');
+  pendingWrites.clear();
 }
 
 export function getUserId(): string | null {
   return userId;
 }
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
   }
@@ -37,6 +38,42 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json();
 }
 
+const pendingWrites = new Map<string, { body: string; key: string }>();
+
+function pendingWrite(path: string, body: string) {
+  const submission = JSON.stringify([path, body]);
+  const existing = pendingWrites.get(submission);
+  if (existing) return existing;
+  const entry = {
+    body,
+    key: globalThis.crypto?.randomUUID?.() ??
+      `write-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`,
+  };
+  pendingWrites.set(submission, entry);
+  return entry;
+}
+
+function finishWrite(path: string, entry: { body: string; key: string }) {
+  const submission = JSON.stringify([path, entry.body]);
+  if (pendingWrites.get(submission) === entry) pendingWrites.delete(submission);
+}
+
+async function write<T>(path: string, input: object): Promise<T> {
+  const entry = pendingWrite(path, JSON.stringify(input));
+  try {
+    const result = await request<T>(path, {
+      method: 'POST',
+      body: entry.body,
+      headers: { 'Idempotency-Key': entry.key },
+    });
+    finishWrite(path, entry);
+    return result;
+  } catch (error) {
+    if (error instanceof ApiError && error.status < 500) finishWrite(path, entry);
+    throw error;
+  }
+}
+
 async function sseChatRequest(
   path: string,
   message: string,
@@ -49,16 +86,21 @@ async function sseChatRequest(
 ): Promise<ChatResponse> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
+  const body = JSON.stringify({ message });
+  const entry = path === '/chat/stream' ? pendingWrite(path, body) : undefined;
+  if (entry) headers['Idempotency-Key'] = entry.key;
+
   const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     credentials: 'include',
     headers,
-    body: JSON.stringify({ message }),
+    body,
   });
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || 'Request failed');
+    if (entry && res.status < 500) finishWrite(path, entry);
+    throw new ApiError(err.error || 'Request failed', res.status);
   }
 
   const reader = res.body?.getReader();
@@ -113,6 +155,7 @@ async function sseChatRequest(
   }
 
   if (!finalResult) throw new Error(streamError ?? 'The reply was interrupted. Please try again.');
+  if (entry) finishWrite(path, entry);
   return finalResult;
 }
 
@@ -206,6 +249,12 @@ export const api = {
     request<ExerciseSearchResponse>(`/exercises/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   getChatBootstrap: () => request<ChatBootstrapResponse>('/chat/bootstrap'),
   getFoodRecentExamples: () => request<{ examples: string[] }>('/food/recent-examples'),
+  getMealReceipt: (mealId: string) => request<MealReceipt>(`/nutrition/meals/${encodeURIComponent(mealId)}`),
+  correctMealPortion: (mealId: string, description: string, revision: string) =>
+    request<MealReceipt>(`/nutrition/meals/${encodeURIComponent(mealId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ description, revision }),
+    }),
   getNutritionDay: (date?: string, opts?: { aiInsight?: boolean }) => {
     const params = new URLSearchParams();
     if (date) params.set('date', date);
@@ -222,7 +271,7 @@ export const api = {
     return request<NutritionHistoryResponse>(`/nutrition/history${q ? `?${q}` : ''}`);
   },
   getWorkoutRecentExamples: () => request<{ examples: string[] }>('/workout/recent-examples'),
-  chat: (message: string) => request<ChatResponse>('/chat', { method: 'POST', body: JSON.stringify({ message }) }),
+  chat: (message: string) => write<ChatResponse>('/chat', { message }),
   chatStream: (
     message: string,
     handlers: {
@@ -255,8 +304,8 @@ export const api = {
     }).then(toProfileResult);
   },
   logFood: (text: string, mealType?: string) =>
-    request<FoodLogResponse>('/food/log', { method: 'POST', body: JSON.stringify({ text, mealType }) }),
-  logWorkout: (text: string) => request<WorkoutLogResponse>('/workout/log', { method: 'POST', body: JSON.stringify({ text }) }),
+    write<FoodLogResponse>('/food/log', { text, mealType }),
+  logWorkout: (text: string) => write<WorkoutLogResponse>('/workout/log', { text }),
   logSoreness: (entries: Array<{ muscleGroup: string; score: number }>) =>
     request('/soreness', { method: 'POST', body: JSON.stringify({ entries }) }),
   logBodyweight: (weightKg: number) =>
@@ -1198,6 +1247,7 @@ export interface TodayBriefResponse {
 
 export interface ChatMessagePayload {
   id: string;
+  mealId?: string;
   role: 'user' | 'assistant';
   content: string;
   activityNotes?: string[];
@@ -1255,6 +1305,15 @@ export interface NutritionMeal {
   fat: number;
   carbs: number;
   items: NutritionMealItem[];
+}
+
+export interface MealReceipt {
+  meal: NutritionMeal;
+  date: string;
+  revision: string;
+  canCorrectPortion: boolean;
+  totals: NutritionDayResponse['totals'];
+  targets: Pick<NutritionDayResponse['targets'], 'caloriesKcal' | 'proteinG'>;
 }
 
 export interface NutritionDayResponse {

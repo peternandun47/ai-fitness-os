@@ -1,7 +1,7 @@
 import { query, queryOne } from '../db/client';
 import { processUnifiedChat } from '../services/chat-orchestrator';
 import { resolveAthleteLocalDate } from '../utils/athlete-date';
-import { clearDayMeals, getOrCreateDailyLog } from '../services/ledger';
+import { clearDayMeals, getOrCreateDailyLog, logMealFromLlmEstimate } from '../services/ledger';
 import { computeFiberEaten } from '../services/nutrition-macro-status';
 import { assertStructural } from './assert-turn';
 import { judgeCoachTurn } from './judge';
@@ -161,10 +161,30 @@ export async function runLiveEval(opts?: {
       if (isQuotaExhausted()) break;
 
       const recentChat = await loadRecentChat(userId);
-      const { response, metadata } = await runChatTurn(userId, turn.user, date);
+      const destructiveActions = ['clear_day_meals', 'macro_day_total', 'dedupe_meal'];
+      const expectedChange = turn.assert.actionsInclude?.find((action) => destructiveActions.includes(action));
+      if (expectedChange === 'clear_day_meals') {
+        await logMealFromLlmEstimate(userId, date, {
+          description: 'Evaluation breakfast', mealType: 'breakfast', caloriesKcal: 320, proteinG: 20,
+        });
+      }
+      let { response, metadata } = await runChatTurn(userId, turn.user, date);
       await persistTurn(userId, turn.user, response, metadata);
 
-      const failures = assertStructural(turn.assert, metadata);
+      const failures: string[] = [];
+      if (expectedChange) {
+        const actions = Array.isArray(metadata.actions) ? metadata.actions : [];
+        const command = response.match(/\bconfirm diary [0-9a-f]{16}\b/i)?.[0];
+        if (actions.some((action) => destructiveActions.includes(action)) || !command) {
+          failures.push('Expected a diary preview before any destructive write.');
+        } else {
+          const confirmed = await runChatTurn(userId, command, date);
+          await persistTurn(userId, command, confirmed.response, confirmed.metadata);
+          response = `${response}\n\n${confirmed.response}`;
+          metadata = confirmed.metadata;
+        }
+      }
+      failures.push(...assertStructural(turn.assert, metadata));
       if (isFallbackTurn(metadata, response)) {
         failures.push(`coach fallback: ${String(metadata.error ?? response).slice(0, 160)}`);
       }

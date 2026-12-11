@@ -1,3 +1,4 @@
+import { proposeDiaryChange } from './diary-confirmation';
 import {
   parseLogMealPayload,
   parseMacroDayTotalsPayload,
@@ -7,10 +8,7 @@ import {
   type LogMealPayload,
 } from '@apex/shared';
 import {
-  clearDayMeals,
-  dedupeMealsByType,
   logMealFromLlmEstimate,
-  replaceDayMealsWithMacroEstimates,
   updateDayFiberG,
 } from './ledger';
 import { validateMealPayload, validateMacroDayTotals } from './food-llm-validate';
@@ -28,7 +26,7 @@ import {
 } from './post-food-log-coach';
 import { invalidateTodayBriefCache } from './today-insights-llm';
 import { parseFiberGFromText } from './chat-correction-intent';
-import { looksLikeDayTotalMessage, parseDayTotalsFromMessage } from './day-total-parse';
+import { looksLikeDayTotalMessage, parseDayTotalsFromMessage, parseExplicitDayReplacement } from './day-total-parse';
 import type { MealType } from '@apex/shared';
 
 export interface FoodDiaryExecuteResult {
@@ -50,41 +48,19 @@ export async function executeFoodDiaryActions(
   const logLines: string[] = [];
   const metadata: Record<string, unknown> = { actions: [] as string[] };
 
-  if (input.dedupe_meal_type) {
-    try {
-      const result = await dedupeMealsByType(userId, date, input.dedupe_meal_type);
-      metadata.actions = [...(metadata.actions as string[]), 'dedupe_meal'];
-      metadata.dedupeRemovedCount = result.removedCount;
-      metadata.mealId = result.keptMealId;
-      if (result.removedCount > 0) {
-        logLines.push(`${input.dedupe_meal_type} deduped in diary`);
-      }
-      const label = input.dedupe_meal_type;
-      metadata.postFoodCoach =
-        result.removedCount > 0
-          ? `Removed ${result.removedCount} duplicate ${label} ${result.removedCount === 1 ? 'entry' : 'entries'} — kept your most complete log${result.keptCalories != null ? ` (~${Math.round(result.keptCalories)} kcal)` : ''}.`
-          : `I only see one ${label} in your diary today — nothing duplicate to remove. Tell me the kcal if you want the numbers fixed instead.`;
-      invalidateTodayBriefCache(userId);
-    } catch (e) {
-      logLines.push(`Couldn't fix duplicate meals: ${e instanceof Error ? e.message : e}`);
-    }
+  const explicitReplacement = parseExplicitDayReplacement(input.userMessage);
+  if (explicitReplacement) {
+    metadata.diaryConfirmation = await proposeDiaryChange(userId, date, {
+      kind: 'replace',
+      estimates: macroEstimatesFromDayTotals(explicitReplacement),
+    });
     return { logLines, metadata };
   }
 
-  if (input.clear_day_meals) {
-    try {
-      const result = await clearDayMeals(userId, date);
-      logLines.push(foodDiaryActivityChip('clear'));
-      metadata.actions = [...(metadata.actions as string[]), 'clear_day_meals'];
-      metadata.clearedMealCount = result.clearedCount;
-      metadata.postFoodCoach = await buildPostFoodLogCoachMessage(userId, date, {
-        kind: 'clear',
-        userMessage: input.userMessage,
-      });
-      invalidateTodayBriefCache(userId);
-    } catch (e) {
-      logLines.push(`Couldn't clear today's diary: ${e instanceof Error ? e.message : e}`);
-    }
+  if (input.dedupe_meal_type || input.clear_day_meals) {
+    metadata.diaryConfirmation = await proposeDiaryChange(userId, date, input.dedupe_meal_type
+      ? { kind: 'dedupe', mealType: input.dedupe_meal_type }
+      : { kind: 'clear' });
     return { logLines, metadata };
   }
 
@@ -149,32 +125,12 @@ export async function executeFoodDiaryActions(
         const fromMessage = parseFiberGFromText(input.userMessage);
         if (fromMessage != null) totals = { ...totals, fiber_g: fromMessage };
       }
-      totals = await validateMacroDayTotals(totals, input.userMessage);
-      try {
-        const estimates = macroEstimatesFromDayTotals(totals);
-        const result = await replaceDayMealsWithMacroEstimates(userId, date, estimates);
-        let dayTotals = result.totals;
-        if (dayTotals.fiberBest == null) {
-          const fromMessage = parseFiberGFromText(input.userMessage);
-          if (fromMessage != null) {
-            const fiberResult = await updateDayFiberG(userId, date, fromMessage);
-            dayTotals = { ...dayTotals, fiberBest: fiberResult.fiberBest };
-          }
-        }
-        logLines.push(foodDiaryActivityChip('day_total'));
-        metadata.actions = [...(metadata.actions as string[]), 'macro_day_total'];
-        metadata.macroFinalize = true;
-        metadata.mealId = result.mealId;
-        metadata.totals = dayTotals;
-        metadata.postFoodCoach = await buildPostFoodLogCoachMessage(userId, date, {
-          totals: dayTotals,
-          kind: 'day_total',
-          userMessage: input.userMessage,
-        });
-        invalidateTodayBriefCache(userId);
-      } catch (e) {
-        logLines.push(`Couldn't update day total: ${e instanceof Error ? e.message : e}`);
-      }
+      const validated = await validateMacroDayTotals(totals, input.userMessage);
+      metadata.diaryConfirmation = await proposeDiaryChange(userId, date, {
+        kind: 'replace',
+        estimates: macroEstimatesFromDayTotals({ ...validated, fiber_g: totals.fiber_g }),
+      });
+      return { logLines, metadata };
     } else {
       metadata.macroDayTotalMissingNumbers = true;
     }
@@ -288,8 +244,8 @@ export function parseChatFoodDiaryTurn(raw: Record<string, unknown>): ChatFoodDi
 
   return {
     log_meal: parseLogMealPayload(raw.log_meal),
-    apply_macro_day_total: Boolean(raw.apply_macro_day_total),
-    clear_day_meals: Boolean(raw.clear_day_meals),
+    apply_macro_day_total: raw.apply_macro_day_total === true,
+    clear_day_meals: raw.clear_day_meals === true,
     macro_day_totals: parseMacroDayTotalsPayload(raw.macro_day_totals),
     update_day_fiber_g: fiber,
     dedupe_meal_type: dedupeType,

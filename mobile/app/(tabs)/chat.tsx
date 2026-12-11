@@ -1,10 +1,11 @@
-import { useCallback, useRef, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Chip, LoadState, Notice, palette, ui } from '../../components/Screen';
+import { CoachMealReceipt } from '../../components/CoachMealReceipt';
 import { api, type ChatMessage } from '../../lib/api';
 import { getErrorMessage } from '../../lib/useFocusedData';
 
@@ -17,9 +18,11 @@ const PROMPTS = [
   'Log lunch: 2 roti, rajma, raita',
 ];
 
-type Message = ChatMessage & { error?: boolean };
+type Message = ChatMessage & { error?: boolean; newMeal?: boolean };
 
 export default function ChatScreen() {
+  const { meal } = useLocalSearchParams<{ meal?: string }>();
+  const [mealLogging, setMealLogging] = useState(Boolean(meal));
   const [boot, setBoot] = useState<Awaited<ReturnType<typeof api.getChatBootstrap>> | null>(null);
   const [error, setError] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
@@ -30,6 +33,8 @@ export default function ChatScreen() {
   const inFlight = useRef(false);
   const followLatest = useRef(true);
   const historyRequest = useRef(0);
+
+  useEffect(() => { if (meal) setMealLogging(true); }, [meal]);
 
   const reload = useCallback(async () => {
     if (inFlight.current) return;
@@ -63,9 +68,12 @@ export default function ChatScreen() {
     setSending(true);
     setMessages((current) => [...current, { id, role: 'user', content }]);
     try {
-      const result = await api.chat(content);
+      const result = await api.chat(mealLogging ? `Log a meal: ${content}` : content);
       if (!result.response?.trim()) throw new Error('Coach returned an empty reply.');
-      setMessages((current) => [...current, { id: `${id}-reply`, role: 'assistant', content: result.response }]);
+      const { actions, mealId } = result.metadata;
+      const savedMealId = Array.isArray(actions) && actions.includes('log_meal') && typeof mealId === 'string' ? mealId : undefined;
+      setMessages((current) => [...current, { id: `${id}-reply`, role: 'assistant', content: result.response, mealId: savedMealId, newMeal: Boolean(savedMealId) }]);
+      setMealLogging(false);
     } catch (error) {
       setMessages((current) => [...current, {
         id: `${id}-reply`,
@@ -77,7 +85,7 @@ export default function ChatScreen() {
       inFlight.current = false;
       setSending(false);
     }
-  }, [boot, input]);
+  }, [boot, input, mealLogging]);
 
   if (!boot) {
     return (
@@ -112,6 +120,7 @@ export default function ChatScreen() {
             <Text selectable style={[ui.body, item.role === 'user' && styles.userText, item.error && styles.errorText]}>
               {item.content}
             </Text>
+            {item.mealId && <CoachMealReceipt mealId={item.mealId} initiallyOpen={Boolean(item.newMeal)} />}
           </View>
         )}
         ListFooterComponent={sending ? (
@@ -124,7 +133,7 @@ export default function ChatScreen() {
 
       <View style={styles.footer}>
         {error && <Notice tone="error">{error}</Notice>}
-        {!input && !sending && (
+        {!input && !sending && !mealLogging && (
           <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={ui.wrap}>
             {suggestions.map((suggestion) => (
               <Chip key={suggestion} label={suggestion} onPress={() => {
@@ -138,7 +147,7 @@ export default function ChatScreen() {
           <TextInput
             ref={composer}
             accessibilityLabel="Message"
-            placeholder="Ask Coach or describe what you did"
+            placeholder={mealLogging ? 'Describe what you ate and how much' : 'Ask Coach or describe what you did'}
             placeholderTextColor={palette.muted}
             style={[ui.input, styles.input]}
             value={input}

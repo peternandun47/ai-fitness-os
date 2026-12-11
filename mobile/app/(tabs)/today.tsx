@@ -23,7 +23,9 @@ export default function TodayScreen() {
     <Screen refreshControl={<RefreshControl refreshing={Boolean(data) && loading} onRefresh={reload} tintColor={palette.primary} />}>
       <Heading title={data?.greeting || 'Today'} detail={date || undefined} />
       <View style={styles.actions}>
-        <Action label="Log a meal" icon="restaurant-outline" secondary onPress={() => router.navigate('/(tabs)/food')} />
+        <Action label="Log a meal" icon="restaurant-outline" secondary onPress={() => router.navigate({
+          pathname: '/(tabs)/chat', params: { meal: String(Date.now()) },
+        })} />
         <Action label="Log a workout" icon="barbell-outline" secondary onPress={() => router.navigate('/(tabs)/workout')} />
       </View>
       {(!data || error) && (

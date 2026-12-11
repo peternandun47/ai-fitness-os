@@ -1022,3 +1022,50 @@
     font-size: 0.8rem;
   }
 }
+
+.coach-receipt {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 37rem;
+  margin-top: 0.65rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.coach-receipt-head,
+.coach-receipt-macros,
+.coach-receipt-day,
+.coach-receipt-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.85rem;
+}
+
+.coach-receipt-head { justify-content: space-between; }
+.coach-receipt-head h2 { margin: 0; font: 750 1rem var(--font-display); }
+.coach-receipt-head a { color: var(--accent-text); font-size: 0.8rem; }
+.coach-receipt p { margin: 0; }
+.coach-receipt-meta { color: var(--muted); font-size: 0.8rem; text-transform: capitalize; }
+.coach-receipt-description { white-space: pre-line; overflow-wrap: anywhere; font-size: 0.92rem; }
+.coach-receipt-day { padding: 0.65rem 0.8rem; border-radius: 10px; background: var(--surface-2); }
+.coach-receipt-day strong { flex-basis: 100%; }
+.coach-receipt-macros, .coach-receipt-day, .coach-receipt-items, .coach-receipt-assumptions { font-size: 0.82rem; }
+.coach-receipt-items { margin: 0; padding-left: 1.15rem; }
+.coach-receipt-assumptions summary { cursor: pointer; color: var(--accent-text); }
+.coach-receipt-assumptions ul { margin-bottom: 0; padding-left: 1.15rem; }
+.coach-receipt .ui-btn { justify-self: start; }
+.coach-receipt-link { margin-top: 0.5rem; }
+.coach-receipt-success { color: var(--accent-text); font-size: 0.85rem; }
+.coach-receipt-form { display: grid; gap: 0.45rem; }
+.coach-receipt-form label { font-weight: 650; }
+.coach-receipt-form p { font-size: 0.8rem; color: var(--text-secondary); }
+.coach-receipt-form textarea { width: 100%; resize: vertical; }
+
+@media (max-width: 768px) {
+  .coach-receipt { padding: 0.8rem; }
+  .coach-receipt-form textarea { font-size: 16px; }
+}

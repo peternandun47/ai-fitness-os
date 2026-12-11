@@ -153,7 +153,7 @@ export default function TodayPage() {
       />
       {error && <LoadError title="Showing your last update" message={error} onRetry={retryLoad} />}
       <nav className="daily-actions" aria-label="Quick actions">
-        <Link to="/food#log-meal"><span className="daily-action-icon daily-action-food"><IconFood /></span><strong>Log a meal</strong><span className="daily-action-arrow" aria-hidden>↗</span></Link>
+        <Link to="/chat" state={{ mealLogging: true }}><span className="daily-action-icon daily-action-food"><IconFood /></span><strong>Log a meal</strong><span className="daily-action-arrow" aria-hidden>↗</span></Link>
         <Link to="/workout#log-workout"><span className="daily-action-icon daily-action-training"><IconWorkout /></span><strong>Log a workout</strong><span className="daily-action-arrow" aria-hidden>↗</span></Link>
         <Link to="/progress"><span className="daily-action-icon daily-action-progress"><IconProgress /></span><strong>View progress</strong><span className="daily-action-arrow" aria-hidden>↗</span></Link>
       </nav>

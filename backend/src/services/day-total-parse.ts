@@ -1,4 +1,4 @@
-import type { MacroDayTotalsPayload } from '@apex/shared';
+import { parseMacroDayTotalsPayload, type MacroDayTotalsPayload } from '@apex/shared';
 import { parseFiberGFromText } from '../services/chat-correction-intent';
 
 function midpoint(a: number, b?: number): number {
@@ -30,7 +30,7 @@ function parseKcal(text: string): number | null {
 export function parseDayTotalsFromMessage(text: string): MacroDayTotalsPayload | null {
   const lower = text.toLowerCase();
   const looksLikeDayTotal =
-    /day total|today'?s day|so far/i.test(lower) ||
+    /(?:day|daily) total|today'?s day|so far/i.test(lower) ||
     (parseKcal(text) != null && /protein/i.test(lower));
 
   if (!looksLikeDayTotal) return null;
@@ -50,6 +50,11 @@ export function parseDayTotalsFromMessage(text: string): MacroDayTotalsPayload |
     fat_g,
     fiber_g,
   };
+}
+
+export function parseExplicitDayReplacement(text: string): MacroDayTotalsPayload | null {
+  if (!/^(?:please\s+)?replace\b[^.!?\r\n]*\b(?:day|daily) total\b/i.test(text.trim())) return null;
+  return parseMacroDayTotalsPayload(parseDayTotalsFromMessage(text));
 }
 
 export function looksLikeDayTotalMessage(text: string): boolean {

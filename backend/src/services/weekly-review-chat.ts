@@ -1,5 +1,5 @@
-import { queryOne } from '../db/client';
 import { approveWeeklyAdjustments } from './weekly-review';
+import { withTransaction } from '../db/client';
 import { logStructuredDecision } from './coach-decision-history';
 
 export interface WeeklyReviewChatResult {
@@ -27,7 +27,7 @@ export function formatWeeklyReviewChatResponse(review: WeeklyReviewChatResult): 
   if (n.proposedCalorieChange !== 0) {
     lines.push(
       '',
-      `Reply **"approve adjustment"** to apply ${n.proposedCalorieChange > 0 ? '+' : ''}${n.proposedCalorieChange} kcal to your daily target.`
+      `Reply **approve adjustment ${review.metrics.weekStartDate} ${n.proposedCalorieChange > 0 ? '+' : ''}${n.proposedCalorieChange}** to apply ${n.proposedCalorieChange > 0 ? '+' : ''}${n.proposedCalorieChange} kcal to your daily target.`
     );
   }
   return lines.join('\n');
@@ -50,50 +50,26 @@ export function weeklyReviewChatActions(review: WeeklyReviewChatResult): Array<{
   ];
 }
 
-export async function getPendingWeeklyReview(userId: string) {
-  return queryOne<{
-    id: string;
-    week_start_date: string;
-    adjustments_json: {
-      proposedCalorieChange?: number;
-    } | null;
-    approved_at: string | null;
-  }>(
-    `SELECT id, week_start_date, adjustments_json, approved_at
-     FROM weekly_reviews
-     WHERE user_id = $1 AND approved_at IS NULL
-     ORDER BY week_start_date DESC
-     LIMIT 1`,
-    [userId]
-  );
-}
+export async function approveWeeklyReviewFromChat(userId: string, userQuery: string) {
+  const match = /^approve adjustment (\d{4}-\d{2}-\d{2}) ([+-]?\d+)$/i.exec(userQuery.trim());
+  if (!match) throw new Error('Copy the approval command from the weekly review so I can verify its week and calorie change.');
 
-export async function approveWeeklyReviewFromChat(
-  userId: string,
-  userQuery: string
-): Promise<{ message: string; newCalories: number; weekStartDate: string }> {
-  const pending = await getPendingWeeklyReview(userId);
-  if (!pending) {
-    throw new Error('No pending weekly review to approve. Ask for a weekly review first.');
-  }
-
-  const calorieChange = pending.adjustments_json?.proposedCalorieChange ?? 0;
-  if (calorieChange === 0) {
-    throw new Error('Latest weekly review has no calorie adjustment to apply.');
-  }
-
-  const { newCalories } = await approveWeeklyAdjustments(userId, pending.week_start_date, calorieChange);
-
-  await logStructuredDecision(userId, {
-    requestType: 'weekly_review_approve',
-    userQuery,
-    headline: `Approved ${calorieChange > 0 ? '+' : ''}${calorieChange} kcal`,
-    summary: `Weekly adjustment applied. New base calories: ${newCalories} kcal.`,
+  const weekStartDate = match[1];
+  const calorieChange = Number(match[2]);
+  return withTransaction(async () => {
+    const { newCalories, applied } = await approveWeeklyAdjustments(userId, weekStartDate, calorieChange);
+    if (applied) {
+      await logStructuredDecision(userId, {
+        requestType: 'weekly_review_approve',
+        userQuery,
+        headline: `Approved ${calorieChange > 0 ? '+' : ''}${calorieChange} kcal`,
+        summary: `Weekly adjustment applied. New base calories: ${newCalories} kcal.`,
+      });
+    }
+    return {
+      message: `**Approved.** Base calories updated to **${newCalories} kcal** for the review of ${weekStartDate}.`,
+      newCalories,
+      weekStartDate,
+    };
   });
-
-  return {
-    message: `**Approved.** Base calories updated to **${newCalories} kcal** (${calorieChange > 0 ? '+' : ''}${calorieChange} from weekly review). Today's targets will reflect this.`,
-    newCalories,
-    weekStartDate: pending.week_start_date,
-  };
 }

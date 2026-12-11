@@ -8,7 +8,7 @@ Set structured fields only. coach_message: always empty string for food logs and
 
 FOOD — log_meal when they describe food (set description + meal_type accurately; server re-estimates macros from the user's message — your kcal fields are not saved):
 ${JSON.stringify(LOG_MEAL_PAYLOAD_EXAMPLE, null, 2)}
-- clear_day_meals: ate nothing / wipe today
+- clear_day_meals: athlete asks to empty the diary. A replacement with a daily total uses apply_macro_day_total only.
 - dedupe_meal_type: breakfast | lunch | dinner | snack when athlete says that meal was logged twice/duplicated — removes extras, keeps the most complete entry
 - apply_macro_day_total + macro_day_totals: replace day with one total when they paste intake estimates or day totals (use midpoint of ranges for calories_kcal, protein_g, carbs_g, fat_g, fiber_g when stated)
 - update_day_fiber_g: when athlete corrects ONLY today's fiber (e.g. "fix fiber to 22g", "table shows wrong fiber", "still not updated" about fiber) — set the number; leave apply_macro_day_total false. Pull the value from this message or recent chat.
@@ -29,6 +29,6 @@ SORENESS — log_soreness entries [{ muscle_group, score, pain_vs_soreness }].
 
 INJURY — injury_update { body_area, status, description }.
 
-WEEKLY REVIEW — request_weekly_review true for week recap; approve_weekly_review true to apply pending calorie adjustment.
+WEEKLY REVIEW — request_weekly_review true for week recap. The server handles exact approval commands.
 
 Always set log_meal when they describe food to log. Macros are re-estimated server-side — focus on description and meal_type. Do not ask portion clarification questions — the server estimates with assumptions. Never refuse to log food.`;

@@ -1,8 +1,10 @@
 import { Pool, PoolClient } from 'pg';
 import * as fs from 'fs';
 import * as path from 'path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 let pool: Pool | null = null;
+const transaction = new AsyncLocalStorage<{ client: PoolClient; savepoint: number }>();
 
 function resolveDatabaseUrl(): string {
   const url = process.env.DATABASE_URL?.trim();
@@ -47,8 +49,38 @@ export async function withUserContext<T>(
   }
 }
 
+export async function withTransaction<T>(run: () => Promise<T>): Promise<T> {
+  const active = transaction.getStore();
+  if (active) {
+    const savepoint = `fitness_write_${++active.savepoint}`;
+    await active.client.query(`SAVEPOINT ${savepoint}`);
+    try {
+      const result = await run();
+      await active.client.query(`RELEASE SAVEPOINT ${savepoint}`);
+      return result;
+    } catch (error) {
+      await active.client.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+      await active.client.query(`RELEASE SAVEPOINT ${savepoint}`);
+      throw error;
+    }
+  }
+
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const result = await transaction.run({ client, savepoint: 0 }, run);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function query<T = unknown>(text: string, params?: unknown[]): Promise<T[]> {
-  const result = await getPool().query(text, params);
+  const result = await (transaction.getStore()?.client ?? getPool()).query(text, params);
   return result.rows as T[];
 }
 

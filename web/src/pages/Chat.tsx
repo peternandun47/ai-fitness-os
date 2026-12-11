@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api, type ChatMessagePayload } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
 import { ChatSkeleton } from '../components/ChatSkeleton';
 import { CoachMessage } from '../components/coach/CoachMessage';
 import { CoachComposer } from '../components/coach/CoachComposer';
+import { CoachMealReceipt } from '../components/coach/CoachMealReceipt';
 import { TypingIndicator } from '../components/coach/TypingIndicator';
 import { LoadError } from '../components/ui/LoadError';
 
@@ -15,11 +16,13 @@ interface Msg extends ChatMessagePayload {
 
 export default function ChatPage() {
   const location = useLocation();
-  const prefill = (location.state as { prefill?: string } | null)?.prefill;
+  const state = location.state as { prefill?: string; mealLogging?: boolean } | null;
+  const prefill = state?.prefill;
 
   const [messages, setMessages] = useState<Msg[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [input, setInput] = useState(prefill ?? '');
+  const [mealLogging, setMealLogging] = useState(Boolean(state?.mealLogging));
   const [loading, setLoading] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
   const [bootError, setBootError] = useState('');
@@ -32,7 +35,8 @@ export default function ChatPage() {
 
   useEffect(() => {
     if (prefill) setInput(prefill);
-  }, [location.key, prefill]);
+    setMealLogging(Boolean(state?.mealLogging));
+  }, [location.key, prefill, state?.mealLogging]);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,9 +57,11 @@ export default function ChatPage() {
     return () => { cancelled = true; };
   }, [retry]);
 
-  useLayoutEffect(() => {
+  const keepLatestVisible = useCallback(() => {
     if (feed.current && pinned.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [messages, bootLoading]);
+  }, []);
+
+  useLayoutEffect(keepLatestVisible, [messages, bootLoading, keepLatestVisible]);
 
   const jumpToLatest = () => {
     pinned.current = true;
@@ -80,15 +86,18 @@ export default function ChatPage() {
     setAnnouncement('Coach is replying.');
 
     try {
-      const result = await api.chatStream(content, {
+      const result = await api.chatStream(mealLogging ? `Log a meal: ${content}` : content, {
         onToken: (token) => setMessages((current) => current.map((msg) =>
           msg.id === assistantId ? { ...msg, content: msg.content + token } : msg
         )),
       });
+      const { actions, mealId } = result.metadata;
+      const savedMealId = Array.isArray(actions) && actions.includes('log_meal') && typeof mealId === 'string' ? mealId : undefined;
       setMessages((current) => current.map((msg) => msg.id === assistantId
-        ? { ...msg, content: result.response || msg.content, streaming: false }
+        ? { ...msg, content: result.response || msg.content, streaming: false, mealId: savedMealId }
         : msg));
       setAnnouncement('Coach replied.');
+      setMealLogging(false);
     } catch (e) {
       const detail = e instanceof Error ? e.message : 'The reply was interrupted.';
       setMessages((current) => current.map((msg) => msg.id === assistantId
@@ -135,7 +144,9 @@ export default function ChatPage() {
               <TypingIndicator />
             </div>
           ) : (
-            <CoachMessage key={m.id} role={m.role} content={m.content} isNew={m.isNew} isStreaming={m.streaming} />
+            <CoachMessage key={m.id} role={m.role} content={m.content} isNew={m.isNew} isStreaming={m.streaming}>
+              {m.mealId && <CoachMealReceipt key={m.mealId} mealId={m.mealId} initiallyOpen={m.isNew} onLayout={keepLatestVisible} />}
+            </CoachMessage>
           ))}
         </div>
 
@@ -157,8 +168,8 @@ export default function ChatPage() {
             onSend={send}
             disabled={loading}
             busy={loading}
-            placeholder="Ask a question or describe what you did"
-            autoFocus={Boolean(prefill)}
+            placeholder={mealLogging ? 'Describe what you ate and how much' : 'Ask a question or describe what you did'}
+            autoFocus={Boolean(prefill) || mealLogging}
           />
         </div>
       </div>

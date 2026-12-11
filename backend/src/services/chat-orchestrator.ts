@@ -41,6 +41,8 @@ import {
   formatSorenessLogMessage,
 } from './unified-activity-log';
 import { executeFoodDiaryActions, parseChatFoodDiaryTurn } from './food-diary-execute';
+import { confirmDiaryChange } from './diary-confirmation';
+import { parseExplicitDayReplacement } from './day-total-parse';
 import { formatWorkoutClarificationMessage } from './exercise-library';
 import { buildPostManualBurnCoachMessage, manualBurnActivityChip } from './post-activity-coach';
 import { parseSorenessStructured } from './soreness-parser';
@@ -96,6 +98,9 @@ async function prepareChatTurn(
   let duplicateMealIntent = null as ReturnType<typeof inferDuplicateMealIntent>;
   if (!profileCoach) {
     triage = await triageChatTurn(message, chatHistory, { anchorDate: date });
+    if (triage.plan === 'coach' && parseExplicitDayReplacement(message)) {
+      triage = { ...triage, plan: 'actions' };
+    }
     correctionIntent = inferCorrectionIntent(message, chatHistory);
     mealLogFollowUp = inferMealLogFollowUp(message, chatHistory);
     duplicateMealIntent = inferDuplicateMealIntent(message, chatHistory);
@@ -157,6 +162,23 @@ async function processChatFallback(
   };
 }
 
+async function approveFromChat(userId: string, message: string): Promise<UnifiedChatResult> {
+  try {
+    const approved = await approveWeeklyReviewFromChat(userId, message);
+    return {
+      response: approved.message,
+      metadata: {
+        actions: ['weekly_review_approve'],
+        weeklyReviewApproved: true,
+        weekStartDate: approved.weekStartDate,
+        newCalories: approved.newCalories,
+      },
+    };
+  } catch (error) {
+    return { response: error instanceof Error ? error.message : String(error), metadata: { actions: [] } };
+  }
+}
+
 async function executeChatActions(
   userId: string,
   date: string,
@@ -166,18 +188,7 @@ async function executeChatActions(
   metadata: Record<string, unknown>,
   chatHistory: ChatMessageRow[]
 ) {
-  if (raw.approve_weekly_review) {
-    try {
-      const approved = await approveWeeklyReviewFromChat(userId, message);
-      activityNotes.push(approved.message);
-      metadata.actions = [...(metadata.actions as string[]), 'weekly_review_approve'];
-      metadata.weeklyReviewApproved = true;
-      metadata.weekStartDate = approved.weekStartDate;
-      metadata.newCalories = approved.newCalories;
-    } catch (e) {
-      activityNotes.push(String(e instanceof Error ? e.message : e));
-    }
-  } else if (raw.request_weekly_review) {
+  if (raw.request_weekly_review) {
     const review = await generateWeeklyReview(userId, undefined, { narratives: true });
     metadata.weeklyReviewText = formatWeeklyReviewChatResponse(review);
     metadata.actions = [...(metadata.actions as string[]), 'weekly_review'];
@@ -219,12 +230,11 @@ async function executeChatActions(
       chatHistory,
     });
     activityNotes.push(...foodLines);
-    Object.assign(metadata, diaryMeta);
-    if (Array.isArray(diaryMeta.actions) && (diaryMeta.actions as string[]).length) {
+    const { actions: diaryActions, ...diaryDetails } = diaryMeta;
+    Object.assign(metadata, diaryDetails);
+    if (Array.isArray(diaryActions) && diaryActions.length) {
       invalidateAthleteContextCache(userId, date);
-    }
-    if (Array.isArray(diaryMeta.actions)) {
-      metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryMeta.actions])];
+      metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryActions])];
     }
   } else if (foodDiary.apply_macro_day_total || foodDiary.log_meal) {
     metadata.skippedFoodActionsBecauseBurn = true;
@@ -315,7 +325,7 @@ async function applyDuplicateMealFallback(
   activityNotes: string[],
   chatHistory: ChatMessageRow[]
 ) {
-  if (!duplicateIntent) return;
+  if (!duplicateIntent || metadata.diaryConfirmation) return;
 
   const actions = Array.isArray(metadata.actions) ? (metadata.actions as string[]) : [];
   if (actions.includes('dedupe_meal')) return;
@@ -332,9 +342,10 @@ async function applyDuplicateMealFallback(
   });
 
   activityNotes.push(...logLines);
-  Object.assign(metadata, diaryMeta);
-  if (Array.isArray(diaryMeta.actions)) {
-    metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryMeta.actions])];
+  const { actions: diaryActions, ...diaryDetails } = diaryMeta;
+  Object.assign(metadata, diaryDetails);
+  if (Array.isArray(diaryActions)) {
+    metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryActions])];
   }
   metadata.duplicateMealFallbackApplied = true;
   invalidateAthleteContextCache(userId, date);
@@ -348,7 +359,7 @@ async function applyCorrectionFallback(
   metadata: Record<string, unknown>,
   activityNotes: string[]
 ) {
-  if (!correctionIntent || correctionIntent.kind !== 'fiber' || correctionIntent.fiberG == null) return;
+  if (metadata.diaryConfirmation || !correctionIntent || correctionIntent.kind !== 'fiber' || correctionIntent.fiberG == null) return;
 
   const actions = Array.isArray(metadata.actions) ? (metadata.actions as string[]) : [];
   if (actions.includes('update_day_fiber')) return;
@@ -366,9 +377,10 @@ async function applyCorrectionFallback(
   });
 
   activityNotes.push(...logLines);
-  Object.assign(metadata, diaryMeta);
-  if (Array.isArray(diaryMeta.actions)) {
-    metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryMeta.actions])];
+  const { actions: diaryActions, ...diaryDetails } = diaryMeta;
+  Object.assign(metadata, diaryDetails);
+  if (Array.isArray(diaryActions)) {
+    metadata.actions = [...new Set([...(metadata.actions as string[]), ...diaryActions])];
   }
   metadata.correctionFallbackApplied = true;
   invalidateAthleteContextCache(userId, date);
@@ -407,6 +419,9 @@ function coachReplyFromMetadata(
   raw: Record<string, unknown>,
   plan?: ChatPlan
 ): string {
+  for (const reply of [metadata.diaryConfirmation, metadata.weeklyReviewText]) {
+    if (typeof reply === 'string' && reply) return reply;
+  }
   const postFood = postFoodCoachFromMetadata(metadata);
   const postActivity = postActivityCoachFromMetadata(metadata);
   const actions = Array.isArray(metadata.actions) ? (metadata.actions as string[]) : [];
@@ -439,6 +454,11 @@ export async function processUnifiedChat(
   date: string,
   opts?: UnifiedChatOptions
 ): Promise<UnifiedChatResult> {
+  if (opts?.channel !== 'profile' && !opts?.profileCoach) {
+    const confirmed = await confirmDiaryChange(userId, message);
+    if (confirmed) return confirmed;
+    if (/^approve adjustment\b/i.test(message.trim())) return approveFromChat(userId, message);
+  }
   if (!isLlmConfigured()) {
     return processChatFallback('no_api_key');
   }
@@ -485,6 +505,8 @@ export async function processUnifiedChat(
       await executeChatActions(userId, date, message, raw, activityNotes, metadata, chatHistory);
       await applyCorrectionFallback(userId, date, message, correctionIntent, metadata, activityNotes);
       await applyDuplicateMealFallback(userId, date, message, duplicateMealIntent, metadata, activityNotes, chatHistory);
+      const reply = coachReplyFromMetadata(metadata, {});
+      if (metadata.diaryConfirmation || metadata.weeklyReviewText) return { response: reply, metadata };
       const refreshed = await enrichCoachContextBlock(userId, date, message, {
         triage,
         metadata,
@@ -499,22 +521,22 @@ export async function processUnifiedChat(
       memoryUpdates.push(...mapMemoryUpdates(coach.memory_updates));
     }
 
-    if (triage.plan === 'coach' || profileCoach) {
-      await executeChatActions(userId, date, message, raw, activityNotes, metadata, chatHistory);
-    }
-
     if (memoryUpdates.length) {
       metadata.memoryApplied = await applyMemoryUpdates(userId, memoryUpdates, date);
     }
   } catch (err) {
     logLlmError(profileCoach ? 'chat-coach' : 'chat-pipeline', err);
+    if (metadata.mealId || metadata.workoutId) {
+      return { response: coachReplyFromMetadata(metadata, {}) || activityNotes.join('\n'), metadata };
+    }
     return processChatFallback('llm_error', err);
   }
 
   const response =
     coachReplyFromMetadata(metadata, raw, triage.plan) ||
     fallbackReplyForCorrection(correctionIntent, metadata) ||
-    (activityNotes.length ? 'Done.' : 'Got it.');
+      activityNotes.join('\n') ||
+      'Got it.';
 
   return { response, metadata };
 }
@@ -532,6 +554,14 @@ export async function* processUnifiedChatStream(
   date: string,
   opts?: UnifiedChatOptions
 ): AsyncGenerator<ChatStreamEvent> {
+  if (opts?.channel !== 'profile' && !opts?.profileCoach) {
+    const result = await confirmDiaryChange(userId, message)
+      ?? (/^approve adjustment\b/i.test(message.trim()) ? await approveFromChat(userId, message) : null);
+    if (result) {
+      yield { type: 'done', ...result };
+      return;
+    }
+  }
   if (!isLlmConfigured()) {
     const fallback = await processChatFallback('no_api_key');
     yield { type: 'token', text: fallback.response };
@@ -579,6 +609,12 @@ export async function* processUnifiedChatStream(
       await executeChatActions(userId, date, message, actionRaw, activityNotes, metadata, chatHistory);
       await applyCorrectionFallback(userId, date, message, correctionIntent, metadata, activityNotes);
       await applyDuplicateMealFallback(userId, date, message, duplicateMealIntent, metadata, activityNotes, chatHistory);
+    }
+
+    const actionReply = metadata.diaryConfirmation ?? metadata.weeklyReviewText;
+    if (typeof actionReply === 'string') {
+      yield { type: 'done', response: actionReply, metadata };
+      return;
     }
 
     if (triage.plan === 'both') {
@@ -658,10 +694,15 @@ export async function* processUnifiedChatStream(
       coachReplyFromMetadata(metadata, { coach_message: coachText }, triage.plan) ||
       coachText.trim() ||
       fallbackReplyForCorrection(correctionIntent, metadata) ||
-      (activityNotes.length ? 'Done.' : 'Got it.');
+      activityNotes.join('\n') ||
+      'Got it.';
     yield { type: 'done', response, metadata };
   } catch (err) {
     logLlmError('chat-stream', err);
+    if (metadata.mealId || metadata.workoutId) {
+      yield { type: 'done', response: coachReplyFromMetadata(metadata, {}) || activityNotes.join('\n'), metadata };
+      return;
+    }
     const fallback = await processChatFallback('llm_error', err);
     yield { type: 'error', error: fallback.response };
     yield { type: 'done', response: fallback.response, metadata: fallback.metadata };

@@ -1,5 +1,5 @@
 import type { WeeklyMetrics } from '@apex/shared';
-import { getPool, query, queryOne } from '../db/client';
+import { query, queryOne, withTransaction } from '../db/client';
 import { resolveAthleteLocalDate } from '../utils/athlete-date';
 import {
   sevenDayAverage,
@@ -10,6 +10,7 @@ import {
 import { generateWeeklyReviewNarrative, generateDeterministicWeeklyReview } from './coach';
 import { syncWeeklyThreadFromReview } from './coach-memory';
 import { getWearableWeek, buildWearableTrainingStats } from './wearable-coaching';
+import { WriteRequestError } from './retryable-write';
 import { invalidateTodayBriefCache } from './today-insights-llm';
 
 export async function aggregateWeeklyMetrics(
@@ -185,6 +186,20 @@ export async function generateWeeklyReview(
   const narratives = options?.narratives === true;
   if (!narratives) {
     const stored = await loadStoredWeeklyReview(userId, metrics.weekStartDate);
+    if (!stored) {
+      const proposal = generateDeterministicWeeklyReview(metricsJson);
+      if (proposal.proposedCalorieChange !== 0) {
+        await query(
+          `INSERT INTO weekly_reviews (user_id, week_start_date, metrics_json, summary_text, adjustments_json)
+           VALUES ($1, $2, $3, $4, $5) ON CONFLICT (user_id, week_start_date) DO NOTHING`,
+          [userId, metrics.weekStartDate, JSON.stringify(metricsJson), proposal.summary, JSON.stringify(proposal)]
+        );
+        const saved = await loadStoredWeeklyReview(userId, metrics.weekStartDate);
+        if (saved?.narrative) {
+          return { id: saved.id, metrics: metricsJson, narrative: saved.narrative, approvedAt: saved.approvedAt };
+        }
+      }
+    }
     return {
       id: stored?.id,
       metrics: metricsJson,
@@ -193,7 +208,16 @@ export async function generateWeeklyReview(
     };
   }
 
+  const existing = await loadStoredWeeklyReview(userId, metrics.weekStartDate);
+  if (existing?.approvedAt && existing.narrative) {
+    return { id: existing.id, metrics: metricsJson, narrative: existing.narrative, approvedAt: existing.approvedAt };
+  }
+
   const narrative = await generateWeeklyReviewNarrative(metricsJson, userId);
+  if (!Number.isInteger(narrative.proposedCalorieChange) || Math.abs(narrative.proposedCalorieChange) > 150) {
+    narrative.proposedCalorieChange = 0;
+    narrative.adjustment = 'Keep current targets';
+  }
 
   const stored = await queryOne<{ id: string; approved_at: Date | null }>(
     `INSERT INTO weekly_reviews (user_id, week_start_date, metrics_json, summary_text, adjustments_json)
@@ -202,6 +226,7 @@ export async function generateWeeklyReview(
        metrics_json = EXCLUDED.metrics_json,
        summary_text = EXCLUDED.summary_text,
        adjustments_json = EXCLUDED.adjustments_json
+       WHERE weekly_reviews.approved_at IS NULL
      RETURNING id, approved_at`,
     [
       userId, metrics.weekStartDate, JSON.stringify(metricsJson), narrative.summary,
@@ -214,6 +239,7 @@ export async function generateWeeklyReview(
     ]
   );
 
+  if (!stored) return generateWeeklyReview(userId, start);
   await syncWeeklyThreadFromReview(userId, metrics.weekStartDate, narrative);
 
   return { id: stored?.id, metrics: metricsJson, narrative, approvedAt: stored?.approved_at ?? null };
@@ -224,62 +250,61 @@ export async function approveWeeklyAdjustments(
   weekStartDate: string,
   calorieChange: number
 ) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStartDate) || !Number.isInteger(calorieChange) || calorieChange === 0) {
-    throw new Error('A review week and a nonzero calorie adjustment are required.');
+  if (typeof weekStartDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(weekStartDate)
+      || !Number.isInteger(calorieChange) || calorieChange === 0 || Math.abs(calorieChange) > 150) {
+    throw new WriteRequestError('A saved review date and an adjustment within 150 kcal are required.', 400);
   }
   const today = await resolveAthleteLocalDate(userId);
-  const client = await getPool().connect();
-  try {
-    await client.query('BEGIN');
-    const claim = await client.query<{ approved_at: Date }>(
-      `INSERT INTO weekly_reviews (user_id, week_start_date, approved_at)
-       VALUES ($1, $2, NOW())
-       ON CONFLICT (user_id, week_start_date) DO UPDATE SET approved_at = EXCLUDED.approved_at
-         WHERE weekly_reviews.approved_at IS NULL
-       RETURNING approved_at`,
+  const result = await withTransaction(async () => {
+    const review = await queryOne<{
+      id: string;
+      adjustments_json: { proposedCalorieChange?: number } | null;
+      approved_at: Date | null;
+      approved_calories_kcal: number | null;
+    }>(
+      `SELECT id, adjustments_json, approved_at, approved_calories_kcal FROM weekly_reviews
+       WHERE user_id = $1 AND week_start_date = $2 FOR UPDATE`,
       [userId, weekStartDate]
     );
-    const approval = claim.rows[0];
-    if (!approval) {
-      const current = await client.query<{ base_calories_kcal: number; approved_at: Date }>(
-        `SELECT p.base_calories_kcal, r.approved_at
-         FROM weekly_reviews r
-         JOIN user_profile_constraints p ON p.user_id = r.user_id
-         WHERE r.user_id = $1 AND r.week_start_date = $2`,
-        [userId, weekStartDate]
-      );
-      const approved = current.rows[0];
-      if (!approved) throw new Error('Could not read the applied calorie target.');
-      await client.query('COMMIT');
-      return { newCalories: approved.base_calories_kcal, approvedAt: approved.approved_at };
+    const savedChange = review?.adjustments_json?.proposedCalorieChange;
+    if (!review || savedChange !== calorieChange) {
+      throw new WriteRequestError('This adjustment does not match a saved review. Refresh the weekly review and check the proposal.', 409);
+    }
+    if (review.approved_at) {
+      const current = review.approved_calories_kcal == null
+        ? await queryOne<{ base_calories_kcal: number }>(
+            'SELECT base_calories_kcal FROM user_profile_constraints WHERE user_id = $1', [userId]
+          )
+        : null;
+      const newCalories = review.approved_calories_kcal ?? current?.base_calories_kcal;
+      if (newCalories == null) throw new WriteRequestError('Could not read the applied calorie target.', 409);
+      return { newCalories, approvedAt: review.approved_at, applied: false };
     }
 
-    const result = await client.query<{ base_calories_kcal: number; base_protein_g: number }>(
+    const target = await queryOne<{ base_calories_kcal: number; base_protein_g: number }>(
       `UPDATE user_profile_constraints
        SET base_calories_kcal = base_calories_kcal + $2, updated_at = NOW()
        WHERE user_id = $1 AND base_calories_kcal > 0 AND base_calories_kcal + $2 > 0
        RETURNING base_calories_kcal, base_protein_g`,
-      [userId, calorieChange]
+      [userId, savedChange]
     );
-    const target = result.rows[0];
-    if (!target) throw new Error('Set a valid calorie target before applying an adjustment.');
+    if (!target) throw new WriteRequestError('Set a valid calorie target before applying an adjustment.', 409);
 
-    await client.query(
+    await query(
       `INSERT INTO planned_targets (user_id, effective_date, day_type, calories_kcal, protein_g, source, reason)
        VALUES ($1, $2, 'rest', $3, $4, 'weekly_review', 'Approved weekly adjustment')
        ON CONFLICT (user_id, effective_date, day_type) DO UPDATE
        SET calories_kcal = EXCLUDED.calories_kcal, source = 'weekly_review'`,
       [userId, today, target.base_calories_kcal, target.base_protein_g]
     );
-    await client.query('COMMIT');
-    invalidateTodayBriefCache(userId);
-    return { newCalories: target.base_calories_kcal, approvedAt: approval.approved_at };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+    const approval = await queryOne<{ approved_at: Date }>(
+      'UPDATE weekly_reviews SET approved_at = NOW(), approved_calories_kcal = $2 WHERE id = $1 RETURNING approved_at',
+      [review.id, target.base_calories_kcal]
+    );
+    return { newCalories: target.base_calories_kcal, approvedAt: approval!.approved_at, applied: true };
+  });
+  invalidateTodayBriefCache(userId);
+  return result;
 }
 
 function getWeekStart(date: Date): Date {
