@@ -152,7 +152,7 @@ export function ProfileTimeline({
             {summary.toTargetKg != null && (
               <div className="ptl-meta-item">
                 <dt>{toGoalLabel(summary.toTargetKg, targetWeightKg, currentWeightKg)}</dt>
-                <dd className={summary.toTargetKg <= 0 ? 'ptl-good' : undefined}>
+                <dd className={Math.abs(summary.toTargetKg) <= 0.05 ? 'ptl-good' : undefined}>
                   {formatToGoal(summary.toTargetKg, targetWeightKg, currentWeightKg)}
                 </dd>
               </div>
@@ -215,13 +215,12 @@ export function ProfileTimeline({
       )}
 
       <div className="ptl-toolbar">
-        <div className="ptl-segment" role="tablist" aria-label="Filter timeline">
+        <div className="ptl-segment" role="group" aria-label="Filter timeline">
           {filters.map((f) => (
             <button
               key={f.key}
               type="button"
-              role="tab"
-              aria-selected={filter === f.key}
+              aria-pressed={filter === f.key}
               className={`ptl-segment-btn${filter === f.key ? ' is-active' : ''}`}
               onClick={() => setFilter(f.key)}
             >
@@ -273,7 +272,7 @@ function SpotlightReview({ event }: { event: ProfileTimelineEvent }) {
           ))}
         </dl>
       )}
-      <Link to="/progress" className="ptl-spotlight-link">Read full review</Link>
+      <Link to="/progress#progress-review" className="ptl-spotlight-link">Go to weekly review</Link>
     </article>
   );
 }
@@ -308,11 +307,6 @@ function TimelineRow({ event }: { event: ProfileTimelineEvent }) {
         )}
       </div>
 
-      {event.type === 'weekly_review' && (
-        <Link to="/progress" className="ptl-row-go" aria-label="Open weekly review">
-          →
-        </Link>
-      )}
     </article>
   );
 }

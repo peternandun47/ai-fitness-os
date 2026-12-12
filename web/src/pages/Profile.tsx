@@ -1,35 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { api, type ProfileSnapshot, type ProfileUpdatePayload } from '../lib/api';
 import { ProfileChatPanel } from '../components/ProfileChatPanel';
 import { ProfilePhasePicker } from '../components/profile/ProfilePhasePicker';
 import { ProfileSection } from '../components/profile/ProfileSection';
 import { ProfileSummaryHero } from '../components/profile/ProfileSummaryHero';
-import { phaseLabel } from '../components/profile/profile-utils';
 import { Alert } from '../components/ui/Alert';
 import { LoadError } from '../components/ui/LoadError';
 import { Button } from '../components/ui/Button';
-import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
 import { Input, TextArea } from '../components/ui/Input';
 
-/** Profile save dirty state — weight is logged separately, not via Save changes. */
-function profileSaveFingerprint(form: ReturnType<typeof snapshotToForm>): string {
-  const { weightKg: _w, ...rest } = form;
-  return JSON.stringify(rest);
-}
-
 type ProfileForm = ReturnType<typeof snapshotToForm>;
-
-function savedFormFromFingerprint(fingerprint: string): ProfileForm | null {
-  try {
-    return JSON.parse(fingerprint) as ProfileForm;
-  } catch {
-    return null;
-  }
-}
-
-function fieldChanged(form: ProfileForm, saved: ProfileForm | null, key: keyof ProfileForm): boolean {
-  return saved == null || form[key] !== saved[key];
-}
+type Notice = { text: string; tone: 'success' | 'error' };
 
 function preserveEdits(next: ProfileForm, draft: ProfileForm, baseline: ProfileForm): ProfileForm {
   const edits = Object.entries(draft).filter(([key, value]) => value !== baseline[key as keyof ProfileForm]);
@@ -42,20 +24,12 @@ function normalizeDateInput(value: string | null | undefined): string {
   return match ? match[1] : '';
 }
 
-function formatWeightLoggedAt(iso: string | null): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
 function snapshotToForm(s: ProfileSnapshot) {
   return {
     name: s.user.name ?? '',
     sex: (s.user.sex as 'male' | 'female' | 'other') ?? 'male',
     birthDate: normalizeDateInput(s.user.birthDate),
     heightCm: s.user.heightCm != null ? String(s.user.heightCm) : '',
-    weightKg: s.body.weightKg != null ? String(s.body.weightKg) : '',
     phaseType: s.goals.phaseType ?? 'recomp',
     targetWeightKg: s.goals.targetWeightKg != null ? String(s.goals.targetWeightKg) : '',
     targetDate: normalizeDateInput(s.goals.targetDate),
@@ -70,7 +44,9 @@ function snapshotToForm(s: ProfileSnapshot) {
 
 export default function ProfilePage() {
   const [form, setForm] = useState(() => snapshotToForm(emptySnapshot()));
-  const [savedFingerprint, setSavedFingerprint] = useState(() => profileSaveFingerprint(snapshotToForm(emptySnapshot())));
+  const [saved, setSaved] = useState(form);
+  const [weightDraft, setWeightDraft] = useState('');
+  const [weightKg, setWeightKg] = useState<number | null>(null);
   const [injuries, setInjuries] = useState<Array<{ body_area: string; status: string; description: string }>>([]);
   const [weightLoggedAt, setWeightLoggedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,22 +54,28 @@ export default function ProfilePage() {
   const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [loggingWeight, setLoggingWeight] = useState(false);
-  const [msg, setMsg] = useState('');
-  const basicsRef = useRef<HTMLDivElement>(null);
-  const goalsRef = useRef<HTMLDivElement>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [weightNotice, setWeightNotice] = useState<Notice | null>(null);
+  const savingPlan = useRef(false);
+  const savingWeight = useRef(false);
+  const profileRevision = useRef(0);
+  const weightRevision = useRef(0);
 
-  const dirty = useMemo(
-    () => profileSaveFingerprint(form) !== savedFingerprint,
-    [form, savedFingerprint]
-  );
+  const dirty = Object.keys(form).some((key) => form[key as keyof ProfileForm] !== saved[key as keyof ProfileForm]);
 
   const loadProfile = useCallback(async (baseline?: ProfileForm | null) => {
+    const revision = ++profileRevision.current;
+    const weighInRevision = weightRevision.current;
     const p = await api.getProfile();
+    if (revision !== profileRevision.current) return;
     if (p.snapshot) {
       const next = snapshotToForm(p.snapshot);
       setForm((draft) => baseline ? preserveEdits(next, draft, baseline) : next);
-      setSavedFingerprint(profileSaveFingerprint(next));
-      setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
+      setSaved(next);
+      if (!savingWeight.current && weighInRevision === weightRevision.current) {
+        setWeightKg(p.snapshot.body.weightKg);
+        setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
+      }
       setInjuries(
         p.snapshot.injuries.map((i) => ({
           body_area: i.bodyArea,
@@ -112,104 +94,105 @@ export default function ProfilePage() {
       .finally(() => setLoading(false));
   }, [loadProfile, retry]);
 
+  useEffect(() => {
+    if (notice?.tone !== 'success') return;
+    const timeout = window.setTimeout(() => setNotice(null), 4500);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
+
   const setField = (key: keyof typeof form, value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
+    setNotice(null);
   };
 
-  const headerChips = useMemo(() => {
-    const chips: ReactNode[] = [<MetaChip key="phase">{phaseLabel(form.phaseType)}</MetaChip>];
-    if (form.weightKg) {
-      chips.push(<MetaChip key="weight">{form.weightKg} kg</MetaChip>);
-    }
-    if (form.targetWeightKg) {
-      const target = `${form.targetWeightKg} kg target`;
-      chips.push(
-        <MetaChip key="target">
-          {form.targetDate ? `${target} · ${form.targetDate}` : target}
-        </MetaChip>
-      );
-    }
-    return chips;
-  }, [form.phaseType, form.weightKg, form.targetWeightKg, form.targetDate]);
-
   const save = async () => {
-    if (saving || !dirty) return;
+    if (savingPlan.current || !dirty) return;
+    const changed = (key: keyof ProfileForm) => form[key] !== saved[key];
+    const numericFields = [
+      ['heightCm', 'Height', false, false], ['targetWeightKg', 'Target weight', false, false],
+      ['baseCalories', 'Base calories', true, false], ['baseProtein', 'Daily protein', true, false],
+      ['legDayBump', 'Leg-day addition', true, true],
+    ] as const;
+    const payload: ProfileUpdatePayload = {};
+    for (const [key, label, wholeNumber, allowZero] of numericFields) {
+      if (!changed(key)) continue;
+      const value = Number(form[key]);
+      if (!form[key].trim() || !Number.isFinite(value) || value < 0 || (!allowZero && value === 0)
+        || (wholeNumber && !Number.isSafeInteger(value))) {
+        const expected = wholeNumber ? 'a whole number' : 'a number';
+        setNotice({ text: `${label} must be ${expected} ${allowZero ? 'of zero or more' : 'greater than zero'}.`, tone: 'error' });
+        document.getElementById(`profile-${key}`)?.focus();
+        return;
+      }
+      payload[key] = value;
+    }
+    savingPlan.current = true;
     setSaving(true);
-    setMsg('');
-    const saved = savedFormFromFingerprint(savedFingerprint);
-    const preservedWeight = form.weightKg;
+    setNotice(null);
     try {
-      const payload: ProfileUpdatePayload = {};
-      if (fieldChanged(form, saved, 'name')) payload.name = form.name.trim() || undefined;
-      if (fieldChanged(form, saved, 'sex')) payload.sex = form.sex;
-      if (fieldChanged(form, saved, 'birthDate')) payload.birthDate = form.birthDate || undefined;
-      if (fieldChanged(form, saved, 'heightCm')) {
-        payload.heightCm = form.heightCm ? parseFloat(form.heightCm) : undefined;
+      if (changed('name')) payload.name = form.name.trim();
+      if (changed('sex')) payload.sex = form.sex;
+      if (changed('birthDate') && !form.birthDate) {
+        setNotice({ text: 'Enter a birth date.', tone: 'error' });
+        document.getElementById('profile-birthDate')?.focus();
+        return;
       }
-      if (fieldChanged(form, saved, 'phaseType')) payload.phaseType = form.phaseType;
-      if (fieldChanged(form, saved, 'targetWeightKg')) {
-        payload.targetWeightKg = form.targetWeightKg ? parseFloat(form.targetWeightKg) : undefined;
-      }
-      if (fieldChanged(form, saved, 'targetDate')) payload.targetDate = form.targetDate || null;
-      if (fieldChanged(form, saved, 'primaryGoalNotes')) {
-        payload.primaryGoalNotes = form.primaryGoalNotes.trim() || undefined;
-      }
-      if (fieldChanged(form, saved, 'strengthGoalNotes')) {
-        payload.strengthGoalNotes = form.strengthGoalNotes.trim() || undefined;
-      }
-      if (fieldChanged(form, saved, 'baseCalories')) {
-        payload.baseCalories = form.baseCalories ? parseInt(form.baseCalories, 10) : undefined;
-      }
-      if (fieldChanged(form, saved, 'baseProtein')) {
-        payload.baseProtein = form.baseProtein ? parseInt(form.baseProtein, 10) : undefined;
-      }
-      if (fieldChanged(form, saved, 'sports')) {
+      if (changed('birthDate')) payload.birthDate = form.birthDate;
+      if (changed('phaseType')) payload.phaseType = form.phaseType;
+      if (changed('targetDate')) payload.targetDate = form.targetDate || null;
+      if (changed('primaryGoalNotes')) payload.primaryGoalNotes = form.primaryGoalNotes.trim();
+      if (changed('strengthGoalNotes')) payload.strengthGoalNotes = form.strengthGoalNotes.trim();
+      if (changed('sports')) {
         payload.sports = form.sports
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
       }
       const res = await api.updateProfile(payload);
+      profileRevision.current++;
       const next = snapshotToForm(res.snapshot);
-      next.weightKg = preservedWeight;
-      if (payload.birthDate === undefined) next.birthDate = form.birthDate;
-      if (payload.targetDate === undefined) next.targetDate = form.targetDate;
       setForm((draft) => preserveEdits(next, draft, form));
-      setSavedFingerprint(profileSaveFingerprint(next));
-      setMsg('Profile saved.');
+      setSaved(next);
+      setNotice({ text: 'Plan saved.', tone: 'success' });
     } catch (e) {
-      setMsg(String(e));
+      setNotice({ text: e instanceof Error ? e.message : 'Could not save your plan.', tone: 'error' });
     } finally {
+      savingPlan.current = false;
       setSaving(false);
     }
   };
 
   const logWeightOnly = async () => {
-    if (loggingWeight) return;
-    const w = Number(form.weightKg);
+    if (savingWeight.current) return;
+    const w = Number(weightDraft);
     if (!Number.isFinite(w) || w <= 0) {
-      setMsg('Enter a valid weight in kg first.');
+      setWeightNotice({ text: 'Enter a valid weight in kg.', tone: 'error' });
       return;
     }
+    savingWeight.current = true;
     setLoggingWeight(true);
-    setMsg('');
+    setWeightNotice(null);
     try {
       await api.logBodyweight(w);
-      setMsg('Weight logged.');
+      weightRevision.current++;
+      setWeightKg(w);
+      setWeightDraft('');
+      setWeightNotice({ text: 'Weight logged.', tone: 'success' });
       await api.getProfile().then((p) => {
-        if (p.snapshot) setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
+        if (p.snapshot) {
+          setWeightKg(p.snapshot.body.weightKg);
+          setWeightLoggedAt(p.snapshot.body.weightLoggedAt);
+        }
       }).catch(() => {
-        setMsg('Weight logged. The last weigh-in date could not refresh.');
+        setWeightLoggedAt(null);
+        setWeightNotice({ text: 'Weight logged. The weigh-in date is temporarily unavailable.', tone: 'success' });
       });
     } catch (e) {
-      setMsg(String(e));
+      setWeightNotice({ text: e instanceof Error ? e.message : 'Could not log your weight.', tone: 'error' });
     } finally {
+      savingWeight.current = false;
       setLoggingWeight(false);
     }
-  };
-
-  const scrollTo = (ref: React.RefObject<HTMLDivElement | null>) => {
-    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   if (loadError) return <LoadError title="Could not load Profile" message={loadError} onRetry={() => {
@@ -224,7 +207,7 @@ export default function ProfilePage() {
         <div className="profile-page-ambient" aria-hidden />
         <PageHeader eyebrow="Profile" title="Loading…" />
         <div className="profile-hero-grid profile-hero-grid-loading" aria-hidden>
-          {Array.from({ length: 5 }).map((_, i) => (
+          {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="ui-skeleton profile-stat-card" />
           ))}
         </div>
@@ -247,47 +230,49 @@ export default function ProfilePage() {
       <div className="profile-page-ambient" aria-hidden />
       <PageHeader
         eyebrow="Profile"
-        title="Your athlete plan"
-        subtitle="Targets, body stats, and goals that power Today and Coach."
-        chips={headerChips}
+        title={saved.name ? `${saved.name.trim().split(/\s+/)[0]}’s plan` : 'Your athlete plan'}
         actions={
           <div className="profile-header-actions">
-            <HeaderLink to="/settings">Settings</HeaderLink>
-            <HeaderLink to="/progress">Progress</HeaderLink>
-            <button type="button" className="ui-btn ui-btn-primary" onClick={save} disabled={saving || !dirty}>
-              {saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}
-            </button>
+            <HeaderLink to="/progress">View progress ↗</HeaderLink>
           </div>
         }
       />
 
       <ProfileSummaryHero
-        phaseType={form.phaseType}
-        weightKg={form.weightKg}
-        targetWeightKg={form.targetWeightKg}
-        targetDate={form.targetDate}
-        baseCalories={form.baseCalories}
-        baseProtein={form.baseProtein}
+        phaseType={saved.phaseType}
+        weightKg={weightKg}
+        targetWeightKg={saved.targetWeightKg}
+        targetDate={saved.targetDate}
+        baseCalories={saved.baseCalories}
+        baseProtein={saved.baseProtein}
         weightLoggedAt={weightLoggedAt}
       />
 
       <nav className="profile-jump" aria-label="Profile sections">
-        <button type="button" className="profile-jump-btn" onClick={() => scrollTo(basicsRef)}>
-          Basics
-        </button>
-        <button type="button" className="profile-jump-btn" onClick={() => scrollTo(goalsRef)}>
-          Goals
-        </button>
+        <a className="profile-jump-btn" href="#weigh-in">Weigh-in</a>
+        <a className="profile-jump-btn" href="#profile-basics">About you</a>
+        <a className="profile-jump-btn" href="#profile-nutrition">Nutrition</a>
+        <a className="profile-jump-btn" href="#profile-goals">Goals</a>
+        <a className="profile-jump-btn" href="#profile-coach">Coach</a>
       </nav>
-
-      {msg && <Alert tone={msg.includes('saved') || msg.includes('logged') ? 'success' : 'error'}>{msg}</Alert>}
 
       <div className="profile-plan-grid">
         <div className="profile-plan-column">
-          <div ref={basicsRef} className="profile-panel-row">
+          <div className="profile-panel-row profile-basics-grid">
+            <ProfileSection id="weigh-in" title="Log a weigh-in" className="profile-section-panel profile-weigh-in">
+              <form className="profile-weight-row" onSubmit={(event) => { event.preventDefault(); void logWeightOnly(); }}>
+                <Input label="Weight (kg)" type="number" min="0.1" step="0.1" inputMode="decimal"
+                  placeholder={weightKg == null ? undefined : String(weightKg)}
+                  value={weightDraft} disabled={loggingWeight} onChange={(e) => setWeightDraft(e.target.value)} />
+                <Button type="submit" variant="primary" className="profile-weight-log-btn" disabled={loggingWeight || !weightDraft.trim()}>
+                  {loggingWeight ? 'Logging…' : 'Log weight'}
+                </Button>
+              </form>
+              {weightNotice && <Alert tone={weightNotice.tone}>{weightNotice.text}</Alert>}
+            </ProfileSection>
             <ProfileSection
+              id="profile-basics"
               title="About you"
-              description="Identity and body measurements used for targets and coaching context."
               className="profile-section-panel"
             >
               <div className="profile-fields profile-fields-2">
@@ -299,127 +284,107 @@ export default function ProfilePage() {
                 </SelectField>
                 <Input
                   label="Birth date"
+                  id="profile-birthDate"
                   type="date"
                   value={form.birthDate}
                   onChange={(e) => setField('birthDate', e.target.value)}
                 />
                 <Input
                   label="Height (cm)"
+                  id="profile-heightCm"
                   type="number"
+                  inputMode="decimal"
+                  step="any"
                   value={form.heightCm}
                   onChange={(e) => setField('heightCm', e.target.value)}
                 />
               </div>
-              <div className="profile-weight-card">
-                <div className="profile-weight-card-copy">
-                  <span className="profile-weight-card-label">Current weight</span>
-                  <p className="profile-weight-card-hint">
-                    Log weigh-ins here. Charts and history live on Progress.
-                  </p>
-                </div>
-                <div className="profile-weight-row">
-                  <Input
-                    label="Weight (kg)"
-                    type="number"
-                    step="0.1"
-                    value={form.weightKg}
-                    onChange={(e) => setField('weightKg', e.target.value)}
-                  />
-                  <Button
-                    type="button"
-                    variant="default"
-                    className="profile-weight-log-btn ui-btn-primary"
-                    onClick={logWeightOnly}
-                    disabled={loggingWeight}
-                  >
-                    {loggingWeight ? 'Logging…' : 'Log weight'}
-                  </Button>
-                </div>
-                {formatWeightLoggedAt(weightLoggedAt) && (
-                  <p className="profile-weight-logged">Last logged {formatWeightLoggedAt(weightLoggedAt)}</p>
-                )}
-              </div>
-            </ProfileSection>
-
-            <ProfileSection
-              title="Nutrition targets"
-              description="Daily eat targets shown on Today and used for deficit pacing."
-              accent="calories"
-              className="profile-section-panel"
-            >
-              <div className="profile-macro-grid">
-                <div className="profile-macro-field">
-                  <Input
-                    label="Base calories (kcal)"
-                    type="number"
-                    value={form.baseCalories}
-                    onChange={(e) => setField('baseCalories', e.target.value)}
-                  />
-                </div>
-                <div className="profile-macro-field profile-macro-field-protein">
-                  <Input
-                    label="Daily protein (g)"
-                    type="number"
-                    value={form.baseProtein}
-                    onChange={(e) => setField('baseProtein', e.target.value)}
-                  />
-                </div>
-              </div>
             </ProfileSection>
           </div>
 
-          <div ref={goalsRef}>
-            <ProfileSection
-              title="Goals & phase"
-              description="Phase sets coach tone. Target weight and date drive burn targets on Today."
-              accent="coach"
-              className="profile-section-panel profile-section-goals"
-            >
-              <ProfilePhasePicker value={form.phaseType} onChange={(v) => setField('phaseType', v)} />
-              <div className="profile-fields profile-fields-2 profile-fields-spaced">
+          <ProfileSection
+            id="profile-nutrition"
+            title="Nutrition targets"
+            description="Set the calorie and protein targets used on Today."
+            accent="calories"
+            className="profile-section-panel"
+          >
+            <div className="profile-macro-grid">
+              <div className="profile-macro-field">
                 <Input
-                  label="Target weight (kg)"
+                  label="Base calories (kcal)"
+                  id="profile-baseCalories"
                   type="number"
-                  step="0.1"
-                  value={form.targetWeightKg}
-                  onChange={(e) => setField('targetWeightKg', e.target.value)}
+                  value={form.baseCalories}
+                  onChange={(e) => setField('baseCalories', e.target.value)}
                 />
-                <Input
-                  label="Target date"
-                  type="date"
-                  value={form.targetDate}
-                  onChange={(e) => setField('targetDate', e.target.value)}
-                />
-                <div className="profile-field-wide">
-                  <TextArea
-                    label="Body composition goal"
-                    rows={3}
-                    value={form.primaryGoalNotes}
-                    onChange={(e) => setField('primaryGoalNotes', e.target.value)}
-                    placeholder="e.g. Recomp while keeping squat strength"
-                  />
-                </div>
-                <div className="profile-field-wide">
-                  <TextArea
-                    label="Strength goals"
-                    rows={3}
-                    value={form.strengthGoalNotes}
-                    onChange={(e) => setField('strengthGoalNotes', e.target.value)}
-                    placeholder="e.g. Squat 140kg, bench 100kg, 4× strength per week"
-                  />
-                </div>
-                <div className="profile-field-wide">
-                  <Input
-                    label="Sports & activities"
-                    value={form.sports}
-                    onChange={(e) => setField('sports', e.target.value)}
-                    placeholder="running, strength, pickleball"
-                    hint="Comma-separated. Helps coach tailor training and recovery advice."
-                  />
-                </div>
               </div>
-            </ProfileSection>
-          </div>
+              <div className="profile-macro-field profile-macro-field-protein">
+                <Input
+                  label="Daily protein (g)"
+                  id="profile-baseProtein"
+                  type="number"
+                  value={form.baseProtein}
+                  onChange={(e) => setField('baseProtein', e.target.value)}
+                />
+              </div>
+              <Input label="Leg-day addition (kcal)" id="profile-legDayBump" type="number" min="0"
+                value={form.legDayBump} onChange={(e) => setField('legDayBump', e.target.value)} />
+            </div>
+          </ProfileSection>
+
+          <ProfileSection
+            id="profile-goals"
+            title="Goals & phase"
+            description="Choose a phase and set the goal you’re working toward."
+            accent="coach"
+            className="profile-section-panel profile-section-goals"
+          >
+            <ProfilePhasePicker value={form.phaseType} onChange={(v) => setField('phaseType', v)} />
+            <div className="profile-fields profile-fields-2 profile-fields-spaced">
+              <Input
+                label="Target weight (kg)"
+                id="profile-targetWeightKg"
+                type="number"
+                step="0.1"
+                value={form.targetWeightKg}
+                onChange={(e) => setField('targetWeightKg', e.target.value)}
+              />
+              <Input
+                label="Target date"
+                type="date"
+                value={form.targetDate}
+                onChange={(e) => setField('targetDate', e.target.value)}
+              />
+              <div className="profile-field-wide">
+                <TextArea
+                  label="Body composition goal"
+                  rows={3}
+                  value={form.primaryGoalNotes}
+                  onChange={(e) => setField('primaryGoalNotes', e.target.value)}
+                  placeholder="e.g. Recomp while keeping squat strength"
+                />
+              </div>
+              <div className="profile-field-wide">
+                <TextArea
+                  label="Strength goals"
+                  rows={3}
+                  value={form.strengthGoalNotes}
+                  onChange={(e) => setField('strengthGoalNotes', e.target.value)}
+                  placeholder="e.g. Squat 140kg, bench 100kg, 4× strength per week"
+                />
+              </div>
+              <div className="profile-field-wide">
+                <Input
+                  label="Sports & activities"
+                  value={form.sports}
+                  onChange={(e) => setField('sports', e.target.value)}
+                  placeholder="running, strength, pickleball"
+                  hint="Comma-separated. Helps coach tailor training and recovery advice."
+                />
+              </div>
+            </div>
+          </ProfileSection>
 
           {injuries.length > 0 && (
             <ProfileSection
@@ -441,18 +406,25 @@ export default function ProfilePage() {
           )}
         </div>
 
-        <aside className="profile-coach-column">
-          <ProfileChatPanel onMemoryUpdate={() => void loadProfile(savedFormFromFingerprint(savedFingerprint))
-            .catch(() => setMsg('Could not refresh your profile after the Coach update.'))} />
+        <aside id="profile-coach" className="profile-coach-column">
+          <ProfileChatPanel onMemoryUpdate={() => void loadProfile(saved)
+            .catch(() => setNotice({ text: 'Could not refresh your profile after the Coach update.', tone: 'error' }))} />
         </aside>
       </div>
 
-      {dirty && (
-        <div className="profile-save-bar" role="status">
-          <span>Unsaved changes</span>
-          <button type="button" className="ui-btn ui-btn-primary" onClick={save} disabled={saving}>
-            {saving ? 'Saving…' : 'Save changes'}
-          </button>
+      {(dirty || notice) && (
+        <div className="profile-save-bar">
+          <span role={notice?.tone === 'error' ? 'alert' : 'status'}>
+            {notice?.tone === 'error' ? notice.text : dirty ? 'Unsaved plan changes' : notice?.text}
+          </span>
+          {dirty && (
+            <div className="profile-save-actions">
+              <button type="button" className="ui-btn" onClick={() => { setForm(saved); setNotice(null); }} disabled={saving}>Discard edits</button>
+              <button type="button" className="ui-btn ui-btn-primary" onClick={save} disabled={saving}>
+                {saving ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

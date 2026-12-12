@@ -381,7 +381,6 @@
   letter-spacing: -0.04em;
 }
 
-.daily-overview .tod-tri-grid { gap: 0.9rem; }
 .daily-page .tod-brief { background: var(--surface); border-color: var(--border); }
 .daily-energy .hero-energy { margin-inline: 0; }
 
@@ -419,21 +418,6 @@
   .daily-date, .daily-day-type { font-size: 0.73rem; }
   .daily-source { font-size: 0.65rem; }
   .daily-hero { border-radius: 16px; }
-
-  .daily-overview .tod-tri-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    width: 100%;
-    margin: 0;
-    padding: 0;
-    overflow: visible;
-  }
-
-  .daily-overview .tod-tri-grid > * {
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-  }
 
   .log-anchor { scroll-margin-top: calc(var(--mobile-header-h) + env(safe-area-inset-top, 0px) + 0.75rem); }
 }

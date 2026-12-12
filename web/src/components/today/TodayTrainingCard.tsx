@@ -1,246 +1,112 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { HrZonesBucketSummary, TodayActivity, TodayResponse, TrainingActivityDetail } from '../../lib/api';
-
 import { formatStrain, toNum } from '../../lib/format';
-
 import { IconActivity, IconLift, IconRun } from '../Icons';
-
 import { Panel } from '../ui/Panel';
-
 import { ActivityRow } from '../training/ActivityRow';
 import { formatActivityTime } from '../training/utils';
-
+import { TodayOverviewDetails } from './TodayOverviewDetails';
 import { TodaySyncBanner } from './TodaySyncBanner';
 
-
-
 export function TodayTrainingCard({
-
   training,
-
   load,
-
   workoutRecommendation,
-
   strainMax,
-
   whoopConnected,
-
   stravaConnected,
-
   syncing = false,
-
 }: {
-
   training: TodayResponse['training'];
-
   load: TodayResponse['load'];
-
   workoutRecommendation: string;
-
   strainMax: number;
-
   whoopConnected: boolean;
-
   stravaConnected: boolean;
-
   syncing?: boolean;
-
 }) {
-
-  const strainN = toNum(load.strain7dAvg);
-  const stravaSyncing = syncing && stravaConnected && training.todayActivities.length === 0;
-
-  const hasToday = training.todayActivities.length > 0;
-
-
+  const strain = toNum(load.strainToday);
+  const averageStrain = toNum(load.strain7dAvg);
+  const sessionCount = training.todayActivities.length;
+  const hasWearables = whoopConnected || stravaConnected;
+  const syncingSessions = syncing && hasWearables && sessionCount === 0;
+  const hasLoadDetails = hasWearables || averageStrain != null || load.activeCalories != null ||
+    load.weeklyCardioMinutes > 0 || load.weeklyRunKm > 0 || load.weeklyRideKm > 0;
 
   return (
-
-    <Panel
-
-      title="Training"
-
-      action="/workout#log-workout"
-
-      actionLabel="Log session"
-
-      accent="strain"
-
-      className="tod-tri-panel tod-tri-training"
-
-    >
-
-      {stravaSyncing ? <TodaySyncBanner label="Syncing Strava activities…" /> : null}
-
-      <div className="tod-panel-hero-metrics tod-panel-hero-metrics-training">
-
-        <div className={`tod-panel-hero-metric tod-strain-tone-${strainToneKey(strainN, strainMax)}`}>
-
-          <span className="tod-panel-hero-label">7-day average strain</span>
-
-          <span className="tod-panel-hero-value">
-
-            {strainN != null ? formatStrain(strainN) : '-'}
-
-          </span>
-
-          <span className="tod-panel-hero-unit">
-
-            {strainN != null ? `/ ${strainMax}` : whoopConnected ? '' : 'Connect WHOOP'}
-
-          </span>
-
+    <Panel title="Training" headingLevel={3} action="/workout#log-workout" actionLabel="Log workout"
+      accent="strain" className="tod-tri-panel tod-tri-training">
+      <dl className="tod-overview-stats">
+        <div>
+          <dt>Sessions today</dt>
+          <dd>{sessionCount}</dd>
         </div>
-
-        <HrZonesHeroMetric zones={load.hrZones} whoopConnected={whoopConnected} />
-
-      </div>
-
-
-
-      <div className="tod-macro-chips">
-
-        {load.weeklyCardioMinutes > 0 && (
-          <span className="tod-macro-chip">
-            Cardio <strong>{load.weeklyCardioMinutes.toLocaleString()} min</strong>
-            {load.weeklyCardioGoalMinutes > 0 && (
-              <span className="tod-macro-chip-sub">
-                {cardioBaselineDelta(load.weeklyCardioMinutes, load.weeklyCardioGoalMinutes)}
-              </span>
-            )}
-          </span>
+        {(whoopConnected || strain != null) && (
+          <div>
+            <dt>Today’s strain</dt>
+            <dd>{strain == null ? '—' : <>{formatStrain(strain)} <small>/ {strainMax}</small></>}</dd>
+          </div>
         )}
-
-        {load.weeklyRunKm > 0 && (
-
-          <span className="tod-macro-chip">
-
-            Run <strong>{load.weeklyRunKm} km</strong>
-
-          </span>
-
-        )}
-
-        {load.weeklyRideKm > 0 && (
-
-          <span className="tod-macro-chip">
-
-            Ride <strong>{load.weeklyRideKm} km</strong>
-
-          </span>
-
-        )}
-
-        {load.activeCalories != null && (
-
-          <span className="tod-macro-chip">
-
-            Active <strong>{Math.round(load.activeCalories)}</strong> kcal
-
-          </span>
-
-        )}
-
-        {load.activeCalorieReference != null && (
-
-          <span className="tod-macro-chip tod-macro-chip-muted">
-
-            vs ~{Math.round(load.activeCalorieReference)} expected
-
-          </span>
-
-        )}
-
-      </div>
-
-
-
+      </dl>
       <div className="tod-train-plan">
-
-        <span className="tod-train-plan-label">Today&apos;s plan</span>
-
+        <span className="tod-train-plan-label">Today’s plan</span>
         <p className="tod-train-plan-text">{workoutRecommendation}</p>
-
       </div>
 
+      {sessionCount > 0 ? (
+        <TodayOverviewDetails label={`View ${sessionCount} ${sessionCount === 1 ? 'session' : 'sessions'}`}>
+          <ActivitySection activities={training.todayActivities} detailed={training.todayActivitiesDetailed} />
+        </TodayOverviewDetails>
+      ) : syncingSessions ? (
+        <TodaySyncBanner label="Syncing activity…" />
+      ) : <p className="tod-overview-message">No sessions logged yet today.</p>}
 
-
-      {hasToday ? (
-
-        <div className="tod-train-feed">
-
-          <ActivitySection
-            activities={training.todayActivities}
-            detailed={training.todayActivitiesDetailed}
-          />
-
-          <Link to="/workout/history" className="tod-panel-foot-link">
-
-            Training history →
-
-          </Link>
-
-          {(whoopConnected || stravaConnected) && (
-
-            <Link to="/running" className="tod-panel-foot-link">
-
-              Running dashboard →
-
-            </Link>
-
-          )}
-
-        </div>
-
-      ) : (
-
-        <div className="tod-panel-empty">
-
-          <p>
-
-            No sessions logged today.
-
-            {whoopConnected || stravaConnected
-
-              ? ' Your wearables are connected. Sync if you trained today.'
-
-              : ' Log a workout or connect WHOOP / Strava to auto-import.'}
-
-          </p>
-
-          <div className="tod-train-empty-actions">
-
-            <Link to="/workout" className="ui-inline-link ui-empty-cta">
-
-              Log session →
-
-            </Link>
-
-            {!whoopConnected && !stravaConnected && (
-
-              <Link to="/settings" className="ui-inline-link">
-
-                Connect wearables
-
-              </Link>
-
-            )}
-
+      {hasLoadDetails && (
+        <TodayOverviewDetails label="Weekly load and heart-rate zones">
+          <div className="tod-panel-hero-metrics tod-panel-hero-metrics-training">
+            <div className={`tod-panel-hero-metric tod-strain-tone-${strainToneKey(averageStrain, strainMax)}`}>
+              <span className="tod-panel-hero-label">7-day average strain</span>
+              <span className="tod-panel-hero-value">
+                {averageStrain == null ? '—' : formatStrain(averageStrain)}
+              </span>
+              <span className="tod-panel-hero-unit">
+                {averageStrain != null ? `/ ${strainMax}` : whoopConnected ? '' : 'Connect WHOOP'}
+              </span>
+            </div>
+            <HrZonesHeroMetric zones={load.hrZones} whoopConnected={whoopConnected} />
           </div>
 
-        </div>
-
+          <div className="tod-macro-chips">
+            {load.weeklyCardioMinutes > 0 && (
+              <span className="tod-macro-chip">
+                Cardio <strong>{load.weeklyCardioMinutes.toLocaleString()} min</strong>
+                {load.weeklyCardioGoalMinutes > 0 && (
+                  <span className="tod-macro-chip-sub">
+                    {cardioBaselineDelta(load.weeklyCardioMinutes, load.weeklyCardioGoalMinutes)}
+                  </span>
+                )}
+              </span>
+            )}
+            {load.weeklyRunKm > 0 && <span className="tod-macro-chip">Run <strong>{load.weeklyRunKm} km</strong></span>}
+            {load.weeklyRideKm > 0 && <span className="tod-macro-chip">Ride <strong>{load.weeklyRideKm} km</strong></span>}
+            {load.activeCalories != null && (
+              <span className="tod-macro-chip">Active <strong>{Math.round(load.activeCalories)}</strong> kcal</span>
+            )}
+            {load.activeCalorieReference != null && (
+              <span className="tod-macro-chip tod-macro-chip-muted">vs ~{Math.round(load.activeCalorieReference)} expected</span>
+            )}
+          </div>
+        </TodayOverviewDetails>
       )}
 
+      <div className="tod-overview-links">
+        <Link to="/workout/history" className="tod-panel-foot-link">Training history <span aria-hidden>→</span></Link>
+        {hasWearables && <Link to="/running" className="tod-panel-foot-link">Running dashboard <span aria-hidden>→</span></Link>}
+      </div>
     </Panel>
-
   );
-
 }
-
-
 
 function ActivitySection({
   activities,
@@ -518,5 +384,3 @@ function hrZonesTone(zones: TodayResponse['load']['hrZones']): string {
   if (hardMin >= 12) return 'mid';
   return 'low';
 }
-
-

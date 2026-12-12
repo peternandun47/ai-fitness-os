@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { PROFILE_PHASES } from './profile-utils';
 
 export function ProfilePhasePicker({
@@ -7,22 +8,21 @@ export function ProfilePhasePicker({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const name = useId();
   return (
     <div className="profile-phase-grid" role="radiogroup" aria-label="Training phase">
       {PROFILE_PHASES.map((phase) => {
         const active = value === phase.value;
         return (
-          <button
+          <label
             key={phase.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
             className={`profile-phase-card${active ? ' is-active' : ''}`}
-            onClick={() => onChange(phase.value)}
           >
+            <input className="sr-only" type="radio" name={name} checked={active}
+              onChange={() => onChange(phase.value)} />
             <span className="profile-phase-card-label">{phase.label}</span>
             <span className="profile-phase-card-hint">{phase.hint}</span>
-          </button>
+          </label>
         );
       })}
     </div>

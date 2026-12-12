@@ -136,13 +136,10 @@ export default function TodayPage() {
   });
   const { activeDate: activeWhoopDay, sleepStages: selectedSleepStages, showSleepEmpty } =
     whoopDayView;
-  const sleepDateLabel = (() => {
-    const s = String(activeWhoopDay);
-    return `${s.slice(5, 7)}/${s.slice(8, 10)}`;
-  })();
-  const footerSleepHours =
-    whoopDayView.footerSleepHours ??
-    (activeWhoopDay === data.date ? data.readiness.sleepHours ?? data.wearable.sleepHours ?? null : null);
+  const sleepDateLabel = new Date(`${activeWhoopDay}T12:00:00`).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
 
   return (
     <div className="trn-page tod-page daily-page">
@@ -159,9 +156,6 @@ export default function TodayPage() {
       </nav>
       <TodayHero data={data} syncing={syncing} />
 
-      <TodayBrief data={data} briefLoading={briefLoading} onLoadAiBrief={loadAiBrief} />
-      {briefError && <Alert tone="error">{briefError}</Alert>}
-
       <section className="daily-overview" aria-labelledby="daily-overview-title">
         <h2 id="daily-overview-title">Today’s overview</h2>
         <div className="tod-tri-grid">
@@ -174,7 +168,6 @@ export default function TodayPage() {
             selectedSleepStages={selectedSleepStages}
             showSleepEmpty={showSleepEmpty}
             sleepDateLabel={sleepDateLabel}
-            footerSleepHours={footerSleepHours}
             syncing={syncing}
           />
           <TodayTrainingCard
@@ -188,6 +181,9 @@ export default function TodayPage() {
           />
         </div>
       </section>
+
+      <TodayBrief data={data} briefLoading={briefLoading} onLoadAiBrief={loadAiBrief} />
+      {briefError && <Alert tone="error">{briefError}</Alert>}
 
       <Panel title="Energy balance" className="daily-energy">
         <EnergyBalanceBar balance={data.energyBalance} burn={data.calorieBurn} />

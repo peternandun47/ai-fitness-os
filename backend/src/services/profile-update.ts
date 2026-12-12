@@ -1,4 +1,4 @@
-import { query, queryOne } from '../db/client';
+import { query, queryOne, withTransaction } from '../db/client';
 import { logBodyweight, resolveLatestWeightEntry, resolveLatestWeightKg } from './ledger';
 import { resolveAthleteLocalDate } from '../utils/athlete-date';
 import { parseCalendarDate } from '../utils/dates';
@@ -154,6 +154,16 @@ export function formatProfileForLlm(snapshot: ProfileSnapshot): string {
 }
 
 export async function updateUserProfile(userId: string, input: ProfileUpdateInput) {
+  const snapshot = await withTransaction(async () => {
+    await query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    await persistProfileUpdate(userId, input);
+    return loadProfileSnapshot(userId);
+  });
+  invalidateTodayBriefCache(userId);
+  return snapshot;
+}
+
+async function persistProfileUpdate(userId: string, input: ProfileUpdateInput) {
   if (input.name != null || input.sex != null || input.birthDate != null || input.heightCm != null) {
     await query(
       `UPDATE users SET
@@ -192,8 +202,16 @@ export async function updateUserProfile(userId: string, input: ProfileUpdateInpu
     input.primaryGoalNotes != null ||
     input.strengthGoalNotes != null
   ) {
-    const existing = await queryOne<{ id: string; phase_type: string }>(
-      'SELECT id, phase_type FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1',
+    const existing = await queryOne<{
+      id: string;
+      phase_type: string;
+      target_weight_kg: string | null;
+      target_date: string | null;
+      primary_goal_notes: string | null;
+      strength_goal_notes: string | null;
+    }>(
+      `SELECT id, phase_type, target_weight_kg, end_date::text AS target_date, primary_goal_notes, strength_goal_notes
+       FROM goals_phases WHERE user_id = $1 AND is_active = true LIMIT 1`,
       [userId]
     );
 
@@ -211,10 +229,10 @@ export async function updateUserProfile(userId: string, input: ProfileUpdateInpu
         [
           userId,
           input.phaseType,
-          input.targetWeightKg ?? null,
-          input.targetDate ?? null,
-          input.primaryGoalNotes ?? null,
-          input.strengthGoalNotes ?? null,
+          input.targetWeightKg ?? existing.target_weight_kg,
+          input.targetDate === undefined ? existing.target_date : input.targetDate,
+          input.primaryGoalNotes ?? existing.primary_goal_notes,
+          input.strengthGoalNotes ?? existing.strength_goal_notes,
         ]
       );
     } else if (existing) {
@@ -262,7 +280,4 @@ export async function updateUserProfile(userId: string, input: ProfileUpdateInpu
     }
   }
 
-  invalidateTodayBriefCache(userId);
-
-  return loadProfileSnapshot(userId);
 }

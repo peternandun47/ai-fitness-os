@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  api,
-  type ProfileTimelineResponse,
-  type WeeklyReviewResponse,
-} from '../lib/api';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, type ProfileTimelineResponse, type WeeklyReviewResponse } from '../lib/api';
 import { ProfileTimeline } from '../components/ProfileTimeline';
 import { ProgressInsightsPanel } from '../components/progress/ProgressInsightsPanel';
 import { ProgressSummaryHero } from '../components/progress/ProgressSummaryHero';
@@ -11,237 +8,164 @@ import { ProgressWeekReview } from '../components/progress/ProgressWeekReview';
 import { ProgressWeightCard } from '../components/progress/ProgressWeightCard';
 import { Alert } from '../components/ui/Alert';
 import { LoadError } from '../components/ui/LoadError';
-import { HeaderLink, MetaChip, PageHeader } from '../components/ui/PageHeader';
+import { HeaderLink, PageHeader } from '../components/ui/PageHeader';
+import { useFocusOnHash } from '../hooks/useFocusOnHash';
 
-function metricNum(metrics: WeeklyReviewResponse['metrics'], key: string): number | null {
-  const v = metrics[key];
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
-}
+type Notice = { tone: 'success' | 'error'; text: string };
 
 export default function ProgressPage() {
   const [review, setReview] = useState<WeeklyReviewResponse | null>(null);
   const [timeline, setTimeline] = useState<ProfileTimelineResponse | null>(null);
-  const [currentWeightKg, setCurrentWeightKg] = useState<number | null>(null);
-  const [weightLoggedAt, setWeightLoggedAt] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [narrativeLoading, setNarrativeLoading] = useState(false);
-  const [loggingWeight, setLoggingWeight] = useState(false);
-  const [approving, setApproving] = useState(false);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
+  const [timelineLoading, setTimelineLoading] = useState(true);
+  const [timelineError, setTimelineError] = useState(false);
+  const [reviewLoading, setReviewLoading] = useState(true);
+  const [reviewError, setReviewError] = useState(false);
+  const [action, setAction] = useState<'weigh-in' | 'narrative' | 'approve' | null>(null);
   const [weight, setWeight] = useState('');
-  const [msg, setMsg] = useState('');
-  const [msgTone, setMsgTone] = useState<'success' | 'error'>('success');
+  const [weightNotice, setWeightNotice] = useState<Notice | null>(null);
+  const [coachNotice, setCoachNotice] = useState<Notice | null>(null);
 
-  const loadReview = useCallback(async (opts?: { narratives?: boolean }) => {
-    return api.getWeeklyReview(opts);
+  const refreshTimeline = useCallback(async () => {
+    setTimelineLoading(true);
+    setTimelineError(false);
+    try {
+      setTimeline(await api.getProfileTimeline());
+    } catch {
+      setTimelineError(true);
+    } finally {
+      setTimelineLoading(false);
+    }
   }, []);
 
-  const loadContext = useCallback(async () => {
-    const [reviewData, timelineData, profileData] = await Promise.all([
-      loadReview(),
-      api.getProfileTimeline(),
-      api.getProfile(),
-    ]);
-    setReview(reviewData);
-    setTimeline(timelineData);
-    if (profileData.snapshot) {
-      setCurrentWeightKg(profileData.snapshot.body.weightKg);
-      setWeightLoggedAt(profileData.snapshot.body.weightLoggedAt);
+  const refreshReview = useCallback(async () => {
+    setReviewLoading(true);
+    setReviewError(false);
+    try {
+      setReview(await api.getWeeklyReview());
+    } catch {
+      setReviewError(true);
+    } finally {
+      setReviewLoading(false);
     }
-  }, [loadReview]);
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    void refreshTimeline();
+    void refreshReview();
+  }, [refreshTimeline, refreshReview]);
 
-    void (async () => {
-      setLoading(true);
-      setError('');
-      try {
-        await loadContext();
-      } catch (e) {
-        if (!cancelled) setError(String(e));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+  useFocusOnHash('progress-weigh-in', true);
+  useFocusOnHash('progress-review', !!review);
+  useFocusOnHash('progress-history', !!timeline);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [loadContext, retry]);
-
-  const loadAiNarrative = async () => {
-    setNarrativeLoading(true);
+  const logWeight = async () => {
+    if (action || timelineLoading || reviewLoading) return;
+    const kg = Number(weight);
+    if (!Number.isFinite(kg) || kg <= 0) {
+      setWeightNotice({ tone: 'error', text: 'Enter a weight greater than zero.' });
+      return;
+    }
+    setAction('weigh-in');
+    setWeightNotice(null);
     try {
-      setReview(await loadReview({ narratives: true }));
-    } catch {
-      setMsgTone('error');
-      setMsg('Could not enhance the weekly review. Try again.');
+      await api.logBodyweight(kg);
+      setWeight('');
+      setWeightNotice({ tone: 'success', text: `Saved ${kg.toLocaleString()} kg.` });
+      await Promise.all([refreshTimeline(), refreshReview()]);
+    } catch (error) {
+      setWeightNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Could not save your weigh-in.' });
     } finally {
-      setNarrativeLoading(false);
+      setAction(null);
     }
   };
 
-  const logWeight = async () => {
-    if (loggingWeight) return;
-    const w = Number(weight);
-    if (!Number.isFinite(w) || w <= 0) {
-      setMsgTone('error');
-      setMsg('Enter a valid weight in kg.');
-      return;
-    }
-    setLoggingWeight(true);
-    setMsg('');
+  const loadAiNarrative = async () => {
+    if (action || reviewLoading || reviewError) return;
+    setAction('narrative');
+    setCoachNotice(null);
     try {
-      await api.logBodyweight(w);
-      setWeight('');
-      setMsgTone('success');
-      setMsg('Weight logged.');
-      await loadContext().catch(() => {
-        setError('Your weight was saved. The dashboard could not refresh.');
-      });
-    } catch (e) {
-      setMsgTone('error');
-      setMsg(String(e));
+      setReview(await api.getWeeklyReview({ narratives: true }));
+    } catch {
+      setCoachNotice({ tone: 'error', text: 'Could not generate the AI weekly review. Try again.' });
     } finally {
-      setLoggingWeight(false);
+      setAction(null);
     }
   };
 
   const approve = async () => {
-    if (!review?.metrics.weekStartDate || review.approvedAt || approving) return;
-    setApproving(true);
-    setMsg('');
+    if (!review?.metrics.weekStartDate || review.approvedAt || action || reviewLoading || reviewError || timelineLoading) return;
+    setAction('approve');
+    setCoachNotice(null);
     try {
-      const result = await api.approveWeeklyReview(
-        review.metrics.weekStartDate,
-        review.narrative.proposedCalorieChange
-      );
-      setReview((current) => current && current.metrics.weekStartDate === review.metrics.weekStartDate
-        ? { ...current, approvedAt: result.approvedAt }
-        : current);
-      setMsgTone('success');
-      setMsg(`Calorie target updated to ${result.newCalories.toLocaleString()} kcal.`);
-      await api.getProfileTimeline().then(setTimeline).catch(() => {
-        setError('Your targets were saved. The timeline could not refresh.');
+      const result = await api.approveWeeklyReview(review.metrics.weekStartDate, review.narrative.proposedCalorieChange);
+      setReview({
+        ...review,
+        approvedAt: result.approvedAt,
+        metrics: { ...review.metrics, calorieTargetAvg: result.newCalories },
       });
-    } catch (e) {
-      setMsgTone('error');
-      setMsg(String(e));
+      setCoachNotice({ tone: 'success', text: `Base calorie target updated to ${result.newCalories.toLocaleString()} kcal/day.` });
+      await refreshTimeline();
+    } catch (error) {
+      setCoachNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Could not apply the calorie change.' });
     } finally {
-      setApproving(false);
+      setAction(null);
     }
   };
 
-  const recentLogs = useMemo(() => {
-    if (!timeline?.weightSeries?.length) return [];
-    return [...timeline.weightSeries].reverse().slice(0, 5);
-  }, [timeline]);
-
-  const headerChips = useMemo(() => {
-    const chips = [];
-    if (timeline?.summary.weeksTracked) {
-      chips.push(
-        <MetaChip key="weeks">{timeline.summary.weeksTracked} weeks tracked</MetaChip>
-      );
-    }
-    if (timeline?.summary.weightDays) {
-      chips.push(
-        <MetaChip key="weigh-ins">{timeline.summary.weightDays} weigh-ins</MetaChip>
-      );
-    }
-    return chips;
-  }, [timeline]);
-
-  const metrics = review?.metrics;
-
-  const retryLoad = () => setRetry((n) => n + 1);
-  if (error && !review) return <LoadError title="Could not load Progress" message={error} onRetry={retryLoad} />;
-
-  if (loading && !review) {
-    return (
-      <div className="ui-page progress-page">
-        <div className="progress-page-ambient" aria-hidden />
-        <PageHeader eyebrow="Progress" title="Loading…" />
-        <div className="progress-hero-grid progress-hero-grid-loading" aria-hidden>
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="ui-skeleton progress-stat-card" />
-          ))}
-        </div>
-        <div className="progress-layout">
-          <div className="ui-skeleton progress-skeleton-panel" />
-          <div className="ui-skeleton progress-skeleton-panel" />
-        </div>
-        <div className="ui-skeleton progress-timeline-skeleton" aria-hidden />
-      </div>
-    );
-  }
+  const recentLogs = timeline?.weightSeries.slice(-5).reverse() ?? [];
+  const coachDisabled = !!action || reviewLoading || reviewError;
 
   return (
     <div className="ui-page progress-page">
-      <div className="progress-page-ambient" aria-hidden />
+      <PageHeader eyebrow="Your ledger" title="Progress" actions={<HeaderLink to="/profile">Edit profile</HeaderLink>} />
 
-      <PageHeader
-        eyebrow="Progress"
-        title="Weekly check-in"
-        subtitle="Weight trends, nutrition adherence, and coach adjustments from your ledger."
-        chips={headerChips}
-        actions={
-          <div className="progress-header-actions">
-            <HeaderLink to="/profile">Edit profile</HeaderLink>
-            <HeaderLink to="/chat">Ask coach</HeaderLink>
-          </div>
-        }
-      />
+      <nav className="progress-jump-links" aria-label="Progress sections">
+        <Link to="#progress-weigh-in">Log weigh-in</Link>
+        <Link to="#progress-review">Weekly review</Link>
+        <Link to="#progress-history">Timeline</Link>
+      </nav>
 
-      <ProgressSummaryHero
-        currentWeightKg={currentWeightKg ?? timeline?.currentWeightKg ?? null}
-        weightLoggedAt={weightLoggedAt}
-        weightDeltaKg={metrics ? metricNum(metrics, 'weightDeltaKg') : null}
-        proteinHitRate={metrics ? metricNum(metrics, 'proteinHitRate') : null}
-        proteinHitDays={metrics ? metricNum(metrics, 'proteinHitDays') : null}
-        weeklyCalorieAvg={metrics ? metricNum(metrics, 'weeklyCalorieAvg') : null}
-        calorieTargetAvg={metrics ? metricNum(metrics, 'calorieTargetAvg') : null}
-        toTargetKg={timeline?.summary.toTargetKg ?? null}
-        progressPct={timeline?.summary.progressPct ?? null}
-      />
-
-      {error && <LoadError title="Showing your last update" message={error} onRetry={retryLoad} />}
-      {msg && <Alert tone={msgTone}>{msg}</Alert>}
-
-      <div className="progress-layout">
-        <div className="progress-main-column">
-          {review && (
-            <ProgressWeekReview
-              review={review}
-              narrativeLoading={narrativeLoading}
-              onLoadAi={() => void loadAiNarrative()}
-            />
-          )}
-          {review && (
-            <ProgressInsightsPanel review={review} onApprove={() => void approve()} approving={approving} />
+      <div className="progress-overview">
+        <div className="progress-trend-column">
+          {timeline && <ProgressSummaryHero timeline={timeline} />}
+          {timelineLoading && !timeline && <div className="ui-skeleton progress-timeline-skeleton" role="status" aria-label="Loading weight trend" />}
+          {timelineError && (
+            <LoadError title={timeline ? 'Showing the last synced trend' : 'Weight trend unavailable'}
+              message="Your timeline could not load." onRetry={() => void refreshTimeline()} />
           )}
         </div>
-
-        <aside className="progress-side-column">
-          <section className="progress-side-panel">
-            <ProgressWeightCard
-              weight={weight}
-              onWeightChange={setWeight}
-              onLog={() => void logWeight()}
-              logging={loggingWeight}
-              recentLogs={recentLogs}
-            />
-          </section>
-        </aside>
+        <ProgressWeightCard
+          weight={weight}
+          onWeightChange={setWeight}
+          onLog={() => void logWeight()}
+          logging={action === 'weigh-in'}
+          disabled={!!action || timelineLoading || reviewLoading}
+          latestWeight={timeline?.currentWeightKg ?? null}
+          recentLogs={recentLogs}
+          notice={weightNotice}
+        />
       </div>
 
-      {timeline && (
-        <div className="progress-timeline-wrap">
-          <ProfileTimeline data={timeline} headerAction={{ to: '/profile', label: 'Edit profile' }} />
-        </div>
-      )}
+      <section className="progress-section" id="progress-review" tabIndex={-1} aria-labelledby="progress-review-title">
+        <h2 id="progress-review-title">Weekly review</h2>
+        {reviewLoading && !review && <div className="ui-skeleton progress-skeleton-panel" role="status" aria-label="Loading weekly review" />}
+        {reviewError && (
+          <LoadError title={review ? 'Showing the last weekly review' : 'Weekly review unavailable'}
+            message="Your review could not load." onRetry={() => void refreshReview()} />
+        )}
+        {review && (
+          <div className="progress-review-grid">
+            <ProgressWeekReview review={review} narrativeLoading={action === 'narrative'} disabled={coachDisabled} onLoadAi={() => void loadAiNarrative()} />
+            <ProgressInsightsPanel review={review} onApprove={() => void approve()} approving={action === 'approve'} disabled={coachDisabled || timelineLoading} />
+          </div>
+        )}
+        {coachNotice && <Alert tone={coachNotice.tone}>{coachNotice.text}</Alert>}
+      </section>
+
+      <div id="progress-history" tabIndex={-1} className="progress-timeline-wrap">
+        {timeline ? <ProfileTimeline data={timeline} headerAction={null} /> :
+          <p className="progress-timeline-placeholder">{timelineLoading ? 'Loading timeline…' : 'Timeline unavailable.'}</p>}
+      </div>
     </div>
   );
 }

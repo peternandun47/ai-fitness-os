@@ -1,5 +1,6 @@
 type AiInsightCtaProps = {
   loading?: boolean;
+  disabled?: boolean;
   onClick: () => void;
   label?: string;
   className?: string;
@@ -8,6 +9,7 @@ type AiInsightCtaProps = {
 /** On-demand LLM insight — dashboards load rules-based data first. */
 export function AiInsightCta({
   loading = false,
+  disabled = false,
   onClick,
   label = 'Get AI coach insights',
   className = '',
@@ -17,7 +19,7 @@ export function AiInsightCta({
       type="button"
       className={`ui-ai-insight-cta${className ? ` ${className}` : ''}`}
       onClick={onClick}
-      disabled={loading}
+      disabled={loading || disabled}
     >
       {loading ? (
         <>

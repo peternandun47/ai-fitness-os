@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
 import type { TodayResponse } from '../../lib/api';
-import { formatDecimal } from '../../lib/format';
-import type { SleepStages } from '../../lib/whoop-sleep';
+import { formatDecimal, toNum } from '../../lib/format';
+import { asleepHoursFromStages, hasUsableSleepStages, type SleepStages } from '../../lib/whoop-sleep';
 import { Panel } from '../ui/Panel';
 import { WhoopWeekChart } from './WhoopWeekChart';
 import { SleepStagesBar } from './SleepStagesBar';
+import { TodayOverviewDetails } from './TodayOverviewDetails';
 import { TodaySyncBanner } from './TodaySyncBanner';
 
 export function TodayReadinessCard({
@@ -15,7 +16,6 @@ export function TodayReadinessCard({
   selectedSleepStages,
   showSleepEmpty,
   sleepDateLabel,
-  footerSleepHours,
   syncing = false,
 }: {
   data: TodayResponse;
@@ -25,89 +25,97 @@ export function TodayReadinessCard({
   selectedSleepStages: SleepStages | null;
   showSleepEmpty: boolean;
   sleepDateLabel: string;
-  footerSleepHours: number | null;
   syncing?: boolean;
 }) {
-  const whoopSyncing = syncing && data.wearable.whoopConnected && data.wearable.sleepScore == null;
-
-  if (!data.wearable.whoopConnected) {
-    return (
-      <Panel title="Readiness" accent="recovery" className="tod-tri-panel tod-tri-readiness">
-        <div className="tod-panel-empty">
-          <p>Connect WHOOP for recovery, sleep, HRV, and strain trends.</p>
-          <Link to="/settings" className="ui-inline-link ui-empty-cta">
-            Connect in settings →
-          </Link>
-        </div>
-      </Panel>
-    );
-  }
+  const { readiness, wearable, weight } = data;
+  const recovery = toNum(readiness.whoopRecoveryPct ?? wearable.recoveryScore);
+  const trendSleep = wearable.trend?.find(({ date }) => date === data.date)?.sleepStages;
+  const todaySleep = hasUsableSleepStages(trendSleep) ? trendSleep : data.whoopDetail?.sleepStages;
+  const sleepHours = toNum(readiness.sleepHours ?? wearable.sleepHours) ??
+    (hasUsableSleepStages(todaySleep) ? asleepHoursFromStages(todaySleep) : null);
+  const energy = toNum(readiness.manualEnergy);
+  const sleepScore = toNum(readiness.whoopSleepScore ?? wearable.sleepScore);
+  const hrv = toNum(readiness.hrvMs ?? wearable.hrvMs);
+  const restingHr = toNum(readiness.restingHr ?? wearable.restingHr);
+  const hasTrend = (wearable.trend?.length ?? 0) > 1;
+  const hasVitals = sleepScore != null || hrv != null || restingHr != null;
+  const hasWhoopDetails = wearable.whoopConnected &&
+    (hasVitals || hasTrend || selectedSleepStages != null || readiness.hrvVsBaselinePct != null);
 
   return (
-    <Panel title="Readiness" accent="recovery" className="tod-tri-panel tod-tri-readiness">
-      {whoopSyncing ? <TodaySyncBanner label="Syncing WHOOP metrics…" /> : null}
-      <div className="tod-vitals-row">
-        <VitalPill label="Sleep" value={formatDecimal(data.wearable.sleepScore)} unit="%" />
-        <VitalPill label="HRV" value={formatDecimal(data.wearable.hrvMs)} unit="ms" />
-        <VitalPill label="Resting HR" value={formatDecimal(data.wearable.restingHr)} unit="bpm" />
-      </div>
-      {data.readiness.hrvVsBaselinePct != null && (
-        <p className="tod-sleep-empty">
-          HRV {data.readiness.hrvVsBaselinePct > 0 ? '+' : ''}{data.readiness.hrvVsBaselinePct}% vs baseline
-        </p>
-      )}
-
-      {data.wearable.trend && data.wearable.trend.length > 1 && (
-        <WhoopWeekChart
-          trend={data.wearable.trend}
-          maxRecovery={data.whoopScales.recoveryMax}
-          strainMax={strainMax}
-          selectedDate={activeWhoopDay}
-          onSelectDate={onSelectWhoopDay}
-        />
-      )}
-
-      {selectedSleepStages ? (
-        <SleepStagesBar stages={selectedSleepStages} dateLabel={sleepDateLabel} />
-      ) : showSleepEmpty ? (
-        <p className="tod-sleep-empty">No WHOOP sleep data for {sleepDateLabel}</p>
+    <Panel title="Readiness" headingLevel={3} accent="recovery" className="tod-tri-panel tod-tri-readiness"
+      action={wearable.whoopConnected ? undefined : '/settings'} actionLabel="Connect WHOOP">
+      <dl className="tod-overview-stats">
+        <OverviewStat label="Recovery" value={recovery} unit="%" />
+        <OverviewStat label="Sleep logged" value={sleepHours} unit=" h" />
+        {energy != null && <OverviewStat label="Energy" value={energy} unit="/10" />}
+      </dl>
+      {!wearable.whoopConnected ? (
+        <p className="tod-overview-message">Connect WHOOP to see recovery and sleep trends.</p>
+      ) : syncing && recovery == null ? (
+        <TodaySyncBanner label="Syncing WHOOP metrics…" />
+      ) : recovery == null && !hasVitals ? (
+        <p className="tod-overview-message">Waiting for today’s WHOOP readings.</p>
       ) : null}
 
-      {(footerSleepHours != null ||
-        data.readiness.manualEnergy != null ||
-        data.weight.latestKg != null) && (
-        <div className="tod-readiness-foot">
-          {footerSleepHours != null && (
-            <span className="tod-foot-chip">
-              Sleep {footerSleepHours}h
-              {activeWhoopDay !== data.date ? ` · ${sleepDateLabel}` : ''}
-            </span>
+      {hasWhoopDetails && (
+        <TodayOverviewDetails label="WHOOP trends and vitals">
+          <div className="tod-vitals-row">
+            <VitalPill label="Sleep score" value={sleepScore} unit="%" />
+            <VitalPill label="HRV" value={hrv} unit="ms" />
+            <VitalPill label="Resting HR" value={restingHr} unit="bpm" />
+          </div>
+          {readiness.hrvVsBaselinePct != null && (
+            <p className="tod-sleep-empty">
+              HRV {readiness.hrvVsBaselinePct > 0 ? '+' : ''}{readiness.hrvVsBaselinePct}% vs baseline
+            </p>
           )}
-          {data.readiness.manualEnergy != null && (
-            <span className="tod-foot-chip">Energy {data.readiness.manualEnergy}/10</span>
+          {hasTrend && wearable.trend && (
+            <WhoopWeekChart
+              trend={wearable.trend}
+              maxRecovery={data.whoopScales.recoveryMax}
+              strainMax={strainMax}
+              selectedDate={activeWhoopDay}
+              onSelectDate={onSelectWhoopDay}
+            />
           )}
-          {data.weight.latestKg != null && (
-            <span className="tod-foot-chip">
-              {data.weight.latestKg} kg
-              {data.weight.trendKgPerWeek != null && (
-                <> · {data.weight.trendKgPerWeek > 0 ? '+' : ''}{data.weight.trendKgPerWeek}/wk</>
-              )}
-            </span>
+          {selectedSleepStages ? (
+            <SleepStagesBar stages={selectedSleepStages} dateLabel={sleepDateLabel} />
+          ) : showSleepEmpty ? (
+            <p className="tod-sleep-empty">No WHOOP sleep data for {sleepDateLabel}.</p>
+          ) : null}
+        </TodayOverviewDetails>
+      )}
+
+      {weight.latestKg != null && (
+        <Link to="/progress" className="tod-panel-foot-link">
+          Latest weigh-in {formatDecimal(weight.latestKg)} kg
+          {weight.trendKgPerWeek != null && (
+            <> · {weight.trendKgPerWeek > 0 ? '+' : ''}{formatDecimal(weight.trendKgPerWeek)} kg/wk</>
           )}
-        </div>
+          {' '}<span aria-hidden>→</span>
+        </Link>
       )}
     </Panel>
   );
 }
 
-function VitalPill({ label, value, unit }: { label: string; value: string; unit?: string }) {
-  const empty = value === '-' || value === 'n/a';
+function OverviewStat({ label, value, unit }: { label: string; value: number | null; unit: string }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value == null ? '—' : <>{formatDecimal(value)}<small>{unit}</small></>}</dd>
+    </div>
+  );
+}
+
+function VitalPill({ label, value, unit }: { label: string; value: number | null; unit: string }) {
   return (
     <div className="tod-vital-pill">
       <span className="tod-vital-label">{label}</span>
       <span className="tod-vital-value">
-        {empty ? '-' : value}
-        {!empty && unit && <small>{unit}</small>}
+        {formatDecimal(value, '—')}
+        {value != null && <small>{unit}</small>}
       </span>
     </div>
   );
